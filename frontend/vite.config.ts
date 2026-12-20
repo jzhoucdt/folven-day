@@ -4,13 +4,15 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
-import { cloudflareAnalytics } from './vite.analytics.ts';
 import { demoHtmlMeta } from './vite.demoMeta.ts';
 import { legacyCssCompat } from './vite.cssCompat.ts';
 import { inlineThemeBoot } from './vite.themeBoot.ts';
 
 function offlineShell(): Plugin {
-  const publicAssets = ['manifest.webmanifest', 'icons/dailyos-192.png', 'icons/dailyos-512.png'];
+  const publicAssets = [
+    'manifest.webmanifest', 'favicon.ico', 'icons/png/folven-day/192.png', 'icons/png/folven-day/512.png',
+    'icons/folven-day-ceramic.svg', 'icons/folven-canvas-ceramic.svg', 'icons/folven-mark-ceramic.svg',
+  ];
 
   return {
     name: 'dailyos-offline-shell',
@@ -41,7 +43,7 @@ function offlineShell(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), inlineThemeBoot(), demoHtmlMeta(), cloudflareAnalytics(), legacyCssCompat(), offlineShell()],
+  plugins: [react(), tailwindcss(), inlineThemeBoot(), demoHtmlMeta(), legacyCssCompat(), offlineShell()],
   build: {
     target: ['es2020', 'chrome83'],
     cssTarget: 'chrome83',

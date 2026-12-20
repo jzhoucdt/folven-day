@@ -2,18 +2,18 @@ import type { HtmlTagDescriptor, Plugin } from 'vite';
 
 const EN_META = {
   lang: 'en',
-  title: 'DailyOS — Interactive Live Demo',
+  title: 'Folven Day — Interactive Live Demo',
   description:
-    'Try DailyOS right in your browser — open-source, self-hosted calendar, tasks, habits & focus workspace built AI-native with 42 MCP tools.',
+    'Try Folven Day right in your browser — an open-source workspace for calendar, tasks, habits and focus with 42 MCP tools.',
   url: 'https://dailyos-demo.pages.dev/',
   image: 'https://dailyos-demo.pages.dev/og-demo-en.png',
 };
 
 const ZH_META = {
   lang: 'zh-Hans',
-  title: '日序 DailyOS — 在线交互式演示',
+  title: '行板 · Folven Day — 在线交互式演示',
   description:
-    '无需注册，在浏览器直接体验日序 DailyOS —— 开源自托管的全平台日程、待办、习惯与专注工作台，原生内置 42 个 MCP 工具。',
+    '无需注册，在浏览器直接体验行板，一款内置 42 个 MCP 工具的开源日程、待办、习惯与专注工作台。',
   url: 'https://dailyos-demo.pages.dev/zh/',
   image: 'https://dailyos-demo.pages.dev/og-demo-zh.png',
 };

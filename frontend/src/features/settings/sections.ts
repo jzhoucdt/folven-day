@@ -1,9 +1,9 @@
 import { isDemoMode } from '../../demo/demoMode';
 import { t } from '../../i18n';
-import { Bell, CalendarDays, Database, Info, KeyRound, LayoutList, Monitor, ShieldCheck, Smartphone, Sun, UserRound, type LucideIcon } from 'lucide-react';
+import { Bell, CalendarDays, Database, Info, KeyRound, LayoutList, Monitor, Server, ShieldCheck, Smartphone, Sun, UserRound, type LucideIcon } from 'lucide-react';
 
 export type SectionId =
-  | 'profile' | 'sessions' | 'tokens' | 'admin'
+  | 'profile' | 'syncServer' | 'sessions' | 'tokens' | 'admin'
   | 'appearance' | 'navigation' | 'calendarSync' | 'dataManagement'
   | 'reminders' | 'local'
   | 'about';
@@ -16,6 +16,7 @@ export interface SettingsEnv {
   notifySupported: boolean;
   /** True only for a signed-in administrator outside demo mode; gates the Admin section. */
   isAdmin?: boolean;
+  connected?: boolean;
 }
 
 export interface SectionMeta {
@@ -36,16 +37,18 @@ export const GROUP_LABELS: Record<SectionGroup, string> = {
 };
 
 const everywhere = () => true;
+const connected = (env: SettingsEnv) => env.connected !== false;
 
 export const SECTIONS: SectionMeta[] = [
   { id: 'profile', get title() { return t('settings.sections.profile'); }, get caption() { return t('settings.sections.profileCaption'); }, group: 'account', icon: UserRound, visible: everywhere },
-  { id: 'sessions', get title() { return t('settings.sections.sessions'); }, get caption() { return t('settings.sections.sessionsCaption'); }, group: 'account', icon: Monitor, visible: everywhere },
-  { id: 'tokens', get title() { return t('settings.sections.tokens'); }, get caption() { return t('settings.sections.tokensCaption'); }, group: 'account', icon: KeyRound, visible: everywhere },
+  { id: 'sessions', get title() { return t('settings.sections.sessions'); }, get caption() { return t('settings.sections.sessionsCaption'); }, group: 'account', icon: Monitor, visible: connected },
+  { id: 'tokens', get title() { return t('settings.sections.tokens'); }, get caption() { return t('settings.sections.tokensCaption'); }, group: 'account', icon: KeyRound, visible: connected },
+  { id: 'syncServer', get title() { return t('settings.sync.title'); }, get caption() { return t('settings.sync.description'); }, group: 'account', icon: Server, visible: () => !isDemoMode() },
   { id: 'admin', get title() { return t('settings.sections.admin'); }, get caption() { return t('settings.sections.adminCaption'); }, group: 'account', icon: ShieldCheck, visible: (env) => env.isAdmin === true },
   { id: 'appearance', get title() { return t('settings.sections.appearance'); }, get caption() { return t('settings.sections.appearanceCaption'); }, group: 'preferences', icon: Sun, visible: everywhere },
   { id: 'navigation', get title() { return t('settings.sections.navigation'); }, get caption() { return t('settings.sections.navigationCaption'); }, group: 'preferences', icon: LayoutList, visible: everywhere },
-  { id: 'calendarSync', get title() { return t('settings.sections.calendarSync'); }, get caption() { return t('settings.sections.calendarSyncCaption'); }, group: 'preferences', icon: CalendarDays, visible: everywhere },
-  { id: 'dataManagement', get title() { return t('settings.sections.dataManagement'); }, get caption() { return t('settings.sections.dataManagementCaption'); }, group: 'preferences', icon: Database, visible: () => !isDemoMode() },
+  { id: 'calendarSync', get title() { return t('settings.sections.calendarSync'); }, get caption() { return t('settings.sections.calendarSyncCaption'); }, group: 'preferences', icon: CalendarDays, visible: connected },
+  { id: 'dataManagement', get title() { return t('settings.sections.dataManagement'); }, get caption() { return t('settings.sections.dataManagementCaption'); }, group: 'preferences', icon: Database, visible: (env) => connected(env) && !isDemoMode() },
   {
     id: 'reminders', get title() { return t('settings.sections.reminders'); }, get caption() { return t('settings.sections.remindersCaption'); }, group: 'device', icon: Bell,
     visible: (env) => (!env.isDesktop && env.notifySupported) || env.isDesktop,

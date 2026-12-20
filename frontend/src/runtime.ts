@@ -10,6 +10,7 @@ import { reconcileAndroidReminders, scheduleForegroundReminders, taskReminders }
 import type { ReminderStyle } from './native/reminderChannel';
 import { reminderNotificationBody, taskReminderTiming } from './native/reminderTiming';
 import { db } from './storage/db';
+import { LOCAL_USER_ID } from './storage/localWorkspace';
 import { syncEngine } from './storage/syncEngine';
 import { useAppearanceStore } from './theme/appearanceStore';
 import type { SyncEntities, SyncEntityType, UserPreferences, UserProfile } from './types/domain';
@@ -60,7 +61,7 @@ export function useUserId(): string {
 }
 
 const subscribeToUser = (listener: () => void) => apiClient.subscribeSession(listener);
-const readUserId = () => apiClient.getUserId() ?? '';
+const readUserId = () => apiClient.getUserId() ?? LOCAL_USER_ID;
 
 export function startNativeWorkspace(userId: string): () => void {
   const database = db;
@@ -169,7 +170,8 @@ export function useEntities<T extends SyncEntityType>(entityType: T): SyncEntiti
     const subscription = liveQuery(() => table.toArray()).subscribe({
       next: (rows) => setEntities(rows.filter((row) => {
         const owned = row as SyncEntities[T] & { userId?: string };
-        return (entityType === 'userProfile' ? owned.id === userId : owned.userId === userId) && !owned.deletedAt;
+        return (entityType === 'userProfile' ? owned.id === userId :
+          owned.userId === userId || (userId === LOCAL_USER_ID && !owned.userId && owned.version === 0)) && !owned.deletedAt;
       }) as SyncEntities[T][]),
       error: (error: unknown) => console.error('DailyOS local data subscription failed', error),
     });
@@ -203,10 +205,12 @@ export function usePreferences(): UserPreferences {
         setPreferences(cached);
         useAppearanceStore.getState().applyAppearancePreferences(cached);
       }
+      if (!active || userId !== apiClient.getUserId()) return;
       try {
         const response = await apiClient.request<{ prefs_json?: Record<string, unknown>; version?: number }>('/api/v1/preferences');
         if (!active) return;
-        const remote = toPreferenceRecord(userId, (response.prefs_json ?? {}) as Partial<UserPreferences>, response.version);
+        const pending = readPendingPreferences(apiClient.getWorkspaceKey());
+        const remote = toPreferenceRecord(userId, { ...response.prefs_json, ...pending } as Partial<UserPreferences>, response.version);
         await database.userPreferences.put(remote);
         if (!active) return;
         setPreferences(remote);
@@ -222,7 +226,8 @@ export async function refreshPreferences(userId = apiClient.getUserId()): Promis
   if (!userId || userId !== apiClient.getUserId()) return undefined;
   const database = db;
   const response = await apiClient.request<{ prefs_json?: Record<string, unknown>; version?: number }>('/api/v1/preferences');
-  const preferences = toPreferenceRecord(userId, (response.prefs_json ?? {}) as Partial<UserPreferences>, response.version);
+  const pending = readPendingPreferences(apiClient.getWorkspaceKey());
+  const preferences = toPreferenceRecord(userId, { ...response.prefs_json, ...pending } as Partial<UserPreferences>, response.version);
   await database.userPreferences.put(preferences);
   if (database === db) useAppearanceStore.getState().applyAppearancePreferences(preferences);
   publishPreferences();
@@ -230,25 +235,27 @@ export async function refreshPreferences(userId = apiClient.getUserId()): Promis
 }
 
 export async function updatePreferences(patch: Partial<UserPreferences>): Promise<string> {
-  const userId = apiClient.getUserId();
-  if (!userId) throw new Error(t('runtime.preferencesLogin'));
+  const userId = readUserId();
   const database = db;
   const workspace = apiClient.getWorkspaceKey();
   const current = await database.userPreferences.get(userId);
   const next = toPreferenceRecord(userId, { ...current, ...patch }, current?.version ?? 0);
   await database.userPreferences.put(next);
   if (database === db) useAppearanceStore.getState().applyAppearancePreferences(next);
+  publishPreferences();
+  if (userId !== apiClient.getUserId()) {
+    await syncEngine.enqueueMutation({ entityType: 'userPreferences', entityId: userId, op: 'upsert', payload: { ...patch, userId } });
+    return 'preferences:' + userId;
+  }
   const pending = { ...readPendingPreferences(workspace), ...patch };
   try { globalThis.localStorage?.setItem(pendingPreferencesKey(workspace), JSON.stringify(pending)); } catch { /* IndexedDB still preserves this device's immediate preference. */ }
-  publishPreferences();
   if (workspace === apiClient.getWorkspaceKey()) await syncPendingPreferences(userId);
   publishPreferences();
   return 'preferences:' + userId;
 }
 
 export async function saveProfile(patch: Partial<UserProfile>): Promise<UserProfile> {
-  const id = apiClient.getUserId();
-  if (!id) throw new Error(t('runtime.profileLogin'));
+  const id = readUserId();
   const database = db;
   const workspace = apiClient.getWorkspaceKey();
   const previous = await database.userProfiles.get(id);
@@ -264,7 +271,10 @@ export async function saveProfile(patch: Partial<UserProfile>): Promise<UserProf
   const payload = Object.fromEntries(Object.entries(patch).map(([key, value]) => [
     key.replace(/[A-Z]/g, (letter) => '_' + letter.toLowerCase()), value,
   ]));
-  if (workspace !== apiClient.getWorkspaceKey()) return optimistic;
+  if (id !== apiClient.getUserId() || workspace !== apiClient.getWorkspaceKey()) {
+    await syncEngine.enqueueMutation({ entityType: 'userProfile', entityId: id, op: 'upsert', payload: { ...patch } });
+    return optimistic;
+  }
   const response = await apiClient.request<Record<string, unknown>>('/api/v1/me', { method: 'PATCH', json: payload });
   const profile = {
     ...optimistic,
@@ -298,8 +308,7 @@ export async function refreshProfile(): Promise<UserProfile | undefined> {
 export async function upsertEntity<T extends Exclude<SyncEntityType, 'userProfile' | 'userPreferences'>>(
   entityType: T, entityId: string, payload: Partial<SyncEntities[T]>,
 ): Promise<string> {
-  const userId = apiClient.getUserId();
-  if (!userId) throw new Error(t('runtime.syncLogin'));
+  const userId = readUserId();
   return syncEngine.enqueueMutation({ entityType, entityId, op: 'upsert', payload: { ...payload, userId } as Partial<SyncEntities[T]> });
 }
 

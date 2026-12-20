@@ -30,11 +30,10 @@ export function useSettingsNav(visible: readonly SectionMeta[], navigation?: Set
     return () => window.removeEventListener('resize', sync);
   }, []);
 
-  const mobileNavigation = state.isWide ? undefined : navigation;
-  const selectedId = mobileNavigation ? mobileNavigation.selected : state.selected ?? navigation?.selected ?? null;
+  const selectedId = navigation ? navigation.selected : state.selected;
   const selected = useMemo(() => resolveSelected(selectedId, visible, state.isWide), [selectedId, state.isWide, visible]);
   const open = useCallback((id: SectionId) => dispatch({ type: 'OPEN', id }), []);
   const back = useCallback(() => dispatch({ type: 'BACK' }), []);
 
-  return { selected, isWide: state.isWide, open: mobileNavigation?.open ?? open, back: mobileNavigation?.back ?? back };
+  return { selected, isWide: state.isWide, open: navigation?.open ?? open, back: navigation?.back ?? back };
 }

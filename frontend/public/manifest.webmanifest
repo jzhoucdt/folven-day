@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "DailyOS / 日序",
-  "short_name": "日序",
+  "name": "行板 · Folven Day",
+  "short_name": "行板",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",
@@ -9,7 +9,7 @@
   "background_color": "#FFFFFF",
   "theme_color": "#FFFFFF",
   "icons": [
-    { "src": "icons/dailyos-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/dailyos-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "icons/png/folven-day/192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/png/folven-day/512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
   ]
 }

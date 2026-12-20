@@ -68,6 +68,23 @@ describe('AuthView single sign-on', () => {
     expect(container.querySelector<HTMLInputElement>('input[autocomplete=url]')?.value).toBe(window.location.origin);
   });
 
+  it('opens the account modal without probing the server, then connects on submit', async () => {
+    const close = vi.fn();
+    await act(async () => root.render(<AuthView onClose={close} serverUrl="https://day.example.com" />));
+    const dialog = container.querySelector('dialog');
+    expect(dialog?.open).toBe(true);
+    expect(dialog?.querySelector('h1')?.textContent).toBe('织野账号 · Folven ID');
+    expect(dialog?.textContent).toContain('https://day.example.com');
+    expect(mocks.request).not.toHaveBeenCalled();
+
+    await act(async () => dialog?.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(mocks.request).toHaveBeenCalledWith('/api/v1/auth/config', expect.objectContaining({ auth: false, allowLocal: true }));
+    expect(dialog?.querySelector('[autocomplete="username"]')).toBeTruthy();
+
+    await act(async () => dialog?.dispatchEvent(new Event('cancel', { cancelable: true })));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('shows the configured provider and forwards the invite entered in the signup form', async () => {
     mocks.enabled = true;
     await act(async () => root.render(<AuthView />));

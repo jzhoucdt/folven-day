@@ -41,12 +41,13 @@ export interface SecurityData {
   retryTokens: () => void;
 }
 
-function useSecurityList<T>(endpoint: 'sessions' | 'pats') {
+function useSecurityList<T>(endpoint: 'sessions' | 'pats', enabled: boolean) {
   const [items, setItems] = useState<T[]>([]);
   const [status, setStatus] = useState<LoadStatus>('loading');
   const activeRequest = useRef<AbortController>(null);
 
   const load = useCallback(() => {
+    if (!enabled) return;
     activeRequest.current?.abort();
     const controller = new AbortController();
     activeRequest.current = controller;
@@ -58,7 +59,7 @@ function useSecurityList<T>(endpoint: 'sessions' | 'pats') {
     }).catch(() => {
       if (!controller.signal.aborted) setStatus('error');
     });
-  }, [endpoint]);
+  }, [endpoint, enabled]);
 
   useEffect(() => {
     load();
@@ -68,9 +69,9 @@ function useSecurityList<T>(endpoint: 'sessions' | 'pats') {
   return [items, status, setItems, load] as const;
 }
 
-export function useSecurityData(): SecurityData {
-  const [sessions, sessionsStatus, setSessions, retrySessions] = useSecurityList<ServerSession>('sessions');
-  const [tokens, tokensStatus, setTokens, retryTokens] = useSecurityList<Pat>('pats');
+export function useSecurityData(enabled = true): SecurityData {
+  const [sessions, sessionsStatus, setSessions, retrySessions] = useSecurityList<ServerSession>('sessions', enabled);
+  const [tokens, tokensStatus, setTokens, retryTokens] = useSecurityList<Pat>('pats', enabled);
   const revokeOtherSessions = useCallback(async () => {
     const { revoked_count } = await apiClient.revokeOtherSessions();
     retrySessions();

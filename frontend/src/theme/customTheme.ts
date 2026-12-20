@@ -2,6 +2,7 @@ import { t } from '../i18n';
 import { demoLocalKey } from '../demo/demoMode';
 import { luminance, mix, normalizeHex, readableOn, rgba } from './colorMath';
 import { defaultColors, themeKeys, themeLabels, type ThemeColors, type ThemeKey, type ThemeMode } from './themeDefaults';
+import { themeSchemaVersionKey, themeVarsCacheVersion } from './themeVarsCacheVersion';
 
 export const customThemeStorageKey = demoLocalKey('dailyos-custom-theme');
 /** Pre-computed CSS variables per mode, read by the inline boot script in index.html so the first paint is already themed. */
@@ -71,7 +72,7 @@ export function deriveThemeVars(mode: ThemeMode, overrides: ThemeOverrides): The
   const has = (...keys: ThemeKey[]) => keys.some((key) => overrides[key] !== undefined);
   const vars: ThemeVars = {};
 
-  if (has('accent')) Object.assign(vars, deriveAccentTokens(mode, colors.accent));
+  if (has('accent') && colors.accent !== defaultColors[mode].accent) Object.assign(vars, deriveAccentTokens(mode, colors.accent));
   if (has('canvas')) vars['--canvas'] = colors.canvas;
   if (has('sidebar')) vars['--sidebar'] = colors.sidebar;
   if (has('surface')) vars['--surface'] = colors.surface;
@@ -126,20 +127,31 @@ export function loadCustomTheme(storage: StorageLike | null = browserStorage()):
   }
 }
 
-export function saveCustomTheme(state: CustomThemeState, storage: StorageLike | null = browserStorage()): void {
+export function refreshThemeVarsCache(state: CustomThemeState, storage: StorageLike | null = browserStorage()): void {
   if (!storage) return;
   try {
-    const empty = Object.keys(state.light).length === 0 && Object.keys(state.dark).length === 0;
-    if (empty) {
-      storage.removeItem(customThemeStorageKey);
+    storage.setItem(themeSchemaVersionKey, String(themeVarsCacheVersion));
+    const light = deriveThemeVars('light', state.light);
+    const dark = deriveThemeVars('dark', state.dark);
+    if (Object.keys(light).length === 0 && Object.keys(dark).length === 0) {
       storage.removeItem(themeVarsCacheKey);
       return;
     }
-    storage.setItem(customThemeStorageKey, JSON.stringify(state));
-    storage.setItem(themeVarsCacheKey, JSON.stringify({
-      light: deriveThemeVars('light', state.light),
-      dark: deriveThemeVars('dark', state.dark),
-    }));
+    storage.setItem(themeVarsCacheKey, JSON.stringify({ version: themeVarsCacheVersion, light, dark }));
+  } catch {
+    /* storage full or blocked: the theme still applies for this session */
+  }
+}
+
+export function saveCustomTheme(state: CustomThemeState, storage: StorageLike | null = browserStorage()): void {
+  if (!storage) return;
+  try {
+    if (Object.keys(state.light).length === 0 && Object.keys(state.dark).length === 0) {
+      storage.removeItem(customThemeStorageKey);
+    } else {
+      storage.setItem(customThemeStorageKey, JSON.stringify(state));
+    }
+    refreshThemeVarsCache(state, storage);
   } catch {
     /* storage full or blocked: the theme still applies for this session */
   }

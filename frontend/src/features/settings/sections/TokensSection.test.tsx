@@ -115,7 +115,7 @@ describe('TokensSection', () => {
       await mount([]);
       expect(container.textContent).toContain('权限：读取、写入');
       await generate();
-      expect(mocks.request).toHaveBeenCalledWith('/api/v1/auth/pats', { method: 'POST', json: { name: 'DailyOS MCP', scopes: ['read', 'write'] } });
+      expect(mocks.request).toHaveBeenCalledWith('/api/v1/auth/pats', { method: 'POST', json: { name: 'Folven Day MCP', scopes: ['read', 'write'] } });
       expect(container.textContent).toContain('dos_pat_kp9_SECRETVALUE');
       expect(container.textContent).toContain('令牌只显示这一次');
       expect(container.textContent).toContain('令牌-p9');

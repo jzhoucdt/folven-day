@@ -27,7 +27,7 @@ export function TokensSection({ data, notify }: { data: SecurityData; notify: Se
   const iconScale = useIconScale();
   const confirm = useInlineConfirm();
   const [busyId, setBusyId] = useState('');
-  const [patName, setPatName] = useState('DailyOS MCP');
+  const [patName, setPatName] = useState('Folven Day MCP');
   const [newToken, setNewToken] = useState<CreatedPat>();
   const [copyState, setCopyState] = useState<'idle' | 'ok' | 'failed'>('idle');
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);

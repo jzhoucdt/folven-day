@@ -10,10 +10,12 @@ const sessionChecks: Partial<Record<'full' | 'server', Promise<VersionCheckResul
 
 /** Automatic checks share one promise per session (and the 24h localStorage cache); `force` bypasses both. */
 export function checkVersions(force = false, serverOnly = false): Promise<VersionCheckResult> {
+  if (!apiClient.getAccessToken()) return Promise.resolve({
+    state: 'unknown', client: APP_VERSION, server: null, legacy: false, latest: null, offline: false,
+  });
   const mode = serverOnly ? 'server' : 'full';
   if (force || !sessionChecks[mode]) {
-    const hasServerConnection = Boolean(apiClient.getConfiguredBaseUrl() || apiClient.getAccessToken());
-    const serverCheckAllowed = force || (!isDemoMode() && navigator.onLine !== false && hasServerConnection);
+    const serverCheckAllowed = !isDemoMode() && navigator.onLine !== false;
     sessionChecks[mode] = runVersionCheck({ client: APP_VERSION, request, force, serverOnly, serverCheckAllowed });
   }
   return sessionChecks[mode]!;

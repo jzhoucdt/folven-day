@@ -150,6 +150,21 @@ describe('SettingsView', () => {
     expect(container.querySelector('h1')?.textContent).toBe('Settings');
   });
 
+  it.each([
+    ['zh-CN', '仅本机离线', '无需登录，无网络请求。数据保存在本机设备存储中。'],
+    ['en-US', 'Local-Only (Offline)', 'No login, zero network requests. Your data stays stored locally on this device.'],
+  ] as const)('highlights only the Local-Only sync card in %s', async (language, label, description) => {
+    useI18nStore.getState().setLanguage(language);
+    await mount();
+    await click(entry('syncServer'));
+    const cards = Array.from(container.querySelectorAll('.sync-mode-card'));
+    expect(cards).toHaveLength(3);
+    const active = cards.filter((card) => card.getAttribute('data-active') === 'true');
+    expect(active).toHaveLength(1);
+    expect(active[0]?.querySelector('h3')?.textContent).toBe(label);
+    expect(active[0]?.querySelector('p')?.textContent).toBe(description);
+  });
+
   describe('entries match getVisibleSections (T1, T9)', () => {
     it.each(Object.keys(envCases) as (keyof typeof envCases)[])('wide menu and narrow list on %s', async (name) => {
       const expected = getVisibleSections(setEnv(name)).map((section) => section.id);
@@ -178,7 +193,7 @@ describe('SettingsView', () => {
       root = createRoot(container);
       setEnv('android');
       await mount();
-      expect(entryIds()).toHaveLength(9);
+      expect(entryIds()).toHaveLength(10);
       expect(entry('local')).toBeNull();
     });
   });
@@ -474,7 +489,7 @@ describe('SettingsView', () => {
       expect(container.querySelector('h2')?.textContent).toBe('个人资料');
       expect(container.querySelector('[aria-label="返回设置列表"]')).toBeNull();
       await click(entry('about'));
-      expect(container.querySelector('h2')?.textContent).toBe('关于 DailyOS');
+      expect(container.querySelector('h2')?.textContent).toBe('关于行板');
       expect(entry('about')?.getAttribute('aria-current')).toBe('page');
       expect(entry('profile')?.getAttribute('aria-current')).toBeNull();
     });

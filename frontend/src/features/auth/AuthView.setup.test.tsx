@@ -73,7 +73,7 @@ describe('AuthView first-run setup', () => {
 
   it('needs_setup: true renders the setup wizard without signup tabs', async () => {
     await mount(true);
-    expect(container.textContent).toContain('欢迎使用 DailyOS · 创建首个管理员账号');
+    expect(container.textContent).toContain('欢迎使用行板 · 创建首个管理员账号');
     expect(field('confirm_password')).not.toBeNull();
     expect(button('注册新账号')).toBeUndefined();
     expect(field('invite_code')).toBeNull();
@@ -82,7 +82,7 @@ describe('AuthView first-run setup', () => {
   it('renders the English wizard copy', async () => {
     useI18nStore.getState().setLanguage('en-US');
     await mount(true);
-    expect(container.textContent).toContain('Welcome to DailyOS · Create Admin Account');
+    expect(container.textContent).toContain('Welcome to Folven Day · Create Admin Account');
   });
 
   it('submits to /auth/setup and signs in directly', async () => {

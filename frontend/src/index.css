@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./styles/folven-tokens.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Font-size tokens: every step follows --ui-scale. Generates text-10, text-10-5 (10.5px), text-11 ... text-22. */
@@ -26,26 +27,29 @@
   :root {
     --ui-scale: 1.1;
     --u: calc(1px * var(--ui-scale));
-    --canvas: #FFFFFF;
-    --sidebar: #FAFAFA;
+    color-scheme: light;
+    --canvas: var(--fv-bg-canvas);
+    --sidebar: #F7F7F7;
     --surface: #FFFFFF;
-    --surface-subtle: #F6F6F8;
-    --border-hairline: #E6E7EB;
-    --text-primary: #16171A;
-    --text-secondary: #5B5F6B;
-    --text-muted: #8A8E9A;
-    --accent: #5A4FD8;
-    --accent-soft: rgba(90,79,216, 0.10);
-    --accent-strong: #4A3FC4;
-    --accent-hover: #4F45C2;
-    --accent-muted: rgba(90,79,216, 0.22);
-    --on-accent: #FFFFFF;
-    --surface-hover: #F5F6F8;
-    --surface-inset: #FAFAFA;
-    --radius-control: 8px;
-    --radius-card: 12px;
-    --border-strong: #D5D7DE;
-    --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px rgba(90,79,216, 0.45);
+    --surface-subtle: var(--fv-bg-subtle);
+    --border-hairline: #EAEAEA;
+    --text-primary: var(--fv-ink-primary);
+    --text-secondary: var(--fv-ink-secondary);
+    --text-muted: var(--fv-ink-tertiary);
+    --accent: var(--fv-accent-fill);
+    --accent-fill: var(--accent);
+    --accent-soft: var(--fv-accent-soft);
+    --accent-strong: #27272A;
+    --accent-hover: var(--fv-accent-fill-hover);
+    --accent-muted: rgba(10, 10, 10, 0.18);
+    --on-accent: var(--fv-accent-text-on);
+    --accent-contrast: var(--on-accent);
+    --surface-hover: var(--fv-bg-subtle);
+    --surface-inset: var(--fv-bg-raised);
+    --radius-control: var(--fv-r-sm);
+    --radius-card: var(--fv-r-md);
+    --border-strong: #D5D5D8;
+    --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px var(--fv-focus-ring);
     --sage: #2DBE60;
     --sage-soft: rgba(45,190,96, 0.12);
     --priority-high: #E54D42;
@@ -56,24 +60,15 @@
   }
 
   .dark {
-    --canvas: #0F1012;
-    --sidebar: #121316;
-    --surface: #17181B;
-    --surface-subtle: #1D1E22;
-    --border-hairline: #26272C;
-    --text-primary: #ECEDEF;
-    --text-secondary: #A0A4AE;
-    --text-muted: #6C707B;
-    --accent: #8C84FF;
-    --accent-soft: rgba(140,132,255, 0.16);
-    --accent-strong: #A59EFF;
-    --accent-hover: #A39CFF;
-    --accent-muted: rgba(140,132,255, 0.32);
-    --on-accent: #FFFFFF;
-    --surface-hover: #212226;
-    --surface-inset: #0F1012;
-    --border-strong: #34363D;
-    --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px rgba(140,132,255, 0.55);
+    color-scheme: dark;
+    --sidebar: #141518;
+    --surface: var(--fv-bg-raised);
+    --border-hairline: var(--fv-border-hair);
+    --accent-strong: #FFFFFF;
+    --accent-muted: rgba(236, 237, 239, 0.25);
+    --surface-hover: var(--fv-bg-muted);
+    --surface-inset: var(--fv-bg-canvas);
+    --border-strong: var(--fv-border-control);
     --sage: #2DBE60;
     --sage-soft: rgba(45,190,96, 0.16);
     --priority-high: #F26B61;
@@ -85,7 +80,7 @@
 
   html,
   body {
-    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
     background-color: var(--canvas);
     color: var(--text-primary);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -95,6 +90,11 @@
 
   .dark body {
     letter-spacing: 0.005em;
+  }
+
+  ::selection {
+    color: var(--text-primary);
+    background: var(--accent-muted);
   }
 }
 

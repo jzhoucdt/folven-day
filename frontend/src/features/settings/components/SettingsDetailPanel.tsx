@@ -14,6 +14,7 @@ import { ProfileSection } from '../sections/ProfileSection';
 import { RemindersSection } from '../sections/RemindersSection';
 import { SessionsSection } from '../sections/SessionsSection';
 import { TokensSection } from '../sections/TokensSection';
+import { SyncServerSection } from '../sections/SyncServerSection';
 import { SettingsDetailHeader } from './SettingsDetailHeader';
 
 export interface DetailProps {
@@ -29,12 +30,14 @@ export interface DetailProps {
   onChangeAvatar: (file: File) => Promise<void>;
   onBack: () => void;
   onUpdateFound: (version: string | null) => void;
+  onSignIn?: (server: string) => void;
 }
 
 function renderSection(props: DetailProps) {
   const { id, env, notify, security, keepAlive } = props;
   switch (id) {
-    case 'profile': return <ProfileSection notify={notify} avatarUrl={props.avatarUrl} avatarCustom={props.avatarCustom} onChangeAvatar={props.onChangeAvatar} />;
+    case 'profile': return <ProfileSection notify={notify} avatarUrl={props.avatarUrl} avatarCustom={props.avatarCustom} onChangeAvatar={props.onChangeAvatar} connected={env.connected} onSignIn={props.onSignIn} />;
+    case 'syncServer': return <SyncServerSection notify={notify} user={props.currentUser} onSignIn={props.onSignIn} />;
     case 'sessions': return <SessionsSection data={security} notify={notify} />;
     case 'tokens': return <TokensSection data={security} notify={notify} />;
     case 'admin': return env.isAdmin ? <AdminSection notify={notify} currentUser={props.currentUser} /> : null;
@@ -44,7 +47,7 @@ function renderSection(props: DetailProps) {
     case 'dataManagement': return <DataManagementSection />;
     case 'reminders': return <RemindersSection env={env} notify={notify} keepAlive={keepAlive} />;
     case 'local': return <LocalSection env={env} notify={notify} />;
-    case 'about': return <AboutSection notify={notify} onUpdateFound={props.onUpdateFound} />;
+    case 'about': return <AboutSection notify={notify} onUpdateFound={props.onUpdateFound} connected={env.connected} />;
     default: return null;
   }
 }
@@ -54,7 +57,7 @@ export function SettingsDetailPanel(props: DetailProps) {
   const meta = getSectionMeta(props.id);
   return (
     <div className='min-w-0'>
-      <SettingsDetailHeader title={meta.title} description={meta.caption} showBack={!props.isWide} onBack={props.onBack} />
+      <SettingsDetailHeader title={meta.title} description={meta.caption} showBack={!props.isWide && props.id !== 'syncServer'} onBack={props.onBack} />
       <div className='grid min-w-0 gap-4' key={props.id}>{renderSection(props)}</div>
     </div>
   );

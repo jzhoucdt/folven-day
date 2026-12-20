@@ -128,7 +128,7 @@ export function FocusDial({ mode, seconds, plannedMinutes, active, paused, busy,
                       if (e.key === 'Enter') { e.preventDefault(); commitEditing(); }
                       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelEditing(); }
                     }}
-                    className="h-8 w-16 rounded-full bg-white px-2 text-center text-xl font-semibold tabular-nums text-[color:var(--text-primary)] outline-none ring-2 ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] dark:bg-[#17181B] dark:text-[color:var(--text-primary)]" />
+                    className="h-8 w-16 rounded-full bg-[color:var(--surface)] px-2 text-center text-xl font-semibold tabular-nums text-[color:var(--text-primary)] outline-none ring-2 ring-[color:var(--accent-muted)]" />
                   <span className="text-xs text-[color:var(--text-muted)]">{t('views.common.minutes')}</span>
                 </div>
                 <span className="mt-0.5 text-10 leading-none text-[color:var(--text-muted)]">{t('views.focus.confirmMinutes')}</span>

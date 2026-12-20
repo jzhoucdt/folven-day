@@ -1,9 +1,9 @@
-import { Globe } from 'lucide-react';
+import { Globe, X } from 'lucide-react';
 import { isDemoMode } from '../../demo/demoMode';
 import { useI18n, type MessageKey } from '../../i18n';
 import { ApiError } from '../../lib/apiClient';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient } from '../../runtime';
 import { useAliyunCaptcha } from './useAliyunCaptcha';
 import { Turnstile } from './Turnstile';
@@ -12,10 +12,11 @@ import type { Announcement } from '../../lib/announcements';
 import { AuthCredentialsError, storeAuthSession, type LoginResult } from './authSession';
 import { OidcSignIn } from './OidcSignIn';
 import { OidcCallbackFeedback } from './OidcCallbackFeedback';
+import './authView.css';
 
 const authPath = '/api/v1/auth';
-const field = 'grid min-w-0 gap-1.5 text-xs font-medium text-[color:var(--text-secondary)]';
-const input = 'h-10 w-full min-w-0 px-3.5 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-13 font-normal text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors';
+const field = 'grid min-w-0 gap-1.5 text-xs font-medium text-[color:var(--fv-ink-secondary)]';
+const input = 'h-10 w-full min-w-0 px-3.5 rounded-lg bg-[color:var(--fv-bg-canvas)] border border-[color:var(--border-hairline)] text-13 font-normal text-[color:var(--fv-ink-primary)] placeholder:text-[color:var(--fv-ink-tertiary)] focus:outline-none focus:border-[color:var(--fv-accent-fill)] transition-colors';
 
 function normalizePhone(value: string): string | null {
   const number = value.trim().replace(/[\s()-]/g, '');
@@ -90,11 +91,20 @@ function authErrorKey(error: unknown): MessageKey {
   return 'auth.requestFailed';
 }
 
-const button = 'h-10 rounded-xl px-3 bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 disabled:opacity-40';
+const button = 'h-10 rounded-lg px-3 auth-primary text-xs font-medium disabled:opacity-40';
 
-export function AuthView({ oidcError, oidcPending = false }: { oidcError?: MessageKey; oidcPending?: boolean }) {
+interface AuthViewProps {
+  oidcError?: MessageKey;
+  oidcPending?: boolean;
+  serverUrl?: string;
+  onAuthenticated?: () => void;
+  onClose?: () => void;
+}
+
+export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenticated, onClose }: AuthViewProps) {
   const { isZh, setLanguage, t } = useI18n();
-  const [server, setServer] = useState(() => apiClient.getConfiguredBaseUrl() || (apiClient.isNative() ? '' : window.location.origin));
+  const modal = onClose !== undefined;
+  const [server, setServer] = useState(() => serverUrl ?? (apiClient.getConfiguredBaseUrl() || (apiClient.isNative() ? '' : window.location.origin)));
   const [config, setConfig] = useState<AuthConfig>();
   const [identifier, setIdentifier] = useState('');
   const [username, setUsername] = useState('');
@@ -110,7 +120,9 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
   const [captchaToken, setCaptchaToken] = useState('');
   const [captchaReset, setCaptchaReset] = useState(0);
   const [feedback, setFeedback] = useState<{ error: boolean; message: MessageKey }>();
+  const dialog = useRef<HTMLDialogElement>(null);
   const configRequest = useRef<AbortController | undefined>(undefined);
+  const formRequest = useRef<AbortController | undefined>(undefined);
   const serverEdited = useRef(false);
   const sms = config?.auth_mode === 'sms';
   const setup = config?.needs_setup === true && !isDemoMode();
@@ -123,6 +135,16 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
     return { captchaResult: ok, bizResult: ok };
   });
 
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (typeof element.showModal === 'function') {
+      element.showModal();
+      return () => element.close();
+    }
+    element.open = true;
+  }, [modal]);
+
   useEffect(() => {
     if (!seconds) return;
     const timer = window.setTimeout(() => setSeconds((value) => value - 1), 1000);
@@ -130,13 +152,13 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
   }, [seconds]);
 
   async function connect(value: string): Promise<AuthConfig> {
-    if (!value.trim() && apiClient.isNative()) throw new AuthInputError('auth.serverRequired');
+    if (!value.trim() && apiClient.isNative() && !apiClient.getOfficialBaseUrl()) throw new AuthInputError('auth.serverRequired');
     configRequest.current?.abort();
     const request = new AbortController();
     configRequest.current = request;
     try { apiClient.setBaseUrl(value); } catch { throw new AuthInputError('auth.invalidServer'); }
     const next = await apiClient.request<AuthConfig>(authPath + '/config', {
-      auth: false, cache: 'no-store', signal: request.signal,
+      auth: false, allowLocal: true, cache: 'no-store', signal: request.signal,
     });
     if (!['password', 'sms'].includes(next?.auth_mode)) throw new AuthInputError('auth.serverUnavailable');
     request.signal.throwIfAborted();
@@ -147,10 +169,21 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
 
   useEffect(() => {
     const configuredServer = apiClient.getConfiguredBaseUrl();
-    if (configuredServer && navigator.onLine !== false) void connect(configuredServer).catch(() => undefined);
-    return () => configRequest.current?.abort();
-    // Only connect to a stored server at startup. Address edits are checked on blur or submit.
-  }, []);
+    if (!modal && configuredServer && navigator.onLine !== false) void connect(configuredServer).catch(() => undefined);
+    return () => {
+      configRequest.current?.abort();
+      formRequest.current?.abort();
+    };
+  }, [modal]);
+
+  useEffect(() => {
+    if (serverUrl === undefined) return;
+    configRequest.current?.abort();
+    setServer(serverUrl);
+    setConfig(undefined);
+    setFeedback(undefined);
+    setCaptchaToken('');
+  }, [serverUrl]);
 
   async function authenticate(action: 'send' | 'login' | 'signup', token?: string) {
     setBusy(true);
@@ -169,10 +202,13 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
       const credentials = action === 'send' ? { phone: number, captcha_verify_param: token }
         : action === 'signup' ? { username: username.trim() || undefined, email: email.trim() || undefined, password, captcha_verify_param: token, invite_code: settings.signup_mode === 'invite' ? inviteCode.trim() : undefined }
         : smsMode ? { phone: number, code } : { identifier, password };
+      const request = new AbortController();
+      formRequest.current = request;
       const result = await apiClient.request<LoginResult>(authPath + endpoint, {
-        method: 'POST', auth: false, cache: 'no-store',
+        method: 'POST', auth: false, allowLocal: true, cache: 'no-store', signal: request.signal,
         json: action === 'send' ? credentials : { ...credentials, ...getAuthDevice(), client_id: getClientId() },
       });
+      request.signal.throwIfAborted();
       if (action === 'send') {
         setSeconds(60);
         setFeedback({ error: false, message: 'auth.smsSent' });
@@ -184,6 +220,7 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
       } else {
         if (!result?.user?.id) throw new AuthCredentialsError();
         storeAuthSession(result);
+        onAuthenticated?.();
       }
       return true;
     } catch (error) {
@@ -206,12 +243,16 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
       if (!username.trim() && !email.trim()) throw new AuthInputError('auth.accountIdentifierRequired');
       if (password.length < 8 || password.length > 1024) throw new AuthInputError('auth.passwordLength');
       if (password !== confirmPassword) throw new AuthInputError('auth.passwordMismatch');
+      const request = new AbortController();
+      formRequest.current = request;
       const result = await apiClient.request<LoginResult>(authPath + '/setup', {
-        method: 'POST', auth: false, cache: 'no-store',
+        method: 'POST', auth: false, allowLocal: true, cache: 'no-store', signal: request.signal,
         json: { username: username.trim() || undefined, email: email.trim() || undefined, password, ...getAuthDevice(), client_id: getClientId() },
       });
+      request.signal.throwIfAborted();
       if (!result?.user?.id) throw new AuthCredentialsError();
       storeAuthSession(result);
+      onAuthenticated?.();
     } catch (error) {
       if (error instanceof ApiError && error.status === 403) {
         // Another admin finished setup first: fall back to the normal sign-in form.
@@ -229,6 +270,14 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (oidcPending) return;
+    if (modal && !config) {
+      setBusy(true);
+      setFeedback(undefined);
+      try { await connect(server); }
+      catch (error) { setFeedback({ error: true, message: authErrorKey(error) }); }
+      finally { setBusy(false); }
+      return;
+    }
     if (setup) {
       await setupAdmin();
       return;
@@ -254,29 +303,33 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
     }
   }
 
-  return (
-    <main className="relative grid min-h-dvh place-items-center bg-[color:var(--surface-inset)] p-4" aria-labelledby="auth-title">
-      {config?.announcements?.length ? <div className="absolute left-4 right-36 top-[max(1rem,env(safe-area-inset-top))] z-10"><AnnouncementBanner announcements={config.announcements} /></div> : null}
-      <button type="button" aria-label={t('auth.switchLanguage')} title={t('auth.switchLanguage')}
-        className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] inline-flex items-center gap-1.5 rounded-full border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3 py-1.5 text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]"
-        onClick={() => { setLanguage(isZh ? 'en-US' : 'zh-CN'); setCaptchaToken(''); }}>
-        <Globe className="size-3.5" aria-hidden />{t('auth.targetLanguage')}
-      </button>
-      <section className="w-full max-w-sm rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 sm:p-7">
+  const card = (
+      <section className="auth-card w-full max-w-sm p-5 sm:p-7">
         <header className="flex items-center gap-3 mb-6">
-          <img src={`${import.meta.env.BASE_URL}icons/dailyos-logo.svg`} alt="" className="size-11 rounded-2xl shadow-sm" />
-          <h1 id="auth-title" className="text-22 font-semibold text-[color:var(--text-primary)]">DailyOS</h1>
+          <img src={`${import.meta.env.BASE_URL}icons/folven-mark-ceramic.svg`} alt="" className="size-10 shrink-0 rounded-xl" />
+          <h1 id="auth-title" className="min-w-0 flex-1 text-20 font-semibold">{t('suite.idName')}</h1>
+          {onClose ? <button type="button" aria-label={t('app.close')} onClick={onClose} className="auth-icon-button">
+            <X className="size-4" aria-hidden />
+          </button> : <button type="button" aria-label={t('auth.switchLanguage')} title={t('auth.switchLanguage')}
+            className="auth-icon-button"
+            onClick={() => { setLanguage(isZh ? 'en-US' : 'zh-CN'); setCaptchaToken(''); }}>
+            <Globe className="size-4" aria-hidden />
+          </button>}
         </header>
+        {config?.announcements?.length ? <div className="mb-4"><AnnouncementBanner announcements={config.announcements} /></div> : null}
         {setup && <div className="-mt-2 mb-5 grid gap-1.5">
           <h2 className="text-base font-semibold text-[color:var(--text-primary)]">{t('auth.setupTitle')}</h2>
           <p className="text-xs leading-relaxed text-[color:var(--text-secondary)]">{t('auth.setupSubtitle')}</p>
         </div>}
         <form className="grid gap-3.5" onSubmit={(event) => void submit(event)}>
           <OidcCallbackFeedback error={oidcError} pending={oidcPending} />
-          <label className={field}>
+          {serverUrl !== undefined ? <div className={field}>
+            <span>{t('auth.serverAddress')}</span>
+            <span className="break-all text-sm font-normal text-[color:var(--fv-ink-primary)]">{server || apiClient.getOfficialBaseUrl() || window.location.origin}</span>
+          </div> : <label className={field}>
             <span>{t('auth.serverAddress')}</span>
             <input className={input} inputMode="url" autoComplete="url" spellCheck={false} autoCapitalize="none"
-              placeholder="https://dailyos.example.com" value={server} disabled={busy || aliyun.opening} onChange={(event) => {
+              placeholder="https://day.example.com" value={server} disabled={busy || aliyun.opening} onChange={(event) => {
                 serverEdited.current = true;
                 configRequest.current?.abort();
                 setServer(event.target.value);
@@ -288,12 +341,12 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
                 setPassword('');
                 setFeedback(undefined);
               }} onBlur={() => {
-                if (serverEdited.current && !config && server.trim()) void connect(server).catch((error: unknown) => {
+                if (!modal && serverEdited.current && !config && server.trim()) void connect(server).catch((error: unknown) => {
                   if (!(error instanceof DOMException && error.name === 'AbortError')) setFeedback({ error: true, message: authErrorKey(error) });
                 });
               }} />
-          </label>
-          {setup ? <>
+          </label>}
+          {modal && !config ? null : setup ? <>
             <label className={field}><span>{t('auth.username')}</span>
               <input className={input} name="username" autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} />
             </label>
@@ -356,6 +409,16 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
           {config && !setup && <OidcSignIn server={server} inviteCode={inviteCode} disabled={busy || aliyun.opening || oidcPending} />}
         </form>
       </section>
+  );
+
+  return onClose ? (
+    <dialog ref={dialog} className="auth-dialog" aria-labelledby="auth-title" aria-modal="true"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}>
+      {card}
+    </dialog>
+  ) : (
+    <main className="grid min-h-dvh place-items-center bg-[color:var(--surface-inset)] p-4" aria-labelledby="auth-title">
+      {card}
     </main>
   );
 }

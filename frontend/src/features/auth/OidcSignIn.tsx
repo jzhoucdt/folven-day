@@ -13,7 +13,7 @@ export function OidcSignIn({ server, inviteCode, disabled }: { server: string; i
   useEffect(() => {
     const controller = new AbortController();
     void apiClient.request<AuthProviders>('/api/v1/auth/providers', {
-      auth: false, cache: 'no-store', signal: controller.signal,
+      auth: false, allowLocal: true, cache: 'no-store', signal: controller.signal,
     }).then((providers) => {
       if (!controller.signal.aborted) {
         setProvider(providers?.oidc?.enabled === true ? { server, name: providers.oidc.display_name } : undefined);

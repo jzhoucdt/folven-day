@@ -1,0 +1,130 @@
+import { Check, ChevronDown } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useI18n } from '../i18n';
+import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
+import './suite-switcher.css';
+
+function externalUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value.trim()) return;
+  try {
+    const url = new URL(value);
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+  } catch { /* The app is unavailable when its URL is invalid. */ }
+}
+
+interface SuiteApp {
+  id: string;
+  name: string;
+  description: string;
+  icon?: string;
+  href?: string;
+  action?: () => void;
+  current?: boolean;
+}
+
+function configuredApps(value: string | undefined): SuiteApp[] {
+  if (!value) return [];
+  try {
+    const entries: unknown = JSON.parse(value);
+    if (!Array.isArray(entries)) return [];
+    return entries.flatMap((entry: unknown, index) => {
+      if (!entry || typeof entry !== 'object') return [];
+      const app = entry as Record<string, unknown>;
+      const href = externalUrl(app.url);
+      if (typeof app.name !== 'string' || !app.name.trim() || !href) return [];
+      return [{ id: `extra-${index}`, name: app.name, description: typeof app.description === 'string' ? app.description : '', href }];
+    });
+  } catch { return []; }
+}
+
+const extraApps = configuredApps(import.meta.env.VITE_SUITE_EXTRA_APPS_JSON);
+const icon = (app: string) => `${import.meta.env.BASE_URL}icons/folven-${app}-ceramic.svg`;
+
+export function SuiteSwitcher({ connected, onOpenSync }: { connected: boolean; onOpenSync: () => void }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const idUrl = connected ? externalUrl(import.meta.env.VITE_SUITE_ID_URL) : undefined;
+  const apps: SuiteApp[] = [
+    { id: 'day', name: t('app.title'), description: t('suite.dayDescription'), icon: icon('day'), current: true },
+    { id: 'canvas', name: t('suite.canvasName'), description: t('suite.canvasDescription'), icon: icon('canvas'), href: externalUrl(import.meta.env.VITE_SUITE_CANVAS_URL) },
+    { id: 'id', name: t('suite.idName'), description: t(connected ? 'suite.connectedDescription' : 'suite.localDescription'), icon: icon('mark'), href: idUrl, action: idUrl ? undefined : onOpenSync },
+    ...extraApps,
+  ];
+  const columns = apps.length >= 5 ? 2 : 1;
+  const items = () => Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+  const close = () => { setOpen(false); trigger.current?.focus(); };
+  useCloseTopOverlay(open, close);
+
+  useEffect(() => {
+    if (!open) return;
+    items()[0]?.focus();
+    const onOutside = (event: PointerEvent | MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onOutside);
+    document.addEventListener('click', onOutside);
+    return () => {
+      document.removeEventListener('pointerdown', onOutside);
+      document.removeEventListener('click', onOutside);
+    };
+  }, [open]);
+
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (!open) return;
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      close();
+      return;
+    }
+    const entries = items();
+    const current = entries.indexOf(document.activeElement as HTMLElement);
+    const offset = { ArrowUp: -columns, ArrowDown: columns, ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (offset === undefined && event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? entries.length - 1
+      : current < 0 ? 0 : (current + offset! + entries.length) % entries.length;
+    entries[next]?.focus();
+  }
+
+  return (
+    <div className="suite-switcher" ref={root} onKeyDown={navigate} onBlur={(event) => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false);
+    }}>
+      <button type="button" className="suite-switcher-trigger" ref={trigger} aria-label={t('suite.dayName')}
+        aria-expanded={open} aria-haspopup="menu" aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((value) => !value)} onKeyDown={(event) => {
+          if (!open && event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); }
+        }}>
+        <img src={icon('day')} alt="" width="28" height="28" />
+        <span className="suite-switcher-trigger-name">{t('suite.dayName')}</span>
+        <ChevronDown size={12} aria-hidden="true" />
+      </button>
+      {open && <div className={`suite-switcher-popover${columns === 2 ? ' suite-switcher-popover-grid' : ''}`}>
+        <p>{t('suite.title')}</p>
+        <div id={menuId} role="menu" aria-label={t('suite.title')} ref={menu} className="suite-switcher-menu">
+          {apps.map((app) => {
+            const unavailable = !app.href && !app.action && !app.current;
+            const content = <>
+              {app.icon ? <img src={app.icon} alt="" width="30" height="30" /> : <span className="suite-switcher-initial" aria-hidden="true">{Array.from(app.name)[0]}</span>}
+              <span className="suite-switcher-copy"><strong>{app.name}</strong>
+                {app.description && <span>{app.description}</span>}
+                {unavailable && <span>{t('suite.unavailable')}</span>}
+              </span>
+              {app.current && <Check size={13} aria-label={t('suite.current')} />}
+            </>;
+            return app.href
+              ? <a key={app.id} role="menuitem" href={app.href} className="suite-switcher-item" onClick={() => setOpen(false)}>{content}</a>
+              : <button key={app.id} type="button" role="menuitem" aria-current={app.current ? 'page' : undefined}
+                aria-disabled={unavailable || undefined} className="suite-switcher-item" onClick={() => {
+                  if (!unavailable) { close(); app.action?.(); }
+                }}>{content}</button>;
+          })}
+        </div>
+      </div>}
+    </div>
+  );
+}

@@ -70,6 +70,8 @@ interface TasksViewProps {
   onToggleHabit?: (id: string) => void;
   /** Opens the mobile slide-out navigation drawer. */
   onOpenMenu?: () => void;
+  showWelcome?: boolean;
+  onDismissWelcome?: () => void;
 }
 
 const listHeaders = (t: ReturnType<typeof useI18n>['t']) => ({
@@ -123,6 +125,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
   todayHabits = [],
   onToggleHabit,
   onOpenMenu,
+  showWelcome,
+  onDismissWelcome,
 }) => {
   const { t, locale } = useI18n();
   const [quickTitle, setQuickTitle] = useState('');
@@ -846,7 +850,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </motion.div>
           </section>
         )}
-        {currentTasks.length === 0 && !overdueTasks.length ? (
+        {currentTasks.length === 0 && !overdueTasks.length && showWelcome ? (
+          <section className="task-welcome">
+            <button type="button" className="task-welcome-dismiss" onClick={onDismissWelcome} aria-label={t('app.notice.dismiss')}><X size={16} aria-hidden="true" /></button>
+            <p className="fv-prose">{t('tasks.welcome')}</p>
+            <button type="button" className="task-welcome-action" onClick={() => setShowQuickAdd(true)}>{t('tasks.welcomeAdd')}</button>
+          </section>
+        ) : currentTasks.length === 0 && !overdueTasks.length ? (
           <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] py-14 px-6 text-center">
             <p className="text-sm font-medium text-[color:var(--text-primary)]">
               {t('tasks.empty')}

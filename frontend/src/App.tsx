@@ -6,6 +6,7 @@ import { AnimatePresence } from 'motion/react';
 import { AddTagDialog } from './components/AddTagDialog';
 import { HalfSheet } from './components/HalfSheet';
 import { MobileNavDrawer } from './components/MobileNavDrawer';
+import { SuiteSwitcher } from './components/SuiteSwitcher';
 import { useBackdropDismiss } from './lib/useBackdropDismiss';
 import { dispatchCloseTopOverlay, useCloseTopOverlay } from './lib/useCloseTopOverlay';
 import { fileToAvatarDataUrl, readLocalAvatar, writeLocalAvatar } from './lib/avatarImage';
@@ -60,12 +61,14 @@ const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ class
 ];
 declare global { interface Window { __dailyosHandleBack?: () => boolean } }
 
-const getActiveTab = () => railItems.find(({ id }) => id === window.location.hash.slice(2))?.id ?? resolveHome(readLocalNavPrefs() ?? defaultNavPrefs);
+const getActiveTab = () => railItems.find(({ id }) => id === window.location.hash.slice(2).split('/')[0])?.id ?? resolveHome(readLocalNavPrefs() ?? defaultNavPrefs);
+const getSyncRoute = () => window.location.hash === '#/settings/sync';
+const welcomeDismissedKey = 'dailyos-welcome-dismissed';
 const backInHistory = () => window.history.back();
 const subscribeSession = (callback: () => void) => apiClient.subscribeSession(callback);
-const getAuthenticated = () => apiClient.getWorkspaceKey();
+const getAuthenticated = () => apiClient.getWorkspaceKey() || 'local';
 
-function useSyncStatus(userId: string) {
+function useSyncStatus(userId: string, connected: boolean) {
   const [counts, setCounts] = useState({ pending: 0, conflicts: 0 });
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
@@ -81,6 +84,7 @@ function useSyncStatus(userId: string) {
     window.addEventListener('offline', update);
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, []);
+  if (!connected) return t('settings.sync.local');
   if (isDemoMode() && !counts.conflicts && !counts.pending) {
     return t('app.sync.local');
   }
@@ -106,12 +110,18 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const isMobile = taskViewport === 'mobile';
   const activeTab = useSyncExternalStore(subscribeNavigation, getActiveTab, () => 'tasks');
   const mobileHistory = useSyncExternalStore(subscribeNavigation, getMobileHistory, () => null);
+  const syncRoute = useSyncExternalStore(subscribeNavigation, getSyncRoute, () => false);
   const mobileMoreOpen = isMobile && mobileHistory?.page === 'more';
   const mobileSettings = isMobile && activeTab === 'settings' && !mobileMoreOpen;
   const settingsHasPreviousView = mobileHistory?.page === 'settings';
-  const settingsSection = mobileHistory?.page === 'settings-detail' ? mobileHistory.section : null;
+  const settingsSection = mobileHistory?.page === 'settings-detail' ? mobileHistory.section : syncRoute ? 'syncServer' : null;
   const isTaskWorkspace = activeTab === 'tasks' || activeTab === 'filters';
   const [activeList, setActiveList] = useState<ListId>('today');
+  const [welcomeDismissed, setWelcomeDismissed] = useState(() => localStorage.getItem(welcomeDismissedKey) === '1');
+  const [authServer, setAuthServer] = useState<string | null>(null);
+  const closeAuth = useCallback(() => setAuthServer(null), []);
+  useCloseTopOverlay(authServer !== null, closeAuth);
+  const connected = Boolean(apiClient.getWorkspaceKey());
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -138,13 +148,13 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const { records, tasks, customLists, tagColors, filters, habits, report } = data;
   const focus = useFocusSession();
   const isFocusRunning = focus.active?.status === 'running';
-  const syncStatus = useSyncStatus(userId);
+  const syncStatus = useSyncStatus(userId, connected);
   const announcements = useActiveAnnouncements();
   const userName = profile?.nickname?.trim() || t('app.friend');
   const dataAvatar = preferences.avatarDataUrl || readLocalAvatar(userId) || undefined;
   const serverAvatar = avatar && avatar.fileId === profile?.avatarFileId ? avatar.url : undefined;
   const isCustomAvatar = Boolean(dataAvatar || serverAvatar);
-  const userAvatar = dataAvatar ?? serverAvatar ?? `${isDemoMode() ? import.meta.env.BASE_URL : '/'}icons/dailyos-logo.svg`;
+  const userAvatar = dataAvatar ?? serverAvatar ?? `${import.meta.env.BASE_URL}icons/folven-mark-ceramic.svg`;
   const greeting = getGreeting(now.getHours(), userName);
 
   useEffect(() => {
@@ -215,7 +225,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   };
   useEffect(() => {
     const platform = detectUpdatePlatform();
-    if (!platform || sessionUpdateChecked) return;
+    if (!platform || sessionUpdateChecked || !connected) return;
     sessionUpdateChecked = true;
     void checkLatestRelease(apiClient.resolveUrl('').href, platform).then((latest) => {
       if (!latest || compareSemver(latest.version, APP_VERSION) <= 0 || isUpdateDismissed(latest.version)) return;
@@ -226,7 +236,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       if (platform === 'windows') void sendNativeToast(title, body);
       else void deliverWebTaskReminder('app-update', title, body).catch(() => false);
     });
-  }, []);
+  }, [connected]);
 
   const setActiveTab = (tab: NavTab) => {
     setProfileMenuOpen(false);
@@ -238,6 +248,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     } else {
       window.location.hash = `/${tab}`;
     }
+  };
+  const openSyncSettings = () => {
+    setProfileMenuOpen(false);
+    if (isMobile && (activeTab !== 'settings' || mobileMoreOpen)) pushMobileHistory({ page: 'settings' }, '#/settings');
+    pushMobileHistory({ page: 'settings-detail', section: 'syncServer' }, '#/settings/sync');
   };
   const backState = useRef<() => boolean>(() => false);
   backState.current = () => {
@@ -406,7 +421,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           customFilters={filters} activeFilterId={activeTab === 'filters' ? undefined : activeFilter?.id} onSelectFilter={selectList}
           onSelectList={selectList} isMobile={isMobile} onOpenMenu={() => setMobileDrawerOpen(true)}
           activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined} tagItems={tagItems} onAddTag={() => setTagDialogOpen(true)} onEditTag={setEditingTagId} onDeleteTag={requestDeleteTag}
-          todayHabits={todayHabits} onToggleHabit={(id) => { void data.toggleHabitDate(id, today).catch(report); }} />
+          todayHabits={todayHabits} onToggleHabit={(id) => { void data.toggleHabitDate(id, today).catch(report); }}
+          showWelcome={activeTab === 'tasks' && !inDemoShell && !welcomeDismissed && !activeFilter && openTasks.length === 0 && (activeList === 'today' || activeList === 'inbox')}
+          onDismissWelcome={() => { localStorage.setItem(welcomeDismissedKey, '1'); setWelcomeDismissed(true); }} />
       </TaskWorkspaceLayout>}
       {activeTab === 'calendar' && <>
         <CalendarView isDark={isDark} isMobile={isMobile} onCreateTask={requestTask} onOpenTask={openTask} onRestoreTask={data.reopenTask} onToggleTask={data.toggleTask} customLists={customLists} onAddTask={handleAddTask} availableTags={tagItems} onUpsertTag={data.upsertTag} />
@@ -423,10 +440,10 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile}
         savedCanvas={preferences.statsCanvas} onSaveCanvas={(canvas) => { void updatePreferences({ statsCanvas: canvas }).catch(report); }} />}
       {activeTab === 'settings' && <div className={`min-w-0 min-h-0 flex-1 h-full overflow-y-auto ${isMobile ? 'pb-[4.4rem]' : ''}`}>
-        <SettingsView avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onChangeAvatar={handleChangeAvatarFile}
+        <SettingsView avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onChangeAvatar={handleChangeAvatarFile} onSignIn={setAuthServer} connected={connected}
           navigation={{
             selected: settingsSection,
-            open: (section) => pushMobileHistory({ page: 'settings-detail', section }),
+            open: (section) => pushMobileHistory({ page: 'settings-detail', section }, section === 'syncServer' ? '#/settings/sync' : '#/settings'),
             back: backInHistory,
             backToPrevious: settingsHasPreviousView ? backInHistory : undefined,
           }} />
@@ -442,7 +459,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const isMoreTabActive = mobileMoreOpen || !mobileItems.some((item) => item.id === activeTab);
   const mobileView = (
     <div className="flex-1 w-full flex flex-col min-h-0 relative overflow-hidden bg-[color:var(--canvas)]">
-      <main id="workspace" tabIndex={-1} className={`flex flex-1 min-h-0 min-w-0 overflow-hidden ${inDemoShell ? '' : 'pt-[env(safe-area-inset-top)]'}`}>
+      <main id="workspace" tabIndex={-1} className="flex flex-1 min-h-0 min-w-0 overflow-hidden">
         {mobileMoreOpen ? (
           <div className="flex-1 overflow-y-auto px-4 pt-3 pb-24 space-y-5 animate-fade-in">
             <button type="button" onClick={() => setActiveTab('settings')} className="flex items-center gap-3.5 text-left">
@@ -504,6 +521,36 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           {/* 1. Left Slim Icon Rail */}
           <aside className="w-[62px] min-w-[62px] max-w-[62px] shrink-0 bg-[color:var(--sidebar)] border-r border-[color:var(--border-hairline)] flex flex-col items-center py-[18px] justify-between select-none">
             <div className="flex flex-col items-center gap-[18px] w-full">
+              {/* Main Navigation Icons */}
+              <nav aria-label={t('app.nav.main')} className="flex flex-col items-center gap-[8px] w-full">
+                {railNav.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveTab(item.id)}
+                      title={t(item.labelKey)}
+                      aria-label={t(item.labelKey)}
+                      aria-current={active ? 'page' : undefined} className={`relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)] active:scale-[0.97] transition-all ${
+                        active
+                          ? 'bg-[color:var(--surface)] text-[color:var(--accent)] shadow-xs'
+                          : 'text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[#F5F6F8]/60 dark:hover:bg-[#17181B]/60'
+                      }`}
+                    >
+                      <Icon className="w-[24px] h-[24px]" />
+                      {item.id === 'focus' && isFocusRunning && (
+                        <span className="absolute top-[6px] right-[6px] w-[7px] h-[7px] rounded-full bg-[#2DBE60]" />
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            {/* Rail footer */}
+            <div className="flex flex-col items-center gap-[8px]">
               {/* User Profile Avatar with Quick Popover */}
               <div className="relative">
                 <button
@@ -528,7 +575,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                 {profileMenuOpen && (
                   <>
                     <div className="fixed inset-0 z-40" {...profileBackdrop} />
-                    <div className="absolute left-[52px] top-0 z-50 w-64 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-4 space-y-3.5 animate-fade-in">
+                    <div className="absolute bottom-0 left-[52px] z-50 w-64 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-4 space-y-3.5 animate-fade-in">
                       <div className="flex items-center gap-3">
                         <div className="relative w-12 h-12 rounded-full overflow-hidden ring-1 ring-[color:var(--border-hairline)] shrink-0">
                           <img
@@ -593,41 +640,14 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                           </button>
                         </div>
                       </form>
+                      {!connected && !inDemoShell && <button type="button" className="text-xs font-medium text-[color:var(--text-primary)] underline underline-offset-4" onClick={() => {
+                        setProfileMenuOpen(false);
+                        setAuthServer('');
+                      }}>{t('auth.signIn')}</button>}
                     </div>
                   </>
                 )}
               </div>
-
-              {/* Main Navigation Icons */}
-              <nav aria-label={t('app.nav.main')} className="flex flex-col items-center gap-[8px] w-full">
-                {railNav.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setActiveTab(item.id)}
-                      title={t(item.labelKey)}
-                      aria-label={t(item.labelKey)}
-                      aria-current={active ? 'page' : undefined} className={`relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)] active:scale-[0.97] transition-all ${
-                        active
-                          ? 'bg-[color:var(--surface)] text-[color:var(--accent)] shadow-xs'
-                          : 'text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[#F5F6F8]/60 dark:hover:bg-[#17181B]/60'
-                      }`}
-                    >
-                      <Icon className="w-[24px] h-[24px]" />
-                      {item.id === 'focus' && isFocusRunning && (
-                        <span className="absolute top-[6px] right-[6px] w-[7px] h-[7px] rounded-full bg-[#2DBE60]" />
-                      )}
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-
-            {/* Bottom Collapse Sidebar Toggle */}
-            <div className="flex flex-col items-center gap-[8px]">
               {isTaskWorkspace && (<button
                 type="button"
                 onClick={() => setSidebarOpen((v) => !v)}
@@ -879,7 +899,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       <a href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById('workspace')?.focus(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-white focus:p-2 focus:text-[color:var(--text-primary)]">{t('app.nav.skip')}</a>
       {announcements.length > 0 && <div className={`shrink-0 px-3 pt-2 ${isMobile && !inDemoShell ? 'pt-[max(0.5rem,env(safe-area-inset-top))]' : ''}`}><AnnouncementBanner announcements={announcements} /></div>}
+      <div className={`suite-switcher-rail ${isMobile ? 'suite-switcher-mobile' : 'suite-switcher-desktop'}`}>
+        <SuiteSwitcher connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />
+      </div>
       {isMobile ? mobileView : desktopView}
+      {authServer !== null && <AuthView serverUrl={authServer} onClose={closeAuth} onAuthenticated={closeAuth} />}
       {isMobile && <MobileNavDrawer open={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)}
         userName={userName} avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onOpenSettings={() => setActiveTab('settings')}
         smartItems={[
@@ -1010,12 +1034,12 @@ export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) 
   const oidc = useOidcCallback();
   const revoked = useSyncExternalStore(subscribeRevocationNotice, hasRevocationNotice, () => false);
   useEffect(() => startNativeWorkspace(userId), [authenticated, userId]);
-  const content = authenticated ? <>
+  const content = <>
     <Workspace key={authenticated} inDemoShell={inDemoShell} />
     {oidc.error && <div className="fixed right-4 top-4 z-[75] max-w-sm rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-3 shadow-sm">
       <OidcCallbackFeedback error={oidc.error} />
     </div>}
-  </> : <AuthView oidcError={oidc.error} oidcPending={oidc.pending} />;
+  </>;
   const appContent = <>
     {content}
     {revoked && <div role="alert" className="fixed inset-x-4 top-4 z-[100] mx-auto max-w-xl rounded-xl border border-[color:var(--priority-high)] bg-[color:var(--surface)] px-4 py-3 text-sm text-[color:var(--priority-high)] shadow-lg">{t('auth.sessionRevoked')}</div>}

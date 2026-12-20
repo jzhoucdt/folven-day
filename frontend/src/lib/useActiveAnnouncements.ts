@@ -7,7 +7,7 @@ import { isAnnouncementList, type Announcement } from './announcements';
 export function useActiveAnnouncements(): Announcement[] {
   const [items, setItems] = useState<Announcement[]>([]);
   useEffect(() => {
-    if (isDemoMode()) return undefined;
+    if (isDemoMode() || !apiClient.getAccessToken?.()) return undefined;
     const request = new AbortController();
     void apiClient.request<unknown>('/api/v1/announcements/active', { auth: false, cache: 'no-store', signal: request.signal }).then((value) => {
       if (!request.signal.aborted && isAnnouncementList(value)) setItems(value);

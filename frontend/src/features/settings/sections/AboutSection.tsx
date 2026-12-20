@@ -10,7 +10,7 @@ import { messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { caption, heading, primaryButton, quietButton, subsection } from '../styles';
 
-export function AboutSection({ notify, onUpdateFound }: { notify: SettingsResult; onUpdateFound?: (version: string | null) => void }) {
+export function AboutSection({ notify, onUpdateFound, connected = true }: { notify: SettingsResult; onUpdateFound?: (version: string | null) => void; connected?: boolean }) {
   const { t } = useI18n();
   const [checking, setChecking] = useState(false);
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
@@ -18,7 +18,7 @@ export function AboutSection({ notify, onUpdateFound }: { notify: SettingsResult
   const [offline, setOffline] = useState(false);
   const [opening, setOpening] = useState(false);
   const [copied, setCopied] = useState(false);
-  const versions = useVersionCheck(true, true);
+  const versions = useVersionCheck(connected, true);
   const described = describeVersion(versions.result);
   const notice = described?.state === 'client-ahead' ? described : null;
   const serverLabel = describeServer(versions.result);
@@ -66,7 +66,7 @@ export function AboutSection({ notify, onUpdateFound }: { notify: SettingsResult
       <div className='flex flex-wrap items-center gap-2.5'>
         <span className='text-13 font-medium text-[color:var(--text-primary)] tabular-nums'>{t('settings.about.currentVersion', { version: APP_VERSION })}</span>
         {serverLabel && <span className={`${caption} tabular-nums`}>{serverLabel}</span>}
-        <button type='button' className={quietButton} disabled={checking} onClick={() => void check()}>{checking ? t('settings.about.checking') : t('settings.about.check')}</button>
+        {connected && <button type='button' className={quietButton} disabled={checking} onClick={() => void check()}>{checking ? t('settings.about.checking') : t('settings.about.check')}</button>}
         {upToDate && <span className={caption}>{t('settings.about.upToDate', { version: APP_VERSION })}</span>}
         {offline && !notice && <span className={caption}>{t('settings.about.offline')}</span>}
       </div>

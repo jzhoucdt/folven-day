@@ -6,6 +6,7 @@ import {
   emptyCustomTheme,
   loadCustomTheme,
   parseThemeJson,
+  refreshThemeVarsCache,
   resetMode,
   sameOverrides,
   sanitizeOverrides,
@@ -56,8 +57,9 @@ function readRevision(scope: string): ThemeRevision | undefined {
 
 function loadActiveTheme(): ThemeRevision & { scope: string | null } {
   const scope = readActiveScope();
-  const revision = scope ? readRevision(scope) : undefined;
-  return { scope, ...(revision ?? { theme: loadCustomTheme(), updatedAt: null }) };
+  const revision = (scope ? readRevision(scope) : undefined) ?? { theme: loadCustomTheme(), updatedAt: null };
+  refreshThemeVarsCache(revision.theme);
+  return { scope, ...revision };
 }
 
 function saveRevision(scope: string | null, revision: ThemeRevision): ThemeRevision {

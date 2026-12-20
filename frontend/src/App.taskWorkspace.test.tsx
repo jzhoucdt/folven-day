@@ -3,16 +3,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { currentDate } from './features/tasks/taskData';
 import { useI18nStore, type ResolvedLocale } from './i18n';
+import { detectUpdatePlatform } from './lib/appUpdater';
 import { setTauriEventListener } from './native/tauriBridge';
 import type { Task } from './types/domain';
 
-const fixtures = vi.hoisted(() => ({ tasks: [] as Task[] }));
+const fixtures = vi.hoisted(() => ({ tasks: [] as Task[], workspaceKey: 'layout-workspace' }));
 
 vi.mock('./runtime', () => ({
   apiClient: {
     getSessionId: () => undefined,
     getUserId: () => 'layout-user',
-    getWorkspaceKey: () => 'layout-workspace',
+    getWorkspaceKey: () => fixtures.workspaceKey,
     request: async () => [],
     resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
     subscribeSession: () => () => undefined,
@@ -75,10 +76,33 @@ const drawerQuery = () => screen.queryByRole('dialog', { name: detailName });
 
 afterEach(() => {
   cleanup();
+  fixtures.workspaceKey = 'layout-workspace';
   setTauriEventListener(undefined);
   useI18nStore.getState().setLanguage('system');
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   window.history.replaceState(null, '', window.location.pathname);
+});
+
+it.each([
+  { locale: 'zh-CN', platform: 'windows', sidebar: '任务清单导航', offline: '仅本机离线', online: '在线同步' },
+  { locale: 'en-US', platform: 'android', sidebar: 'Task list navigation', offline: 'Local-Only (Offline)', online: 'Sync online' },
+] as const)('shows local-offline status without checking for updates on $platform cold boot', async ({ locale, platform, sidebar, offline, online }) => {
+  fixtures.workspaceKey = '';
+  vi.stubEnv('VITE_DEMO_MODE', 'false');
+  if (platform === 'windows') vi.stubGlobal('__TAURI_INTERNALS__', { invoke: async () => undefined });
+  else vi.stubGlobal('Capacitor', { getPlatform: () => 'android' });
+  const fetchMock = vi.fn(async (_url: RequestInfo | URL) => new Response(null, { status: 404 }));
+  vi.stubGlobal('fetch', fetchMock);
+  expect(detectUpdatePlatform()).toBe(platform);
+  expect(navigator.onLine).toBe(true);
+
+  await renderWorkspace('tasks', 1280, locale);
+
+  const taskSidebar = within(screen.getByRole('complementary', { name: sidebar }));
+  expect(taskSidebar.getByText((text) => text.endsWith(offline))).toBeTruthy();
+  expect(screen.queryByText(new RegExp(online))).toBeNull();
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/v1/releases/latest'))).toBe(false);
 });
 
 describe.each(['tasks', 'filters'])('#/%s responsive layout', (route) => {

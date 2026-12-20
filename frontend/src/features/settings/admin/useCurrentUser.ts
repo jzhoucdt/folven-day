@@ -13,15 +13,15 @@ export interface AuthUser {
 }
 
 /** The signed-in account as the server sees it. Demo mode never asks: the demo user is not an admin. */
-export function useCurrentUser(): AuthUser | undefined {
+export function useCurrentUser(enabled = true): AuthUser | undefined {
   const [user, setUser] = useState<AuthUser>();
   useEffect(() => {
-    if (isDemoMode()) return undefined;
+    if (!enabled || isDemoMode()) return undefined;
     const request = new AbortController();
     void apiClient.request<AuthUser>('/api/v1/auth/me', { signal: request.signal }).then((value) => {
       if (!request.signal.aborted && value && typeof value === 'object') setUser(value);
     }).catch(() => undefined);
     return () => request.abort();
-  }, []);
+  }, [enabled]);
   return user;
 }

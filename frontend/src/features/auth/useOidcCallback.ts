@@ -37,7 +37,7 @@ export function useOidcCallback() {
     const exchangeClient = sameServer ? apiClient : new ApiClient({ baseUrl: url.origin });
     setPending(true);
     void exchangeClient.request<LoginResult>('/api/v1/auth/oidc/exchange', {
-      method: 'POST', auth: false, cache: 'no-store', credentials: 'same-origin',
+      method: 'POST', auth: false, allowLocal: true, cache: 'no-store', credentials: 'same-origin',
       json: { code, ...getAuthDevice(), client_id: getClientId() },
     }).then((result) => storeAuthSession(result, sameServer ? undefined : url.origin))
       .catch(() => setError('auth.oidcFailed'))

@@ -170,7 +170,7 @@ export function useWorkspaceData(now: Date) {
     await database.taskAttachmentUploads.bulkPut(files.map((file) => ({
       id: crypto.randomUUID(), userId, taskId, file, filename: file.name, createdAt: new Date().toISOString(),
     })));
-    if (isDemoMode() || navigator.onLine) void sync.refreshSnapshot().catch(() => undefined);
+    if (workspace && (isDemoMode() || navigator.onLine)) void sync.refreshSnapshot().catch(() => undefined);
   }
 
   async function openAttachment(_taskId: string, attachmentId: string) {

@@ -1,6 +1,10 @@
 import { apiClient } from './lib/apiClient';
-import { db } from './storage/db';
+import * as dbStorage from './storage/db';
 import { createLocalSafetyBackup } from './storage/safetyBackup';
+import { mergeLocalWorkspace } from './storage/mergeLocalWorkspace';
+import { LOCAL_USER_ID } from './storage/localWorkspace';
+
+const db = dbStorage.db;
 import { syncEngine } from './storage/syncEngine';
 import { useAppearanceStore } from './theme/appearanceStore';
 import { emptyCustomTheme, useCustomThemeStore } from './theme/customThemeStore';
@@ -215,6 +219,20 @@ export async function ensureCacheOwner(userId: string): Promise<void> {
 
 async function validateCacheOwner(userId: string): Promise<void> {
   const storedOwner = (() => { try { return localStorage.getItem(cacheOwnerKey); } catch { return null; } })();
+  const workspace = typeof apiClient.getWorkspaceKey === 'function' ? apiClient.getWorkspaceKey() : '';
+  const localWorkspaceDb = 'localWorkspaceDb' in dbStorage
+    ? (dbStorage as { localWorkspaceDb: typeof db }).localWorkspaceDb : undefined;
+  if (localWorkspaceDb && (storedOwner === null || storedOwner === LOCAL_USER_ID)) {
+    const merged = await mergeLocalWorkspace(localWorkspaceDb, db, userId, workspace);
+    if (merged) {
+      try { localStorage.setItem(cacheOwnerKey, userId); } catch { /* Row ownership remains authoritative. */ }
+      if (apiClient.getUserId() === userId) {
+        clearRevocationNotice();
+        syncEngine.start({ hydrateSnapshot: true });
+      }
+      return;
+    }
+  }
   if (storedOwner !== userId) {
     const cache = await db.transaction('r', [...Object.values(db.entityTables), db.outbox], async () => {
       const entityRows = await Promise.all(Object.values(db.entityTables).map((table) => table.toArray()));
@@ -223,7 +241,7 @@ async function validateCacheOwner(userId: string): Promise<void> {
       const entityCount = entities.length;
       const ownerIds = new Set(entities.flatMap((entity) =>
         'userId' in entity && typeof entity.userId === 'string' ? [entity.userId] : []));
-      const hasDifferentOwnedRows = [...ownerIds].some((ownerId) => ownerId !== userId);
+      const hasDifferentOwnedRows = [...ownerIds].some((ownerId) => ownerId !== userId && ownerId !== LOCAL_USER_ID);
       const hasData = entityCount > 0 || outbox.length > 0;
       const ownerSwitch = hasDifferentOwnedRows || (storedOwner !== null && storedOwner !== userId && hasData);
       const unsyncedCount = outbox.filter((entry) =>

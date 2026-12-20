@@ -19,11 +19,13 @@ import { useKeepAliveStatus } from './sections/keepAlive';
 import type { SettingsEnv } from './sections';
 import { useSummaries } from './summary/useSummaries';
 
-export function SettingsView({ avatarUrl, avatarCustom, onChangeAvatar, navigation }: {
+export function SettingsView({ avatarUrl, avatarCustom, onChangeAvatar, navigation, connected = true, onSignIn }: {
   avatarUrl: string;
   avatarCustom: boolean;
   onChangeAvatar: (file: File) => Promise<void>;
   navigation?: SettingsNavigation;
+  connected?: boolean;
+  onSignIn?: (server: string) => void;
 }) {
   const { t } = useI18n();
   const [feedback, setFeedback] = useState<string>();
@@ -32,23 +34,23 @@ export function SettingsView({ avatarUrl, avatarCustom, onChangeAvatar, navigati
   const isAndroid = isAndroidCapacitor();
   const isDesktop = isTauri();
   const notifySupported = isAndroid || webTaskReminderPermission() !== 'unsupported';
-  const currentUser = useCurrentUser();
+  const currentUser = useCurrentUser(connected);
   const isAdmin = !isDemoMode() && currentUser?.is_admin === true;
-  const env = useMemo<SettingsEnv>(() => ({ isDesktop, isAndroid, notifySupported, isAdmin }), [isDesktop, isAndroid, notifySupported, isAdmin]);
+  const env = useMemo<SettingsEnv>(() => ({ isDesktop, isAndroid, notifySupported, isAdmin, connected }), [isDesktop, isAndroid, notifySupported, isAdmin, connected]);
   const visible = useMemo(() => getVisibleSections(env), [env]);
   const groups = groupSections(visible);
   const ids = useMemo(() => visible.map((section) => section.id), [visible]);
 
   const nav = useSettingsNav(visible, navigation);
-  const security = useSecurityData();
+  const security = useSecurityData(connected);
   const keepAlive = useKeepAliveStatus(isAndroid, setFeedback);
   const summaries = useSummaries(ids, env, security, keepAlive.status, updateVersion);
-  useEffect(() => { void refreshProfile().catch(() => undefined); }, []);
+  useEffect(() => { if (connected) void refreshProfile().catch(() => undefined); }, [connected]);
 
   const detail = nav.selected && (
     <SettingsDetailPanel id={nav.selected} env={env} isWide={nav.isWide} notify={setFeedback} security={security} keepAlive={keepAlive} currentUser={currentUser}
       avatarUrl={avatarUrl} avatarCustom={avatarCustom} onChangeAvatar={onChangeAvatar}
-      onBack={nav.back} onUpdateFound={setUpdateVersion} />
+      onBack={nav.back} onUpdateFound={setUpdateVersion} onSignIn={onSignIn} />
   );
   const title = (
     <header className='mb-5 flex shrink-0 items-center gap-1'>

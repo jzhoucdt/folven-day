@@ -237,7 +237,7 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
       </div>
       {error && <p role="alert" className="text-xs text-[color:var(--priority-high)]">{error}</p>}
       </div>
-      <div className="flex shrink-0 justify-end gap-2 border-t border-[#E6E7EB] bg-[#FFFFFF] px-5 py-3 dark:border-[#26272C] dark:bg-[#17181B]">
+      <div className="flex shrink-0 justify-end gap-2 border-t border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-5 py-3">
         <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] transition-colors">{t('tasks.cancel')}</button>
         <button type="submit" disabled={!title.trim() || busy} className="px-4 py-1.5 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 disabled:opacity-40 active:scale-[0.97] transition-all">{t('tasks.create')}</button>
       </div>

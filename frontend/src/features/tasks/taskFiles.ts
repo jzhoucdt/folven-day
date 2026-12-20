@@ -31,6 +31,7 @@ export function uploadAttachment(file: File, taskId?: string): Promise<{ id: str
 }
 
 export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: SyncEngine, userId: string): () => void {
+  if (typeof api.getAccessToken !== 'function' || !api.getAccessToken()) return () => {};
   const workspace = api.getWorkspaceKey();
   let active = false;
   let stopped = false;

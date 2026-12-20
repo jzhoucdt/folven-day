@@ -18,7 +18,9 @@ function cloudRevision(response: CloudPreferences) {
   return { preference: language, updatedAt: Number.isFinite(parsed) ? parsed : null };
 }
 
-export function startLanguageSync(api: Pick<ApiClient, 'request'>, scope: string): () => void {
+export function startLanguageSync(api: Pick<ApiClient, 'request'> & Partial<Pick<ApiClient, 'getAccessToken'>>, scope: string): () => void {
+  const hasSession = () => !api.getAccessToken || Boolean(api.getAccessToken());
+  if (!hasSession()) return () => {};
   const store = useI18nStore;
   const lifecycle = new AbortController();
   const { signal } = lifecycle;
@@ -29,7 +31,7 @@ export function startLanguageSync(api: Pick<ApiClient, 'request'>, scope: string
   store.getState().selectScope(scope);
 
   async function synchronize(): Promise<void> {
-    if (signal.aborted || debounce !== undefined || (!isDemoMode() && navigator.onLine === false) || store.getState().scope !== scope) return;
+    if (signal.aborted || !hasSession() || debounce !== undefined || (!isDemoMode() && navigator.onLine === false) || store.getState().scope !== scope) return;
     if (running) {
       runAgain = true;
       return;

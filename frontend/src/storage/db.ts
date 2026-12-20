@@ -30,9 +30,10 @@ export interface OutboxEntry extends SyncMutation {
 }
 
 export interface SyncMeta {
-  id: 'sync' | 'demo';
+  id: 'sync' | 'demo' | 'local-merge';
   lastSeq: number;
   demoGeneration?: string;
+  mergeTarget?: string;
 }
 
 export interface TaskAttachmentUpload {
@@ -119,8 +120,12 @@ export function workspaceDatabaseName(key: string): string {
   return key ? 'DailyOSDB:' + encodeURIComponent(key) : 'DailyOSDB:signed-out';
 }
 
-export let db = new DailyOSDB(workspaceDatabaseName(''));
+export const localWorkspaceDb = new DailyOSDB(workspaceDatabaseName(''));
+export let db = localWorkspaceDb;
+export let previousAccountDb: DailyOSDB | undefined;
 apiClient.subscribeSession(() => {
   const name = workspaceDatabaseName(apiClient.getWorkspaceKey());
-  if (db.name !== name) db = new DailyOSDB(name);
+  if (db.name === name) return;
+  if (db !== localWorkspaceDb) previousAccountDb = db;
+  db = name === localWorkspaceDb.name ? localWorkspaceDb : new DailyOSDB(name);
 });

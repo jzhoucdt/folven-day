@@ -16,13 +16,17 @@ export interface ApiClientOptions {
   fetch?: typeof globalThis.fetch;
   tokens?: AuthTokens;
   persistSession?: boolean;
+  localFirst?: boolean;
 }
 
 export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
   body?: Exclude<BodyInit, ReadableStream> | null;
   json?: unknown;
   auth?: boolean;
+  allowLocal?: boolean;
 }
+
+export type SyncMode = 'local' | 'official' | 'self-hosted';
 
 interface Session {
   tokens: AuthTokens;
@@ -121,6 +125,7 @@ function parseTokens(value: unknown): AuthTokens {
 export class ApiClient {
   private readonly defaultBaseUrl: string;
   private readonly persistSession: boolean;
+  private readonly localFirst: boolean;
   private configuredBaseUrl = '';
   private readonly fetcher: typeof globalThis.fetch;
   private session: Session | null = null;
@@ -128,9 +133,10 @@ export class ApiClient {
   private readonly revocationListeners = new Set<(reason: string) => void>();
 
   constructor(options: ApiClientOptions = {}) {
-    this.defaultBaseUrl = (options.baseUrl ?? import.meta.env?.VITE_API_BASE_URL ??
+    this.defaultBaseUrl = (options.baseUrl ?? import.meta.env?.VITE_OFFICIAL_API_BASE ?? import.meta.env?.VITE_API_BASE_URL ??
       '').trim();
     this.persistSession = options.persistSession === true;
+    this.localFirst = options.localFirst === true;
     this.fetcher = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     if (this.persistSession) {
       try { this.configuredBaseUrl = readStoredServer(); } catch { /* Use the default server. */ }
@@ -157,6 +163,13 @@ export class ApiClient {
 
   getConfiguredBaseUrl(): string {
     return this.configuredBaseUrl || this.defaultBaseUrl;
+  }
+
+  getOfficialBaseUrl(): string { return this.defaultBaseUrl; }
+
+  getSyncMode(): SyncMode {
+    if (!this.getAccessToken()) return 'local';
+    return this.configuredBaseUrl ? 'self-hosted' : 'official';
   }
 
   setBaseUrl(value: string): void {
@@ -249,7 +262,11 @@ export class ApiClient {
   }
 
   private async send<T>(path: string, options: ApiRequestOptions, decode: (response: Response) => Promise<T>): Promise<T> {
-    const { auth = true, json, signal: callerSignal, ...init } = options;
+    const { auth = true, allowLocal = false, json, signal: callerSignal, ...init } = options;
+    if (this.localFirst && this.getSyncMode() === 'local' &&
+        !(allowLocal && !auth && /^\/?api\/v1\/auth\//.test(path))) {
+      throw new DOMException('Network requests are disabled in the local workspace', 'InvalidStateError');
+    }
     const url = this.resolveUrl(path);
     const headers = new Headers(init.headers);
     if (json !== undefined) {
@@ -377,7 +394,7 @@ export class ApiClient {
 
 export const apiClient = new ApiClient(isDemoMode()
   ? { baseUrl: '', fetch: demoFetch, tokens: demoTokens }
-  : { persistSession: true });
+  : { persistSession: true, localFirst: true });
 
 function isExplicitRevocation(status: number, body: unknown): boolean {
   if (status === 401) return true;

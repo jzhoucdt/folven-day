@@ -1,4 +1,51 @@
 @import "./index.css";
+
+.task-welcome {
+  position: relative;
+  max-width: 680px;
+  padding: clamp(20px, 3vw, 28px) clamp(20px, 3.5vw, 32px);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--fv-r-md);
+  background: var(--surface);
+}
+
+.task-welcome p {
+  max-width: 54ch;
+  padding-inline-end: 32px;
+  color: var(--text-primary);
+  font-size: 15px;
+  line-height: var(--fv-leading-prose-zh, 1.72);
+  letter-spacing: var(--fv-tracking-zh, 0.01em);
+  text-wrap: pretty;
+}
+
+.task-welcome p:lang(zh) { text-wrap: balance; }
+
+.task-welcome-dismiss {
+  position: absolute;
+  inset: 5px 5px auto auto;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+}
+
+.task-welcome-dismiss:hover { background: var(--surface-hover); }
+
+.task-welcome-action {
+  min-height: 36px;
+  margin-block-start: 18px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  background: var(--fv-accent-fill);
+  color: var(--fv-accent-text-on);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.task-welcome-action:hover { background: var(--fv-accent-fill-hover); }
 @source "./";
 
 .task-workspace {

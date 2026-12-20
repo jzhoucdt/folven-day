@@ -39,13 +39,13 @@ describe('DailyOS translations', () => {
     expect(result.current).toMatchObject({ preference: 'zh-CN', locale: 'zh-CN', isZh: true, isEn: false, intlLocale: 'zh-CN' });
     expect(getIntlLocale()).toBe('zh-CN');
     expect(document.documentElement.lang).toBe('zh-CN');
-    expect(document.title).toBe('日序 · DailyOS');
+    expect(document.title).toBe('行板 · Folven Day');
     expect(localStorage.getItem('dailyos.language')).toBe('zh-CN');
 
     act(() => result.current.setLanguage('en-US'));
     expect(result.current).toMatchObject({ preference: 'en-US', locale: 'en-US', isZh: false, isEn: true, intlLocale: 'en-US' });
     expect(document.documentElement.lang).toBe('en');
-    expect(document.title).toBe('DailyOS');
+    expect(document.title).toBe('Folven Day');
     expect(localStorage.getItem('dailyos.language')).toBe('en-US');
 
     act(() => result.current.setLanguage('system'));

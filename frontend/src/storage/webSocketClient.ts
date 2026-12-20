@@ -28,7 +28,7 @@ export class WebSocketClient {
   }
 
   start(): void {
-    if (this.running || typeof WebSocket === 'undefined') return;
+    if (this.running || !this.api.getAccessToken() || typeof WebSocket === 'undefined') return;
     this.running = true;
     this.connect();
   }

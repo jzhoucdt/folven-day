@@ -67,15 +67,15 @@ export function TimelineGanttView({ anchorOffset, now, isMobile, onOpenTask, onS
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E6E7EB] px-3 py-2 dark:border-[#26272C]">
         <span className="min-w-0 truncate text-xs text-[color:var(--text-muted)]">{t('calendar.ganttRange')}</span>
         <div className="inline-flex shrink-0 items-center gap-1">
-          <button type="button" aria-label={t('calendar.backWeek')} onClick={() => onShift(-7)} className="rounded-lg border border-[#E6E7EB] p-1.5 text-[color:var(--text-secondary)] transition-all hover:bg-[#FAFAFA] active:scale-[0.97] dark:border-[#26272C] dark:hover:bg-[#1D1E22]"><ChevronLeft className="h-3.5 w-3.5" /></button>
+          <button type="button" aria-label={t('calendar.backWeek')} onClick={() => onShift(-7)} className="rounded-lg border border-[color:var(--border-hairline)] p-1.5 text-[color:var(--text-secondary)] transition-all hover:bg-[color:var(--surface-hover)] active:scale-[0.97]"><ChevronLeft className="h-3.5 w-3.5" /></button>
           <button type="button" onClick={onToday} className="whitespace-nowrap rounded-lg border border-[#E6E7EB] px-2.5 py-1 text-xs font-medium text-[color:var(--accent)] transition-all hover:border-[color:var(--accent)] active:scale-[0.97] dark:border-[#26272C] dark:text-[color:var(--accent)]">{t('calendar.today')}</button>
-          <button type="button" aria-label={t('calendar.forwardWeek')} onClick={() => onShift(7)} className="rounded-lg border border-[#E6E7EB] p-1.5 text-[color:var(--text-secondary)] transition-all hover:bg-[#FAFAFA] active:scale-[0.97] dark:border-[#26272C] dark:hover:bg-[#1D1E22]"><ChevronRight className="h-3.5 w-3.5" /></button>
+          <button type="button" aria-label={t('calendar.forwardWeek')} onClick={() => onShift(7)} className="rounded-lg border border-[color:var(--border-hairline)] p-1.5 text-[color:var(--text-secondary)] transition-all hover:bg-[color:var(--surface-hover)] active:scale-[0.97]"><ChevronRight className="h-3.5 w-3.5" /></button>
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <div style={{ width: labelWidth + colWidth * DAYS }}>
-          <div className="sticky top-0 z-20 flex border-b border-[#E6E7EB] bg-[#FAFAFA] dark:border-[#26272C] dark:bg-[#121316]">
-            <div className="sticky left-0 z-30 shrink-0 bg-[#FAFAFA] px-3 py-2 text-11 text-[color:var(--text-muted)] dark:bg-[#121316] dark:text-[color:var(--text-muted)]" style={{ width: labelWidth }}>{t('calendar.listOrTask')}</div>
+          <div className="sticky top-0 z-20 flex border-b border-[color:var(--border-hairline)] bg-[color:var(--sidebar)]">
+            <div className="sticky left-0 z-30 shrink-0 bg-[color:var(--sidebar)] px-3 py-2 text-11 text-[color:var(--text-muted)]" style={{ width: labelWidth }}>{t('calendar.listOrTask')}</div>
             {days.map((day) => (
               <div key={day.dayIndex} className={`shrink-0 py-1.5 text-center ${day.isToday ? 'bg-[color:color-mix(in_srgb,var(--accent)_8%,transparent)]' : ''}`} style={{ width: colWidth }}>
                 <div className="whitespace-nowrap text-10 text-[color:var(--text-muted)]">{day.weekday}</div>
@@ -96,7 +96,7 @@ export function TimelineGanttView({ anchorOffset, now, isMobile, onOpenTask, onS
                 const completed = task.status === 'completed';
                 return (
                   <div key={task.id} className="flex h-8 items-center">
-                    <button type="button" onClick={() => onOpenTask(task.id)} className="sticky left-0 z-10 h-full shrink-0 truncate bg-[#FFFFFF] px-3 text-left text-xs text-[color:var(--text-secondary)] hover:text-[color:var(--accent)] dark:bg-[#17181B] dark:text-[color:var(--text-secondary)]" style={{ width: labelWidth }}>{task.title}</button>
+                    <button type="button" onClick={() => onOpenTask(task.id)} className="sticky left-0 z-10 h-full shrink-0 truncate bg-[color:var(--surface)] px-3 text-left text-xs text-[color:var(--text-secondary)] hover:text-[color:var(--accent)]" style={{ width: labelWidth }}>{task.title}</button>
                     <div className="relative h-full shrink-0" style={{ width: colWidth * DAYS, ...gridLines }}>
                       {todayIndex >= 0 && todayIndex < DAYS && <span aria-hidden="true" className="absolute inset-y-0 bg-[color:color-mix(in_srgb,var(--accent)_6%,transparent)]" style={{ left: todayIndex * colWidth, width: colWidth }} />}
                       <button type="button" onClick={() => onOpenTask(task.id)} title={task.title}

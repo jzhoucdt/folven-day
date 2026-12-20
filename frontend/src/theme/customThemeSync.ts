@@ -12,7 +12,9 @@ interface CloudTheme {
   updated_at: string | null;
 }
 
-export function startCustomThemeSync(api: Pick<ApiClient, 'request'>, scope: string): () => void {
+export function startCustomThemeSync(api: Pick<ApiClient, 'request'> & Partial<Pick<ApiClient, 'getAccessToken'>>, scope: string): () => void {
+  const hasSession = () => !api.getAccessToken || Boolean(api.getAccessToken());
+  if (!hasSession()) return () => {};
   const store = useCustomThemeStore;
   const lifecycle = new AbortController();
   const { signal } = lifecycle;
@@ -37,7 +39,7 @@ export function startCustomThemeSync(api: Pick<ApiClient, 'request'>, scope: str
   }
 
   async function synchronize(): Promise<void> {
-    if (signal.aborted || debounce !== undefined || (!isDemoMode() && navigator.onLine === false) || store.getState().scope !== scope) return;
+    if (signal.aborted || !hasSession() || debounce !== undefined || (!isDemoMode() && navigator.onLine === false) || store.getState().scope !== scope) return;
     if (running) {
       runAgain = true;
       return;

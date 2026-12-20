@@ -23,7 +23,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { getBlockTextColors, hexToRgba } from '../utils/colorUtils';
+import { getBlockTextColors, hexToRgba, resolveTagColor } from '../utils/colorUtils';
 import { formatDuration } from '../utils/calendarLayout';
 import { calendarDay, calendarOffset, calendarYear, lunarYearMonth, useCalendarData, weekStart, type CalendarBlock } from '../features/calendar/calendarData';
 import { CALENDAR_COLOR_THEMES } from '../features/calendar/calendarPalettes';
@@ -80,13 +80,13 @@ function CompletionUndoSnackbar({ notice, onUndo }: { notice: CompletionUndoStat
   const reducedMotion = useReducedMotion();
   const remaining = undoRemainingMs(notice, Date.now());
   return <motion.div role="status"
-    className="relative pointer-events-auto overflow-hidden rounded-xl px-4 py-2.5 flex items-center gap-2 bg-[color:var(--text-primary)] dark:bg-[color:var(--text-primary)] text-[color:var(--canvas)] shadow-[var(--card-shadow)] text-xs"
+    className="relative pointer-events-auto overflow-hidden rounded-xl px-4 py-2.5 flex items-center gap-2 bg-[color:var(--text-primary)] text-[color:var(--canvas)] shadow-[var(--card-shadow)] text-xs"
     initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
     <span>{t('tasks.completed')}</span>
     <span aria-hidden="true">·</span>
-    <button type="button" onClick={onUndo} aria-label={t('calendar.undoCompletion')} className="text-[#9BBFE4] dark:text-[#446A91] font-medium hover:underline">{t('tasks.undo')}</button>
+    <button type="button" onClick={onUndo} aria-label={t('calendar.undoCompletion')} className="font-medium underline underline-offset-2 focus-visible:outline-[color:var(--canvas)]">{t('tasks.undo')}</button>
     <motion.span key={notice.expiresAt} aria-hidden="true"
-      className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-[color:var(--accent)]"
+      className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-[color:var(--canvas)] opacity-40"
       initial={{ scaleX: notice.duration ? remaining / notice.duration : 0 }} animate={{ scaleX: 0 }}
       transition={{ duration: remaining / 1000, ease: 'linear' }} />
   </motion.div>;
@@ -144,7 +144,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   const monthSlideRef = useRef<HTMLDivElement | null>(null);
   const slideDir = useRef<-1 | 0 | 1>(0);
   const monthSwipe = useRef<{ id: number; x: number; y: number; locked: boolean } | null>(null);
-  const tagColors = Object.fromEntries(tags.map((tag) => [`#${tag.name.replace(/^#/, '')}`, tag.colorHex ?? '#5A4FD8']));
+  const tagColors = Object.fromEntries(tags.map((tag) => [`#${tag.name.replace(/^#/, '')}`, resolveTagColor(tag.id, tag.colorHex)]));
   const tagList = Object.keys(tagColors);
   const isTimelineView = viewMode === 'week' || viewMode === 'multiDay' || viewMode === 'day';
   const visibleDays = useMemo(() => {
@@ -402,8 +402,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   } = useCalendarTimeline({ enabled: isTimelineView, isMobile, days: visibleDays, byDay, now, onCreateTask: onAddTask ? setQuickCreate : onCreateTask, onOpenTask, onPage: paginateWindow, onError: setNotice, onSwipeMove: (dx) => dragSlide(timelineSlideRef.current, dx), onSwipeRelease: (paged) => settleSlide(timelineSlideRef.current, paged) });
   const zoomPercent = Math.round(zoomHeight / defaultHeight * 100);
   const approxVisibleHours = Math.max(3, Math.min(24, Math.round(520 / hourHeight)));
-  const dragPreview = flight?.phase === 'drag' ? { range: flight.current, point: flight.point, color: flight.item.color, title: flight.item.task.title } :
-    creation ? { ...creation, color: '#5A4FD8', title: t('tasks.newTask') } : null;
+  const dragPreview = flight?.phase === 'drag'
+    ? { range: flight.current, point: flight.point, color: flight.item.color, background: hexToRgba(flight.item.color, 0.22), title: flight.item.task.title }
+    : creation ? { ...creation, color: 'var(--accent)', background: 'var(--accent-soft)', title: t('tasks.newTask') } : null;
   const previewSpan = (column: number) => dragPreview ? {
     start: column === dragPreview.range.day ? dragPreview.range.start : 0,
     end: column === (dragPreview.range.endDay ?? dragPreview.range.day) ? dragPreview.range.end : 1440,
@@ -422,13 +423,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
     const top = Math.max(8, Math.min(ghostPop.y, window.innerHeight - 130));
     const detail = (id: string) => { setGhostPop(null); onOpenTask(id); };
     return createPortal(
-      <div ref={ghostPopRef} role="menu" className="fixed z-50 w-60 rounded-xl border border-[#E6E7EB] bg-[#FFFFFF] p-1 shadow-lg dark:border-[#26272C] dark:bg-[#17181B]" style={{ left, top }}>
+      <div ref={ghostPopRef} role="menu" className="fixed z-50 w-60 rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-[var(--fv-shadow-md)]" style={{ left, top }}>
         <div className="max-h-60 overflow-y-auto">
-          <div className="px-2.5 py-1 text-11 text-[color:var(--text-muted)] dark:text-[#7A808A]">{t('calendar.moreTasksCount', { count: ghostPop.items.length })}</div>
+          <div className="px-2.5 py-1 text-11 text-[color:var(--text-muted)]">{t('calendar.moreTasksCount', { count: ghostPop.items.length })}</div>
           {ghostPop.items.map((block) => (
-            <div key={`${block.task.id}-${block.range.start}`} className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-[#F5F6F7] dark:hover:bg-[#2A2926]">
+            <div key={`${block.task.id}-${block.range.start}`} className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-[color:var(--surface-hover)]">
               <button type="button" onClick={() => detail(block.task.id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
-                <span className="shrink-0 whitespace-nowrap text-10-5 tabular-nums text-[#A8ADB5] dark:text-[color:var(--text-muted)]">{block.allDay ? t('calendar.allDay') : clockTime(block.range.start)}</span>
+                <span className="shrink-0 whitespace-nowrap text-10-5 tabular-nums text-[color:var(--text-muted)]">{block.allDay ? t('calendar.allDay') : clockTime(block.range.start)}</span>
                 <span className="min-w-0 flex-1 truncate text-xs text-[color:var(--text-primary)]">{block.task.title}</span>
               </button>
             </div>
@@ -490,14 +491,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
       )}
       {dragPreview && (
         <div
-          className="fixed z-[51] pointer-events-none rounded-xl bg-[color:color-mix(in_srgb,var(--text-primary)_95%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--text-primary)_95%,transparent)] text-[color:var(--canvas)] px-3 py-2 shadow-xl backdrop-blur-md space-y-0.5 min-w-[164px]"
+          className="fixed z-[51] pointer-events-none rounded-xl bg-[color:var(--text-primary)] text-[color:var(--canvas)] px-3 py-2 shadow-[var(--fv-shadow-md)] space-y-0.5 min-w-[164px]"
           style={{
             left: Math.max(8, Math.min(window.innerWidth - 180, dragPreview.point.x + 18)),
             top: Math.max(8, Math.min(window.innerHeight - 80, dragPreview.point.y - 26)),
           }}
         >
           <div className="flex items-center gap-1.5 text-11 opacity-80">
-            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dragPreview.color }} />
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: flight ? dragPreview.color : 'var(--canvas)' }} />
             <span className="truncate max-w-[140px] font-medium">{dragPreview.title}</span>
           </div>
           <div className="text-13 font-semibold font-mono-num tracking-tight">
@@ -611,8 +612,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               }}
               className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs active:scale-[0.97] transition-all ${
                 active
-                  ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_18%,transparent)] text-[color:var(--accent)] font-semibold'
-                  : 'text-[color:var(--text-primary)] hover:bg-[#F5F5F4] dark:hover:bg-[#26272C]'
+                  ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent)] font-semibold'
+                  : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'
               }`}
             >
               <span className="flex items-center gap-2">
@@ -630,7 +631,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
             {/* Inline Custom Multi-Day Stepper inside Menu when Multi-Day is active */}
             {item.id === 'multiDay' && active && (
-              <div className="px-2.5 py-2 mt-0.5 mb-1 rounded-xl bg-[#FAFAFA] dark:bg-[#1E1D1B] flex items-center justify-between gap-2">
+              <div className="px-2.5 py-2 mt-0.5 mb-1 rounded-xl bg-[color:var(--surface-subtle)] flex items-center justify-between gap-2">
                 <span className="text-11 text-[color:var(--text-secondary)]">
                   {t('calendar.daysShown')}
                 </span>
@@ -640,7 +641,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
             {/* Inline 2周 / 3周 switcher when Multi-Week is active */}
             {item.id === 'multiWeek' && active && (
-              <div className="px-2.5 py-1.5 mt-0.5 mb-1 rounded-xl bg-[#FAFAFA] dark:bg-[#1E1D1B] flex items-center justify-between">
+              <div className="px-2.5 py-1.5 mt-0.5 mb-1 rounded-xl bg-[color:var(--surface-subtle)] flex items-center justify-between">
                 <span className="text-11 text-[color:var(--text-secondary)]">
                   {t('calendar.weeks')}
                 </span>
@@ -694,7 +695,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                   type="button"
                   onClick={() => paginateWindow(-1)}
                   aria-label={t('calendar.previousPage')}
-                  className="p-1.5 rounded-lg text-[color:var(--text-secondary)] active:bg-[#F5F5F4] dark:active:bg-[#1D1E22]"
+                  className="p-1.5 rounded-lg text-[color:var(--text-secondary)] active:bg-[color:var(--surface-hover)]"
                 >
                   <ChevronLeft className="w-[calc(18*var(--u))] h-[calc(18*var(--u))]" />
                 </button>
@@ -702,7 +703,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                   type="button"
                   onClick={() => paginateWindow(1)}
                   aria-label={t('calendar.nextPage')}
-                  className="p-1.5 rounded-lg text-[color:var(--text-secondary)] active:bg-[#F5F5F4] dark:active:bg-[#1D1E22]"
+                  className="p-1.5 rounded-lg text-[color:var(--text-secondary)] active:bg-[color:var(--surface-hover)]"
                 >
                   <ChevronRight className="w-[calc(18*var(--u))] h-[calc(18*var(--u))]" />
                 </button>
@@ -720,8 +721,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 aria-label={t('calendar.changeView')}
                 className={`w-[calc(35*var(--u))] h-[calc(35*var(--u))] rounded-lg flex items-center justify-center active:scale-[0.97] transition-all ${
                   viewMenuOpen
-                    ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] text-[color:var(--accent)]'
-                    : 'text-[color:var(--text-primary)] hover:bg-[#F5F5F4] dark:hover:bg-[#1D1E22]'
+                    ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent)]'
+                    : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'
                 }`}
               >
                 <Columns3 className="w-[calc(20*var(--u))] h-[calc(20*var(--u))]" />
@@ -739,8 +740,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               aria-label={t('calendar.colorOpacityZoom')}
               className={`w-[calc(35*var(--u))] h-[calc(35*var(--u))] rounded-lg flex items-center justify-center active:scale-[0.97] transition-all ${
                 showStylePanel
-                  ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] text-[color:var(--accent)]'
-                  : 'text-[color:var(--text-primary)] hover:bg-[#F5F5F4] dark:hover:bg-[#1D1E22]'
+                  ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent)]'
+                  : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'
               }`}
             >
               <Palette className="w-[calc(20*var(--u))] h-[calc(20*var(--u))]" />
@@ -751,7 +752,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               onClick={jumpToToday}
               title={t('calendar.goToday')}
               aria-label={t('calendar.goToday')}
-              className="w-[calc(35*var(--u))] h-[calc(35*var(--u))] rounded-lg flex items-center justify-center text-[color:var(--text-primary)] hover:bg-[#F5F5F4] dark:hover:bg-[#1D1E22] active:scale-[0.97] transition-all"
+              className="w-[calc(35*var(--u))] h-[calc(35*var(--u))] rounded-lg flex items-center justify-center text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
             >
               <CalendarCheck className="w-[calc(20*var(--u))] h-[calc(20*var(--u))]" />
             </button>
@@ -777,7 +778,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     type="button"
                     onClick={() => paginateWindow(-1)}
                     aria-label={t('calendar.pageBack')}
-                    className="p-[calc(7*var(--u))] rounded-lg border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:bg-[#FAFAFA] dark:hover:bg-[#1D1E22] active:scale-[0.97] transition-all"
+                    className="p-[calc(7*var(--u))] rounded-lg border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
                   >
                     <ChevronLeft className="w-[calc(15*var(--u))] h-[calc(15*var(--u))]" />
                   </button>
@@ -792,7 +793,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     type="button"
                     onClick={() => paginateWindow(1)}
                     aria-label={t('calendar.pageForward')}
-                    className="p-[calc(7*var(--u))] rounded-lg border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:bg-[#FAFAFA] dark:hover:bg-[#1D1E22] active:scale-[0.97] transition-all"
+                    className="p-[calc(7*var(--u))] rounded-lg border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
                   >
                     <ChevronRight className="w-[calc(15*var(--u))] h-[calc(15*var(--u))]" />
                   </button>
@@ -820,7 +821,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 <button
                   type="button"
                   onClick={() => setViewMenuOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-[calc(13*var(--u))] py-[calc(7*var(--u))] rounded-xl text-13 font-medium bg-[#F5F5F4] dark:bg-[#17181B] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] hover:border-[color:var(--accent)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-[calc(13*var(--u))] py-[calc(7*var(--u))] rounded-xl text-13 font-medium bg-[color:var(--surface-subtle)] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] hover:border-[color:var(--accent)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
                 >
                   <span>{currentViewLabel}</span>
                   <ChevronDown
@@ -914,7 +915,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     title={t('calendar.fitWindowDescription')}
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-11-5 font-medium whitespace-nowrap active:scale-[0.97] transition-all ${
                       fitMode
-                        ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_18%,transparent)] border-[color:var(--accent)] text-[color:var(--accent)]'
+                        ? 'bg-[color:var(--accent-soft)] border-[color:var(--accent)] text-[color:var(--accent)]'
                         : 'bg-[color:var(--sidebar)] border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:border-[color:var(--accent)]'
                     }`}
                   >
@@ -958,7 +959,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#EFEFED] dark:bg-[#0F1012] border border-[color:var(--border-hairline)]">
+              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)]">
                 <button
                   type="button"
                   onClick={() => onChangeColorMode('tag')}
@@ -1044,14 +1045,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-11-5 font-medium border transition-all ${
                       isActive
                         ? 'bg-[color:var(--surface)] border-[color:var(--accent)] text-[color:var(--text-primary)] shadow-xs'
-                        : 'bg-[#FFFFFF]/70 dark:bg-[#0F1012]/70 border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:border-[#C8C5BD]'
+                        : 'bg-[color:var(--canvas)] border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:border-[color:var(--border-strong)]'
                     }`}
                   >
                     <span className="flex items-center -space-x-1">
                       {theme.preview.slice(0, 4).map((c) => (
                         <span
                           key={c}
-                          className="w-2.5 h-2.5 rounded-full ring-1 ring-white dark:ring-[#0F1012]"
+                          className="w-2.5 h-2.5 rounded-full ring-1 ring-[color:var(--surface)]"
                           style={{ backgroundColor: c }}
                         />
                       ))}
@@ -1079,7 +1080,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     className="inline-flex items-center gap-1.5 pl-2 pr-2 py-1 rounded-xl bg-[color:var(--canvas)] border border-[color:var(--border-hairline)]"
                   >
                     <label
-                      className="relative w-3.5 h-3.5 rounded-full cursor-pointer shrink-0 ring-1 ring-black/10 overflow-hidden"
+                      className="relative w-3.5 h-3.5 rounded-full cursor-pointer shrink-0 ring-1 ring-[color:var(--border-strong)] overflow-hidden"
                       style={{ backgroundColor: hex }}
                     >
                       <input
@@ -1098,10 +1099,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
               <form
                 onSubmit={handleAddNewTagRule}
-                className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-0.5 rounded-xl bg-[color:var(--canvas)] border border-dashed border-[#D6D6D0] dark:border-[#3E3C37]"
+                className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-0.5 rounded-xl bg-[color:var(--canvas)] border border-dashed border-[color:var(--border-strong)]"
               >
                 <label
-                  className="relative w-3.5 h-3.5 rounded-full cursor-pointer shrink-0 ring-1 ring-black/10 overflow-hidden"
+                  className="relative w-3.5 h-3.5 rounded-full cursor-pointer shrink-0 ring-1 ring-[color:var(--border-strong)] overflow-hidden"
                   style={{ backgroundColor: newTagHex }}
                 >
                   <input
@@ -1173,14 +1174,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       onClick={() => (cell.inMonth ? openDate(m.monthIndex, cell.dayNum) : openMonth(m.monthIndex))}
                       className={`h-5 sm:h-6 rounded-md text-10-5 sm:text-11 tabular-nums flex items-center justify-center transition-colors ${
                         !cell.inMonth
-                          ? 'text-[#D6D4CD] dark:text-[#3A3D44]'
+                          ? 'text-[color:var(--text-muted)]'
                           : cell.isToday
                           ? 'bg-[color:var(--accent)] text-[color:var(--on-accent)] font-semibold'
                           : cell.density === 2
-                          ? 'bg-[color:color-mix(in_srgb,var(--accent)_22%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_28%,transparent)] text-[color:var(--text-primary)] font-medium'
+                          ? 'bg-[color:var(--accent-muted)] text-[color:var(--text-primary)] font-medium'
                           : cell.density === 1
-                          ? 'bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_14%,transparent)] text-[color:var(--text-primary)]'
-                          : 'text-[#585C66] dark:text-[#B4B0A8] hover:bg-[#F5F5F4] dark:hover:bg-[#2C2A26]'
+                          ? 'bg-[color:var(--accent-soft)] text-[color:var(--text-primary)]'
+                          : 'text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]'
                       }`}
                     >
                       {cell.dayNum}
@@ -1221,7 +1222,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
             {/* Full-Width 7-Column Grid (NO horizontal scroll on mobile!) */}
             <div
-              className={`flex-1 grid grid-cols-7 divide-x divide-y divide-[#EFEFEC] dark:divide-[#26272C]/80 overflow-y-auto ${
+              className={`flex-1 grid grid-cols-7 divide-x divide-y divide-[color:var(--border-hairline)] overflow-y-auto ${
                 viewMode === 'month'
                   ? monthCells.length === 42 ? 'grid-rows-6' : monthCells.length === 28 ? 'grid-rows-4' : 'grid-rows-5'
                   : multiWeekCount === 2
@@ -1242,10 +1243,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       isMobile ? 'p-1 min-h-[calc(76*var(--u))]' : 'p-2 min-h-[calc(84*var(--u))]'
                     } ${
                       !cell.isCurrentMonth
-                        ? 'opacity-45 bg-[color:var(--surface-inset)]/40'
+                        ? 'opacity-45 bg-[color:var(--surface-inset)]'
                         : isSelected
-                        ? 'bg-[color:color-mix(in_srgb,var(--accent)_6%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_11%,transparent)]'
-                        : 'bg-[color:var(--surface)] hover:bg-[#FAFAFA] dark:hover:bg-[#272623]'
+                        ? 'bg-[color:var(--accent-soft)]'
+                        : 'bg-[color:var(--surface)] hover:bg-[color:var(--surface-hover)]'
                     }`}
                   >
                     <div className="flex items-center justify-between w-full">
@@ -1264,7 +1265,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                         <span
                           className={`text-10 font-medium px-1 rounded ${
                             cell.badge === 'off'
-                              ? 'text-[#2DBE60] bg-[#2DBE60]/12'
+                              ? 'font-semibold text-[color:var(--text-secondary)] bg-[color:var(--surface-subtle)]'
                               : 'text-[color:var(--text-muted)]'
                           }`}
                         >
@@ -1383,10 +1384,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 className={`text-center transition-colors ${
                   isMobile
                     ? 'py-1.5 px-0'
-                    : 'py-2 px-1 border-l border-[#EFEFEC] dark:border-[#26272C]/70'
+                    : 'py-2 px-1 border-l border-[color:var(--border-hairline)]'
                 } ${
                   d.isToday && !isMobile
-                    ? 'bg-[color:color-mix(in_srgb,var(--accent)_5%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)]'
+                    ? 'bg-[color:var(--accent-soft)]'
                     : ''
                 }`}
               >
@@ -1396,7 +1397,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     <span
                       className={`text-10 ${
                         d.badge === 'off'
-                          ? 'text-[#2DBE60] font-medium'
+                          ? 'text-[color:var(--text-secondary)] font-medium'
                           : 'text-[color:var(--text-muted)]'
                       }`}
                     >
@@ -1456,7 +1457,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       key={`abandoned-allday-${block.task.id}`}
                       type="button"
                       onClick={() => onOpenTask(block.task.id)}
-                      className="block w-full truncate rounded border border-dashed border-[#D6D9DE] px-0.5 sm:px-1 py-0.5 text-left text-10 sm:text-10-5 leading-tight font-medium text-[color:var(--text-muted)] line-through opacity-72 hover:opacity-100 transition-opacity dark:border-[#3A3D44] dark:text-[#7A808A]"
+                      className="block w-full truncate rounded border border-dashed border-[color:var(--border-hairline)] px-0.5 sm:px-1 py-0.5 text-left text-10 sm:text-10-5 leading-tight font-medium text-[color:var(--text-muted)] line-through opacity-72 hover:opacity-100 transition-opacity"
                       style={{ borderLeftStyle: 'solid', borderLeftWidth: 2, borderLeftColor: block.color }}
                     >
                       <Ban className="mr-0.5 inline-block h-2.5 w-2.5" aria-hidden="true" aria-label={t('tasks.abandoned')} />
@@ -1472,7 +1473,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
           <div
             ref={timelineScrollRef}
             {...handlers}
-            className="flex-1 touch-pan-y overscroll-contain overflow-y-auto overflow-x-hidden relative bg-[color:var(--canvas)] sm:dark:bg-[#17181B]"
+            className="flex-1 touch-pan-y overscroll-contain overflow-y-auto overflow-x-hidden relative bg-[color:var(--canvas)] sm:bg-[color:var(--surface)]"
           >
             <div
               className="grid relative"
@@ -1482,7 +1483,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               }}
             >
               {/* Ultra-Slim Left Hour Axis (28px on Mobile: "08", "09"...) */}
-              <div className="relative bg-[color:var(--canvas)] sm:dark:bg-[#1E1D1B] select-none">
+              <div className="relative bg-[color:var(--canvas)] sm:bg-[color:var(--sidebar)] select-none">
                 {hours.map(({ minute, top }) => (
                   <div
                     key={minute}
@@ -1526,9 +1527,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                   return (
                     <div
                       key={col.dayIndex}
-                      className={`relative border-l border-[#F2F2EE] dark:border-[#2C2A26] ${
+                      className={`relative border-l border-[color:var(--border-hairline)] ${
                         col.isToday
-                          ? 'bg-[color:color-mix(in_srgb,var(--accent)_1.5%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_3%,transparent)]'
+                          ? 'bg-[color:var(--surface-subtle)]'
                           : ''
                       }`}
                     >
@@ -1536,19 +1537,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       {hours.map(({ minute, top }) => (
                         <div
                           key={minute}
-                          className="absolute left-0 right-0 border-b border-[#F2F2EE] dark:border-[#2C2A26]/80 hover:bg-[#FAFAFA] dark:hover:bg-[#272623]/60 transition-colors cursor-pointer group"
+                          className="absolute left-0 right-0 border-b border-[color:var(--border-hairline)] hover:bg-[color:var(--surface-hover)] transition-colors cursor-pointer group"
                           style={{
                             top,
                             height: hourHeight,
                           }}
                         >
                           {hourHeight >= 74 && (
-                            <div className="absolute left-0 right-0 top-1/2 border-t border-dashed border-[#F4F4F0] dark:border-[#2D2B27] pointer-events-none" />
+                            <div className="absolute left-0 right-0 top-1/2 border-t border-dashed border-[color:var(--border-hairline)] opacity-60 pointer-events-none" />
                           )}
                           {hourHeight >= 108 && (
                             <>
-                              <div className="absolute left-0 right-0 top-1/4 border-t border-dotted border-[#F5F5F1] dark:border-[#2A2824] pointer-events-none" />
-                              <div className="absolute left-0 right-0 top-3/4 border-t border-dotted border-[#F5F5F1] dark:border-[#2A2824] pointer-events-none" />
+                              <div className="absolute left-0 right-0 top-1/4 border-t border-dotted border-[color:var(--border-hairline)] opacity-50 pointer-events-none" />
+                              <div className="absolute left-0 right-0 top-3/4 border-t border-dotted border-[color:var(--border-hairline)] opacity-50 pointer-events-none" />
                             </>
                           )}
                           {!isMobile && (
@@ -1568,14 +1569,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                             top: yFor(nowMinute),
                           }}
                         >
-                          <span className="w-1.5 h-1.5 rounded-full bg-[color:var(--priority-high)] -ml-1 shrink-0" />
-                          <div className="h-[1.5px] w-full bg-[color:color-mix(in_srgb,var(--priority-high)_85%,transparent)]" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-[color:var(--accent)] -ml-1 shrink-0" />
+                          <div className="h-[1.5px] w-full bg-[color:var(--accent)] opacity-85" />
                         </div>
                       )}
 
                       {creation && !flight && creation.range.day === columnIndex && (
                         <div
-                          className="absolute left-1.5 right-1.5 z-30 pointer-events-none text-11 font-semibold font-mono-num tabular-nums text-[color:var(--accent)] dark:text-[#9BBFE4] truncate"
+                          className="absolute left-1.5 right-1.5 z-30 pointer-events-none text-11 font-semibold font-mono-num tabular-nums text-[color:var(--accent)] truncate"
                           style={{ top: yFor(creation.range.start) + 4 }}
                         >
                           {clockTime(creation.range.start)}–{clockTime(creation.range.end)}
@@ -1588,8 +1589,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                             top: yFor(previewSpan(columnIndex).start) + 1,
                             height: Math.max(yFor(previewSpan(columnIndex).end) - yFor(previewSpan(columnIndex).start) - 2, 22),
                             borderColor: dragPreview.color,
-                            backgroundColor: hexToRgba(dragPreview.color, 0.22),
-                            ...(creation && !flight ? { boxShadow: '0 0 0 3px rgba(90,79,216,0.18), 0 6px 18px rgba(90,79,216,0.35)' } : {}),
+                            backgroundColor: dragPreview.background,
+                            ...(creation && !flight ? { boxShadow: 'var(--focus-ring)' } : {}),
                           }}
                         />
                       )}
@@ -1628,7 +1629,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                     : hasOverlap
                                     ? 'rounded-[calc(8*var(--u))] px-1.5 py-1'
                                     : 'rounded-[calc(8*var(--u))] px-1.5 py-1'
-                                } ${hasOverlap ? 'ring-1 ring-[#FFFFFF] dark:ring-[#0F1012]' : ''}`}
+                                } ${hasOverlap ? 'ring-1 ring-[color:var(--surface)]' : ''}`}
                                 style={{
                                   top: `${topPx}px`,
                                   height: `${heightPx}px`,
@@ -1646,13 +1647,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                               >
                                 <div className="flex items-start justify-between gap-0.5 min-w-0">
                                   <span
-                                    className={`min-w-0 flex-1 truncate font-semibold text-[color:var(--text-muted)] line-through dark:text-[#7A808A] ${
+                                    className={`min-w-0 flex-1 truncate font-semibold text-[color:var(--text-muted)] line-through ${
                                       isDenseCol ? 'text-10 leading-[1.2]' : hasOverlap ? 'text-10-5 leading-tight' : 'text-11 leading-tight'
                                     }`}
                                   >
                                     {tb.task.title}
                                   </span>
-                                  <Ban className="shrink-0 mt-0.5 text-[color:var(--text-muted)] dark:text-[#7A808A] size-3" aria-hidden="true" />
+                                  <Ban className="shrink-0 mt-0.5 text-[color:var(--text-muted)] size-3" aria-hidden="true" />
                                 </div>
                                 {!isDenseCol && heightPx >= 36 && (
                                   <span className="block text-10 text-[color:var(--text-muted)] dark:text-[color:var(--text-muted)] opacity-80">{t('tasks.abandoned')}</span>
@@ -1697,7 +1698,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                   : 'cursor-grab hover:brightness-[0.97] hover:shadow-md'
                               } ${
                                 hasOverlap
-                                  ? 'ring-1 ring-[#FFFFFF] dark:ring-[#0F1012]'
+                                  ? 'ring-1 ring-[color:var(--surface)]'
                                   : ''
                               }`}
                               style={{
@@ -1755,10 +1756,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                       className={`absolute left-0.5 top-0.5 z-10 grid place-items-center rounded-full border cursor-pointer transition-opacity before:absolute before:-inset-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] ${shape.variant === 'dot' ? 'size-3' : 'size-4'} ${shape.reveal === 'always' ? 'opacity-100' : 'opacity-60 group-hover:opacity-100 focus-visible:opacity-100'}`}
                                       style={{ borderColor: textColors.primary, backgroundColor: completed ? textColors.primary : 'transparent' }}
                                     >
-                                      {completed && shape.variant === 'icon' && <Check className="size-2.5" strokeWidth={3.2} style={{ color: isDark ? '#0F1012' : '#FFFFFF' }} aria-hidden="true" />}
+                                      {completed && shape.variant === 'icon' && <Check className="size-2.5 text-[color:var(--canvas)]" strokeWidth={3.2} aria-hidden="true" />}
                                     </button>
                                   );
-                                })() : completed && <span role="img" aria-label={t('tasks.completed')} className="absolute left-0.5 top-0.5 z-10 grid size-3 place-items-center rounded-full bg-white/85 dark:bg-black/45" style={{ color: textColors.primary }}><Check className="size-2" strokeWidth={3.2} /></span>}
+                                })() : completed && <span role="img" aria-label={t('tasks.completed')} className="absolute left-0.5 top-0.5 z-10 grid size-3 place-items-center rounded-full bg-[color:var(--surface)]" style={{ color: textColors.primary }}><Check className="size-2" strokeWidth={3.2} /></span>}
                               </div>
 
                               {heightPx >= (isDenseCol ? 44 : 40) && (
@@ -1820,7 +1821,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                           data-dense-overflow
                           onClick={(event) => openDenseList(event, overflowBlocks)}
                           aria-label={t('calendar.expandOtherTasks', { count: overflowBlocks.length })}
-                          className="absolute right-1 top-1 z-20 grid h-5 min-w-5 place-items-center rounded-full bg-[color:var(--accent)] px-1 text-10 font-semibold text-[color:var(--on-accent)] shadow-sm hover:brightness-[0.97] dark:bg-[color:var(--accent)]"
+                          className="absolute right-1 top-1 z-20 grid h-5 min-w-5 place-items-center rounded-full bg-[color:var(--accent)] px-1 text-10 font-semibold text-[color:var(--on-accent)] shadow-sm hover:brightness-[0.97]"
                         >
                           +{overflowBlocks.length}
                         </button>
@@ -1836,13 +1837,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     data-fold-control
                     aria-expanded={!band.folded}
                     onClick={() => setFold(band)}
-                    className="absolute inset-x-0 z-10 flex items-center justify-center gap-1.5 before:content-[''] before:absolute before:inset-x-0 before:-top-[3px] before:-bottom-[3px] outline-none focus:outline-none focus-visible:outline-none border-y border-[#EFEFEC] bg-[#FAFAFA] text-10 leading-none text-[color:var(--text-secondary)] hover:text-[color:var(--accent)] dark:border-[#26272C] dark:bg-[#121316] dark:text-[color:var(--text-secondary)] dark:hover:text-[color:var(--accent)]"
+                    className="absolute inset-x-0 z-10 flex items-center justify-center gap-1.5 before:content-[''] before:absolute before:inset-x-0 before:-top-[3px] before:-bottom-[3px] border-y border-[color:var(--border-hairline)] bg-[color:var(--sidebar)] text-10 leading-none text-[color:var(--text-secondary)] hover:text-[color:var(--accent)] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)]"
                     style={{ top: band.top, height: foldBarHeight }}
                   >
                     <span aria-hidden="true" className="font-semibold text-13">≡</span>
                     <span className="font-mono-num">{clockTime(band.start)}–{clockTime(band.end)}</span>
                     {band.folded && visibleDays.some((day) => day.isToday) && nowMinute >= band.start && nowMinute < band.end && (
-                      <span data-now-dot role="img" aria-label={t('calendar.currentTimeHere')} className="size-1.5 shrink-0 rounded-full bg-[color:var(--priority-high)]" />
+                      <span data-now-dot role="img" aria-label={t('calendar.currentTimeHere')} className="size-1.5 shrink-0 rounded-full bg-[color:var(--accent)]" />
                     )}
                     <ChevronDown className={`w-3 h-3 transition-transform ${band.folded ? '' : 'rotate-180'}`} />
                   </button>
@@ -1855,7 +1856,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
           {/* Subtle Swipe Pagination Feedback Toast */}
           {swipeToast && (
-            <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-[color:color-mix(in_srgb,var(--text-primary)_88%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--text-primary)_92%,transparent)] text-[color:var(--canvas)] text-xs font-medium shadow-lg backdrop-blur-md whitespace-nowrap animate-fade-in">
+            <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-[color:var(--text-primary)] text-[color:var(--canvas)] text-xs font-medium shadow-[var(--fv-shadow-md)] whitespace-nowrap animate-fade-in">
               {swipeToast}
             </div>
           )}
@@ -1870,7 +1871,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
       )}
       <CalendarQuickCreate value={quickCreate} customLists={customLists} availableTags={availableTags} onUpsertTag={onUpsertTag} onAddTask={onAddTask ?? (() => undefined)} onClose={() => setQuickCreate(null)} />
       {notice && (
-        <div role="alert" className="absolute left-4 right-4 bottom-20 z-30 flex items-center justify-between gap-3 rounded-xl border border-[#E6E7EB] bg-[#FFFFFF] px-3.5 py-2 text-xs text-[color:var(--priority-high)] shadow-lg dark:border-[#26272C] dark:bg-[#17181B]">
+        <div role="alert" className="absolute left-4 right-4 bottom-20 z-30 flex items-center justify-between gap-3 rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3.5 py-2 text-xs text-[color:var(--priority-high)] shadow-[var(--fv-shadow-md)]">
           {notice}
           <button type="button" onClick={() => setNotice('')} aria-label={t('calendar.dismissNotice')}><X className="h-4 w-4" /></button>
         </div>

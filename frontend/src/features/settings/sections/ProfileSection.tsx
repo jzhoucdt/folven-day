@@ -8,11 +8,13 @@ import { dangerButton, field, input, primaryButton, quietButton, subsection, use
 import { saveProfile, useEntities, useUserId } from '../../../runtime';
 import { completeLogout, flushPendingOutbox, getPendingOutboxCount } from '../../../sessionLifecycle';
 
-export function ProfileSection({ notify, avatarUrl, avatarCustom, onChangeAvatar }: {
+export function ProfileSection({ notify, avatarUrl, avatarCustom, onChangeAvatar, connected = true, onSignIn }: {
   notify: SettingsResult;
   avatarUrl: string;
   avatarCustom: boolean;
   onChangeAvatar: (file: File) => Promise<void>;
+  connected?: boolean;
+  onSignIn?: (server: string) => void;
 }) {
   const { t } = useI18n();
   const iconScale = useIconScale();
@@ -117,7 +119,8 @@ export function ProfileSection({ notify, avatarUrl, avatarCustom, onChangeAvatar
           onChange={(event) => setBio(event.target.value)} placeholder={t('settings.profile.bioPlaceholder')} /></label>
         <button className={primaryButton} type='submit' disabled={saving}>{saving ? <LoaderCircle className='animate-spin' size={15 * iconScale} /> : <Check size={15 * iconScale} />}{t('settings.profile.save')}</button>
       </form>
-      {!isDemoMode() && <div className={subsection}>
+      {!connected && onSignIn && <div className={subsection}><button type='button' className={quietButton} onClick={() => onSignIn('')}>{t('auth.signIn')}</button></div>}
+      {connected && !isDemoMode() && <div className={subsection}>
         {confirmLogout ? (
           <div role='dialog' aria-modal='true' aria-label={t('settings.profile.logout')} className='grid gap-3'>
             {logoutStep === 'pending' ? <>

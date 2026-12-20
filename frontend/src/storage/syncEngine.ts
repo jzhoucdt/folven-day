@@ -4,6 +4,7 @@ import type {
   SyncChange, SyncEntities, SyncEntityType, SyncPullResponse, VersionedEntity,
 } from '../types/domain';
 import { db, type DailyOSDB, type OutboxEntry } from './db';
+import { LOCAL_USER_ID } from './localWorkspace';
 import { createLocalSafetyBackup } from './safetyBackup';
 import { decodeEntity, encodeEntity, wireEntityTypes } from './syncWire';
 import { WebSocketClient, type SyncSocketEvent } from './webSocketClient';
@@ -113,6 +114,7 @@ export class SyncEngine {
   private runAgain = false;
   private periodicSync?: ReturnType<typeof setInterval>;
   private initialPull = false;
+  private initialSnapshot = false;
 
   constructor(options: SyncEngineOptions = {}) {
     this.db = options.db ?? db;
@@ -131,10 +133,11 @@ export class SyncEngine {
   }
 
   /** Start after authentication and stop on sign-out. Explicit pushes and pulls are also available. */
-  start(): void {
+  start(options: { hydrateSnapshot?: boolean } = {}): void {
     if (this.lifecycle || !this.api.getAccessToken()) return;
     this.lifecycle = new AbortController();
     this.initialPull = true;
+    this.initialSnapshot = options.hydrateSnapshot === true;
     globalThis.addEventListener?.('online', this.handleOnline);
     globalThis.addEventListener?.('offline', this.socket.stop);
     globalThis.addEventListener?.('focus', this.syncNow);
@@ -177,7 +180,8 @@ export class SyncEngine {
         await clearNativeSession();
         return;
       }
-      const entries = await this.db.outbox.filter((entry) => !isDirtyTagUpsert(entry)).toArray();
+      const entries = await this.db.outbox.filter((entry) => !isDirtyTagUpsert(entry) &&
+        entry.entityType !== 'userProfile' && entry.entityType !== 'userPreferences').toArray();
       const owned = await Promise.all(entries.map(async (entry) => {
         const entity = await this.db.entityTable(entry.entityType).get(entry.entityId);
         return entity && 'userId' in entity && entity.userId === userId;
@@ -211,8 +215,10 @@ export class SyncEngine {
   async enqueueMutation<T extends SyncEntityType>(input: MutationInput<T>): Promise<string> {
     this.assertWorkspace();
     const table = this.db.entityTable(input.entityType);
+    const localOnly = this.workspace === '' && !this.api.getAccessToken();
     const clientMutationId = input.clientMutationId ?? crypto.randomUUID();
     await this.db.transaction('rw', table, this.db.outbox, async () => {
+      this.assertWorkspace();
       const queued = await this.db.outbox.where('clientMutationId').equals(clientMutationId).first();
       if (queued) {
         if (entityKey(queued) !== entityKey(input) || queued.op !== input.op) {
@@ -221,6 +227,9 @@ export class SyncEngine {
         return;
       }
       const existing = await table.get(input.entityId);
+      if (localOnly && existing && 'userId' in existing && existing.userId && existing.userId !== LOCAL_USER_ID) {
+        throw new Error('The record belongs to a different workspace');
+      }
       const { id: _id, version: _version, deletedAt: _deletedAt, ...fields } = input.payload ?? {} as Partial<VersionedEntity>;
       let payload: OutboxEntry['payload'] = input.op === 'upsert' ? fields : null;
       if (input.entityType === 'tag' && payload) {
@@ -234,7 +243,8 @@ export class SyncEngine {
 
       if (input.op === 'upsert') {
         await table.put({
-          ...existing, ...payload, id: input.entityId, version: existing?.version ?? 0, deletedAt: null,
+          ...existing, ...payload, ...(localOnly ? { userId: LOCAL_USER_ID } : {}), id: input.entityId,
+          version: localOnly ? 0 : existing?.version ?? 0, deletedAt: null,
           createdAt: existing?.createdAt ?? input.payload.createdAt ?? createdAt,
           updatedAt: createdAt,
         } as SyncEntities[T]);
@@ -246,8 +256,10 @@ export class SyncEngine {
         baseVersion, payload, createdAt, status: 'pending', retryCount: 0,
       });
     });
-    await this.syncNativeOutbox();
-    this.schedule(this.debounceMs);
+    if (!localOnly) {
+      await this.syncNativeOutbox();
+      if (this.api.getAccessToken()) this.schedule(this.debounceMs);
+    }
     return clientMutationId;
   }
 
@@ -302,6 +314,9 @@ export class SyncEngine {
     const signal = this.lifecycle?.signal;
     const run = () => {
       this.assertWorkspace();
+      if (this.workspace === '' && !this.api.getAccessToken()) {
+        throw new DOMException('Network requests are disabled in the local workspace', 'InvalidStateError');
+      }
       signal?.throwIfAborted();
       return action(signal);
     };
@@ -324,6 +339,12 @@ export class SyncEngine {
       });
       const batch = [...heads.values()].filter((entry) => entry.status === 'pending').slice(0, batchSize);
       if (batch.length === 0) return;
+
+      const accountEntry = batch.find((entry) => entry.entityType === 'userProfile' || entry.entityType === 'userPreferences');
+      if (accountEntry) {
+        await this.flushAccountRecord(accountEntry, signal);
+        continue;
+      }
 
       let results: PushResult[];
       try {
@@ -401,6 +422,17 @@ export class SyncEngine {
       });
       if (incomplete) throw new Error('Sync push did not acknowledge every mutation');
     }
+  }
+
+  private async flushAccountRecord(entry: OutboxEntry, signal?: AbortSignal): Promise<void> {
+    const table = this.db.entityTable(entry.entityType);
+    const response = entry.entityType === 'userPreferences'
+      ? await this.api.request<{ version?: number }>('/api/v1/preferences', { method: 'PATCH', signal, json: { prefs_json: entry.payload } })
+      : await this.api.request<{ version?: number }>('/api/v1/me', { method: 'PATCH', signal, json: encodeEntity(entry.payload) });
+    signal?.throwIfAborted();
+    await this.db.transaction('rw', table, this.db.outbox, async () => {
+      await this.acknowledge(entry, response?.version ?? 1);
+    });
   }
 
   private async recordRetries(entries: OutboxEntry[]): Promise<void> {
@@ -660,8 +692,17 @@ export class SyncEngine {
   private async synchronize(): Promise<void> {
     const signal = this.lifecycle?.signal;
     const errors: unknown[] = [];
-    try { await this.pushOutbox(); } catch (error) { errors.push(error); }
-    try { await this.pullDelta(); } catch (error) { errors.push(error); }
+    if (this.initialSnapshot) {
+      try {
+        await this.refreshSnapshot();
+        this.initialSnapshot = false;
+        this.initialPull = false;
+      } catch (error) { errors.push(error); }
+    }
+    if (!this.initialSnapshot) {
+      try { await this.pushOutbox(); } catch (error) { errors.push(error); }
+      try { await this.pullDelta(); } catch (error) { errors.push(error); }
+    }
     if (signal?.aborted) return;
     let retry = false;
     for (const error of errors) {

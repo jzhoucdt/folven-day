@@ -5,10 +5,12 @@ import {
   customThemeStorageKey,
   deriveAccentTokens,
   deriveThemeVars,
+  effectiveColors,
   emptyCustomTheme,
   exportThemeJson,
   loadCustomTheme,
   parseThemeJson,
+  refreshThemeVarsCache,
   resetMode,
   saveCustomTheme,
   setThemeColor,
@@ -78,6 +80,29 @@ describe('accent derived tokens', () => {
     expect(deriveThemeVars('dark', {})).toEqual({});
   });
 
+  it('uses the Ceramic palette on a fresh install and removes an obsolete untouched cache', () => {
+    const storage = memoryStorage();
+    storage.setItem(themeVarsCacheKey, JSON.stringify({ light: { '--accent': '#5A4FD8' }, dark: { '--accent': '#8C84FF' } }));
+    const state = loadCustomTheme(storage);
+    expect(effectiveColors('light', state.light)).toMatchObject({ accent: '#0A0A0A', canvas: '#FFFFFF', sidebar: '#F7F7F7' });
+    expect(effectiveColors('dark', state.dark)).toMatchObject({ accent: '#ECEDEF', canvas: '#0F1012', sidebar: '#141518' });
+    refreshThemeVarsCache(state, storage);
+    expect(storage.getItem(themeVarsCacheKey)).toBeNull();
+  });
+
+  it('upgrades the derived cache while leaving an explicitly saved Indigo preset untouched', () => {
+    const storage = memoryStorage();
+    const saved = JSON.stringify({ version: 1, light: { accent: '#5A4FD8' }, dark: { accent: '#8C84FF' } });
+    storage.setItem(customThemeStorageKey, saved);
+    storage.setItem(themeVarsCacheKey, JSON.stringify({ light: { '--accent': '#5A4FD8' }, dark: { '--accent': '#8C84FF' } }));
+    const state = loadCustomTheme(storage);
+    refreshThemeVarsCache(state, storage);
+    expect(storage.getItem(customThemeStorageKey)).toBe(saved);
+    expect(JSON.parse(storage.getItem(themeVarsCacheKey)!)).toMatchObject({
+      version: 2, light: { '--accent': '#5A4FD8' }, dark: { '--accent': '#8C84FF' },
+    });
+  });
+
   it('derives text, surface and border families from the chosen core colours', () => {
     const vars = deriveThemeVars('light', { canvas: '#F4EFE6', text: '#2B2118', border: '#D9CFC0' });
     expect(vars['--canvas']).toBe('#F4EFE6');
@@ -135,8 +160,9 @@ describe('independent light / dark storage', () => {
     expect(state.dark.accent).toBe(teal.dark);
   });
 
-  it('ships six presets with the factory indigo first', () => {
-    expect(accentPresets).toHaveLength(6);
+  it('ships seven presets with the factory Ceramic first', () => {
+    expect(accentPresets).toHaveLength(7);
+    expect(accentPresets[0]?.id).toBe('ceramic');
     expect(accentPresets[0]?.light).toBe(defaultColors.light.accent);
     expect(accentPresets[0]?.dark).toBe(defaultColors.dark.accent);
   });
