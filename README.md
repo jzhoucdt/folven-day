@@ -61,8 +61,7 @@
   </tr>
 </table>
 
-<details>
-<summary>More desktop &amp; mobile screenshots</summary>
+### Mobile Workspace
 
 <p align="center">
   <a href="docs/assets/en/screenshot-mobile-tasks-light.png"><img src="docs/assets/en/screenshot-mobile-tasks-light.png" alt="Mobile tasks" width="24%"></a>
@@ -70,6 +69,9 @@
   <a href="docs/assets/en/screenshot-mobile-focus-light.png"><img src="docs/assets/en/screenshot-mobile-focus-light.png" alt="Mobile focus timer" width="24%"></a>
   <a href="docs/assets/en/screenshot-mobile-habits-light.png"><img src="docs/assets/en/screenshot-mobile-habits-light.png" alt="Mobile habit check-ins" width="24%"></a>
 </p>
+
+<details>
+<summary>More desktop screenshots (Month · Filters · Stats · Appearance)</summary>
 
 - Month calendar ([Light](docs/assets/en/screenshot-calendar-month-light.png) · [Dark](docs/assets/en/screenshot-calendar-month-dark.png))
 - Filters ([Light](docs/assets/en/screenshot-filters-light.png) · [Dark](docs/assets/en/screenshot-filters-dark.png))
