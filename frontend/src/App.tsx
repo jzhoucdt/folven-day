@@ -7,6 +7,7 @@ import { AddTagDialog } from './components/AddTagDialog';
 import { HalfSheet } from './components/HalfSheet';
 import { MobileNavDrawer } from './components/MobileNavDrawer';
 import { SuiteSwitcher } from './components/SuiteSwitcher';
+import { WindowControls } from './components/WindowControls';
 import { useBackdropDismiss } from './lib/useBackdropDismiss';
 import { dispatchCloseTopOverlay, useCloseTopOverlay } from './lib/useCloseTopOverlay';
 import { fileToAvatarDataUrl, readLocalAvatar, writeLocalAvatar } from './lib/avatarImage';
@@ -121,7 +122,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const [authServer, setAuthServer] = useState<string | null>(null);
   const closeAuth = useCallback(() => setAuthServer(null), []);
   useCloseTopOverlay(authServer !== null, closeAuth);
-  const connected = Boolean(apiClient.getWorkspaceKey());
+  const syncMode = apiClient.getSyncMode();
+  const connected = syncMode !== 'local';
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -422,6 +424,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           onSelectList={selectList} isMobile={isMobile} onOpenMenu={() => setMobileDrawerOpen(true)}
           activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined} tagItems={tagItems} onAddTag={() => setTagDialogOpen(true)} onEditTag={setEditingTagId} onDeleteTag={requestDeleteTag}
           todayHabits={todayHabits} onToggleHabit={(id) => { void data.toggleHabitDate(id, today).catch(report); }}
+          syncMode={syncMode} isSyncHydrating={!inDemoShell && !data.tasksReady}
           showWelcome={activeTab === 'tasks' && !inDemoShell && !welcomeDismissed && !activeFilter && openTasks.length === 0 && (activeList === 'today' || activeList === 'inbox')}
           onDismissWelcome={() => { localStorage.setItem(welcomeDismissedKey, '1'); setWelcomeDismissed(true); }} />
       </TaskWorkspaceLayout>}
@@ -898,10 +901,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     <div className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
       <a href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById('workspace')?.focus(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-white focus:p-2 focus:text-[color:var(--text-primary)]">{t('app.nav.skip')}</a>
-      {announcements.length > 0 && <div className={`shrink-0 px-3 pt-2 ${isMobile && !inDemoShell ? 'pt-[max(0.5rem,env(safe-area-inset-top))]' : ''}`}><AnnouncementBanner announcements={announcements} /></div>}
       <div className={`suite-switcher-rail ${isMobile ? 'suite-switcher-mobile' : 'suite-switcher-desktop'}`}>
         <SuiteSwitcher connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />
+        <WindowControls />
       </div>
+      {announcements.length > 0 && <div className="shrink-0 px-3 pt-2"><AnnouncementBanner announcements={announcements} /></div>}
       {isMobile ? mobileView : desktopView}
       {authServer !== null && <AuthView serverUrl={authServer} onClose={closeAuth} onAuthenticated={closeAuth} />}
       {isMobile && <MobileNavDrawer open={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)}

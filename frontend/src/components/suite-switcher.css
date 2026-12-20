@@ -91,12 +91,15 @@
   padding: 7px 8px;
 }
 
-.suite-switcher-item[aria-disabled="true"] { cursor: default; }
 .suite-switcher-item > svg { flex-shrink: 0; }
 .suite-switcher-copy { display: grid; flex: 1; min-width: 0; font-size: 12px; }
 .suite-switcher-copy span { font-size: 11px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .suite-switcher-copy strong { overflow-wrap: anywhere; }
+.suite-switcher-copy .suite-switcher-action { color: var(--accent-strong); font-weight: 600; }
+.suite-switcher-item:hover .suite-switcher-action,
+.suite-switcher-item:focus-visible .suite-switcher-action { text-decoration: underline; text-underline-offset: 3px; }
 
-.suite-switcher-rail { padding: 0 12px; border-bottom: 1px solid var(--border-hairline); }
-.suite-switcher-desktop { display: flex; align-items: center; gap: 8px; min-height: 49px; background: var(--sidebar); }
+.suite-switcher-rail { display: flex; align-items: stretch; padding: 0 12px; border-bottom: 1px solid var(--border-hairline); }
+.suite-switcher-rail > .suite-switcher { align-self: center; }
+.suite-switcher-desktop { min-height: 49px; background: var(--sidebar); }
 .suite-switcher-mobile { flex: none; padding-top: env(safe-area-inset-top); }

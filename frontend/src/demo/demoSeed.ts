@@ -1,6 +1,7 @@
 import { defaultSchedule, encodeSchedule, toDateKey, type HabitSection } from '../features/habits/habitSchedule';
 import type { ResolvedLocale } from '../i18n/types';
 import type { FocusSession, Habit, HabitCheckin, Project, SmartFilter, SyncEntities, SyncEntityType, Tag, Task } from '../types/domain';
+import { DEFAULT_CALENDAR_OPACITY, jewelColors } from '../utils/colorUtils';
 
 export const DEMO_USER_ID = 'dailyos-demo-user';
 export const DEMO_EMAIL = 'demo@dailyos.app';
@@ -27,20 +28,20 @@ interface SeedTask {
 const projects: readonly {
   key: ProjectKey; name: Localized; color: string; folder?: boolean; parent?: ProjectKey;
 }[] = [
-  { key: 'work', name: ['Studio', '工作室'], color: '#496FB3', folder: true },
-  { key: 'product', name: ['Product & Engineering', '产品与工程'], color: '#496FB3', parent: 'work' },
-  { key: 'workflows', name: ['AI & MCP Workflows', 'AI 与 MCP 工作流'], color: '#087E8B', parent: 'work' },
-  { key: 'personal', name: ['Personal Growth', '个人成长'], color: '#CA6440' },
-  { key: 'reading', name: ['Reading List', '阅读清单'], color: '#6F5CA8' },
+  { key: 'work', name: ['Studio', '工作室'], color: jewelColors.cobalt, folder: true },
+  { key: 'product', name: ['Product & Engineering', '产品与工程'], color: jewelColors.cobalt, parent: 'work' },
+  { key: 'workflows', name: ['AI & MCP Workflows', 'AI 与 MCP 工作流'], color: jewelColors.sky, parent: 'work' },
+  { key: 'personal', name: ['Personal Growth', '个人成长'], color: jewelColors.rose },
+  { key: 'reading', name: ['Reading List', '阅读清单'], color: jewelColors.violet },
 ];
 
 const tags: readonly { key: TagKey; name: Localized; color: string }[] = [
-  { key: 'deep-work', name: ['deep-work', '深度工作'], color: '#517DC2' },
-  { key: 'mcp', name: ['mcp', 'mcp'], color: '#0F8D83' },
-  { key: 'ai-scheduled', name: ['ai-scheduled', 'ai-scheduled'], color: '#8054BA' },
-  { key: 'design', name: ['design', '设计'], color: '#C9517A' },
-  { key: 'wellbeing', name: ['wellbeing', '健康'], color: '#289677' },
-  { key: 'reading', name: ['reading', '阅读'], color: '#AF772E' },
+  { key: 'deep-work', name: ['deep-work', '深度工作'], color: jewelColors.cobalt },
+  { key: 'mcp', name: ['mcp', 'mcp'], color: jewelColors.sky },
+  { key: 'ai-scheduled', name: ['ai-scheduled', 'ai-scheduled'], color: jewelColors.violet },
+  { key: 'design', name: ['design', '设计'], color: jewelColors.rose },
+  { key: 'wellbeing', name: ['wellbeing', '健康'], color: jewelColors.emerald },
+  { key: 'reading', name: ['reading', '阅读'], color: jewelColors.amber },
 ];
 
 const tasks: readonly SeedTask[] = [
@@ -166,7 +167,7 @@ export function createDemoSeed(locale: ResolvedLocale, now = new Date()): DemoSe
       avatarFileId: null,
     }],
     userPreferences: [{
-      ...owned(DEMO_USER_ID), theme: 'system', weekViewOpacity: 0.68, weekColorMode: 'tag',
+      ...owned(DEMO_USER_ID), theme: 'system', weekViewOpacity: DEFAULT_CALENDAR_OPACITY, weekColorMode: 'tag',
       defaultPomodoroMin: 25, sleepModeEnabled: false, defaultShortBreakMin: 5, defaultLongBreakMin: 15,
       defaultLongBreakEvery: 4,
     }],

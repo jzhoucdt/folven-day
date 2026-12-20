@@ -2,6 +2,7 @@ import { useI18n } from '../i18n';
 import { useState, type FormEvent } from 'react';
 import { ColorPicker } from './ColorPicker';
 import { HalfSheet } from './HalfSheet';
+import { jewelColors } from '../utils/colorUtils';
 
 export interface ProjectPlacement {
   isFolder: boolean;
@@ -30,7 +31,7 @@ export function ProjectFormDialog({ open, initial, folders, onSave, onClose }: P
 function ProjectForm({ title, initial, folders, onSave, onClose }: Omit<Props, 'open'> & { title: string }) {
   const { t, isZh } = useI18n();
   const [name, setName] = useState(initial?.name ?? '');
-  const [color, setColor] = useState(initial?.color ?? '#5A4FD8');
+  const [color, setColor] = useState(initial?.color ?? jewelColors.cobalt);
   const [isFolder, setIsFolder] = useState(initial?.isFolder ?? false);
   const [parentId, setParentId] = useState(initial?.parentId ?? '');
   const [busy, setBusy] = useState(false);
@@ -77,7 +78,7 @@ function ProjectForm({ title, initial, folders, onSave, onClose }: Omit<Props, '
       </div>}
       <div className='space-y-1.5'>
         <span className='text-xs text-[color:var(--text-secondary)]'>{t('tasks.color')}</span>
-        <ColorPicker value={color} onChange={setColor} label={t('tasks.listColor')} />
+        <ColorPicker value={color} onChange={setColor} label={t('tasks.listColor')} palette="jewel" />
       </div>
       {error && <p role='alert' className='text-xs text-[color:var(--priority-high)]'>{error}</p>}
       <div className='flex justify-end gap-2'>

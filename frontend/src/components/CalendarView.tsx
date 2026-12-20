@@ -11,7 +11,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Columns3,
   GripVertical,
   Maximize2,
@@ -23,10 +22,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { getBlockTextColors, hexToRgba, resolveTagColor } from '../utils/colorUtils';
+import { DEFAULT_CALENDAR_OPACITY, getBlockTextColors, jewelColors, resolveTagColor } from '../utils/colorUtils';
 import { formatDuration } from '../utils/calendarLayout';
 import { calendarDay, calendarOffset, calendarYear, lunarYearMonth, useCalendarData, weekStart, type CalendarBlock } from '../features/calendar/calendarData';
-import { CALENDAR_COLOR_THEMES } from '../features/calendar/calendarPalettes';
+import { CALENDAR_COLOR_THEMES, calendarEventStyle } from '../features/calendar/calendarPalettes';
 import { clockTime, foldBarHeight, layoutDenseBlocks, snapStep, ZERO_DURATION_MIN_HEIGHT } from '../features/calendar/timeline';
 import { checkButtonShape, createCompletionUndo, undoRemainingMs, type CompletionUndo } from '../features/calendar/completionToggle';
 import { haptics } from '../lib/haptics';
@@ -42,6 +41,7 @@ import { CalendarQuickCreate } from './CalendarQuickCreate';
 import { AgendaView } from '../features/calendar/AgendaView';
 import { TimelineGanttView } from '../features/calendar/TimelineGanttView';
 import type { DateTimeRangeValue } from './DateTimeRangeSheet';
+import '../features/calendar/calendar-events.css';
 
 export type CalendarViewMode = 'year' | 'month' | 'multiWeek' | 'week' | 'multiDay' | 'day' | 'agenda' | 'timeline';
 interface CalendarViewProps {
@@ -133,7 +133,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   }, [completionUndo]);
   const [quickCreate, setQuickCreate] = useState<DateTimeRangeValue | null>(null);
   const [newTagInput, setNewTagInput] = useState('');
-  const [newTagHex, setNewTagHex] = useState('#548F99');
+  const [newTagHex, setNewTagHex] = useState<string>(jewelColors.sky);
   const [blockOpacity, setBlockOpacity] = useState(Math.round(preferences.weekViewOpacity * 100));
   const colorMode = preferences.weekColorMode;
   const viewMenuRef = useRef<HTMLDivElement | null>(null);
@@ -146,6 +146,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   const monthSwipe = useRef<{ id: number; x: number; y: number; locked: boolean } | null>(null);
   const tagColors = Object.fromEntries(tags.map((tag) => [`#${tag.name.replace(/^#/, '')}`, resolveTagColor(tag.id, tag.colorHex)]));
   const tagList = Object.keys(tagColors);
+  const swatchColor = (color: string) => isDark ? getBlockTextColors(color, DEFAULT_CALENDAR_OPACITY, true).accent : color;
   const isTimelineView = viewMode === 'week' || viewMode === 'multiDay' || viewMode === 'day';
   const visibleDays = useMemo(() => {
     const start = viewMode === 'week' || viewMode === 'multiWeek' ? weekStart(anchorOffset) : anchorOffset;
@@ -170,7 +171,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
       dayNum: day.dateNum,
       festival: day.lunar === '冬至' || day.lunar === '大雪' ? day.lunar : undefined,
       isCurrentMonth: viewMode === 'multiWeek' || day.month === anchorDay.month,
-      events: (byDay.get(day.dayIndex) ?? []).map((block) => ({ id: block.task.id, title: block.task.title, color: block.color, completed: block.task.status === 'completed' })),
+      events: (byDay.get(day.dayIndex) ?? []).map((block) => ({ id: block.task.id, title: block.task.title, color: block.color, opacity: block.opacity, completed: block.task.status === 'completed' })),
     };
   }), [cellStart, cellCount, now, viewMode, anchorDay.month, byDay, locale]);
   const activeMonthCell = monthCells.find((cell) => cell.dateStr === selectedMonthDate);
@@ -402,8 +403,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   } = useCalendarTimeline({ enabled: isTimelineView, isMobile, days: visibleDays, byDay, now, onCreateTask: onAddTask ? setQuickCreate : onCreateTask, onOpenTask, onPage: paginateWindow, onError: setNotice, onSwipeMove: (dx) => dragSlide(timelineSlideRef.current, dx), onSwipeRelease: (paged) => settleSlide(timelineSlideRef.current, paged) });
   const zoomPercent = Math.round(zoomHeight / defaultHeight * 100);
   const approxVisibleHours = Math.max(3, Math.min(24, Math.round(520 / hourHeight)));
-  const dragPreview = flight?.phase === 'drag'
-    ? { range: flight.current, point: flight.point, color: flight.item.color, background: hexToRgba(flight.item.color, 0.22), title: flight.item.task.title }
+  const currentBlockOpacity = (opacity: number) => opacity * blockOpacity / 100 / (preferences.weekViewOpacity || 1);
+  const flightColors = flight ? getBlockTextColors(flight.item.color, currentBlockOpacity(flight.item.opacity), isDark) : null;
+  const dragPreview = flight?.phase === 'drag' && flightColors
+    ? { range: flight.current, point: flight.point, color: flightColors.accent, background: flightColors.background, title: flight.item.task.title }
     : creation ? { ...creation, color: 'var(--accent)', background: 'var(--accent-soft)', title: t('tasks.newTask') } : null;
   const previewSpan = (column: number) => dragPreview ? {
     start: column === dragPreview.range.day ? dragPreview.range.start : 0,
@@ -439,7 +442,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
       document.body,
     );
   };
-  const currentBlockOpacity = (opacity: number) => opacity * blockOpacity / 100 / (preferences.weekViewOpacity || 1);
   const restoreTask = (id: string) => { onRestoreTask?.(id); };
   const toggleCardTask = async (id: string, completed: boolean) => {
     if (!onToggleTask || pendingCompletion.current.has(id)) return;
@@ -474,19 +476,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
   const renderDragOverlay = () => {
     if (!flight && !dragPreview) return null;
-    const colors = flight ? getBlockTextColors(flight.item.color, flight.item.opacity, isDark) : null;
     return createPortal(<>
-      {flight && colors && (
+      {flight && flightColors && (
         <motion.div
           key={flight.id}
           initial={false}
           animate={{ x: flight.bounds.x, y: flight.bounds.y, width: flight.bounds.width, height: flight.bounds.height }}
           transition={flight.phase === 'drag' ? { duration: 0 } : { type: 'spring', stiffness: 430, damping: 25 }}
-          className="fixed left-0 top-0 z-50 pointer-events-none overflow-hidden rounded-lg border border-l-[3px] px-1.5 py-1 shadow-lg text-11 font-semibold"
-          style={{ backgroundColor: colors.background, color: colors.primary, borderColor: colors.border, borderLeftColor: colors.accent }}
+          className="calendar-event-surface fixed left-0 top-0 z-50 pointer-events-none overflow-hidden px-2 py-1 shadow-lg text-11 font-semibold"
+          style={calendarEventStyle(flightColors)}
           aria-hidden="true"
         >
-          <div className="line-clamp-2">{flight.item.task.title}</div>
+          <div className="calendar-event-title">{flight.item.task.title}</div>
         </motion.div>
       )}
       {dragPreview && (
@@ -1053,7 +1054,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                         <span
                           key={c}
                           className="w-2.5 h-2.5 rounded-full ring-1 ring-[color:var(--surface)]"
-                          style={{ backgroundColor: c }}
+                          style={{ backgroundColor: swatchColor(c) }}
                         />
                       ))}
                     </span>
@@ -1073,7 +1074,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
             <div className="flex flex-wrap items-center gap-1.5">
               {tagList.map((tag) => {
-                const hex = tagColors[tag];
+                const hex = tagColors[tag] ?? jewelColors.graphite;
                 return (
                   <div
                     key={tag}
@@ -1081,7 +1082,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                   >
                     <label
                       className="relative w-3.5 h-3.5 rounded-full cursor-pointer shrink-0 ring-1 ring-[color:var(--border-strong)] overflow-hidden"
-                      style={{ backgroundColor: hex }}
+                      style={{ backgroundColor: swatchColor(hex) }}
                     >
                       <input
                         type="color"
@@ -1103,7 +1104,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               >
                 <label
                   className="relative w-3.5 h-3.5 rounded-full cursor-pointer shrink-0 ring-1 ring-[color:var(--border-strong)] overflow-hidden"
-                  style={{ backgroundColor: newTagHex }}
+                  style={{ backgroundColor: swatchColor(newTagHex) }}
                 >
                   <input
                     type="color"
@@ -1289,22 +1290,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     {cell.events.length > 0 && (
                       <div className="mt-1 space-y-0.5 w-full">
                         {cell.events.slice(0, maxEvents).map((ev) => {
-                          const evColor = ev.color;
-                          const alpha = blockOpacity / 100;
-                          const colors = getBlockTextColors(evColor, alpha, isDark);
+                          const colors = getBlockTextColors(ev.color, currentBlockOpacity(ev.opacity), isDark);
                           return (
                             <div
                               key={ev.id}
-                              className={`leading-tight truncate rounded font-medium border-l-2 ${
+                              className={`calendar-event-surface leading-tight truncate font-medium ${
                                 isMobile
                                   ? 'text-10 px-1 py-0.5'
                                   : 'text-11 px-1.5 py-0.5'
                               }`}
-                              style={{
-                                backgroundColor: colors.background,
-                                borderLeftColor: colors.accent,
-                                color: colors.primary,
-                              }}
+                              style={calendarEventStyle(colors)}
                             >
                               {ev.completed && <Check aria-label={t('tasks.completed')} className="inline-block h-2 w-2 mr-0.5" />}
                               <span className={ev.completed ? 'opacity-60' : ''}>{ev.title}</span>
@@ -1349,7 +1344,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
         <AgendaView byDay={byDay} abandonedByDay={abandonedByDay} now={now} isDark={isDark} isMobile={isMobile} opacityFor={currentBlockOpacity} onOpenTask={onOpenTask} onRestoreTask={restoreTask} />
       )}
       {viewMode === 'timeline' && (
-        <TimelineGanttView anchorOffset={anchorOffset} now={now} isMobile={isMobile} onOpenTask={onOpenTask} onShift={(days) => setAnchorOffset((current) => current + days)} onToday={jumpToToday} />
+        <TimelineGanttView anchorOffset={anchorOffset} byDay={byDay} now={now} isDark={isDark} isMobile={isMobile} opacityFor={currentBlockOpacity} onOpenTask={onOpenTask} onShift={(days) => setAnchorOffset((current) => current + days)} onToday={jumpToToday} />
       )}
 
       {/* ==================== 4. TIMELINE VIEWS (EDGE-TO-EDGE ON MOBILE, FULL FIT ALL 7 DAYS!) ==================== */}
@@ -1430,12 +1425,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
           {hasAllDay && (
             <div
-              className="grid shrink-0 border-b border-[color:var(--border-hairline)] bg-[color:var(--sidebar)]"
+              className="calendar-event-grid grid shrink-0 border-b border-[color:var(--border-hairline)]"
               style={{ gridTemplateColumns: `${isMobile ? '28px' : '54px'} repeat(${visibleDays.length}, minmax(0, 1fr))` }}
             >
               <div className="pt-1 text-center text-10 text-[color:var(--text-muted)]">{t('calendar.allDay')}</div>
               {visibleDays.map((day) => (
-                <div key={day.dayIndex} className="min-w-0 max-h-14 overflow-y-auto px-px py-0.5 space-y-0.5 border-l border-[color:var(--border-hairline)]">
+                <div key={day.dayIndex} className="min-w-0 max-h-14 overflow-y-auto px-0.5 py-1 space-y-0.5 border-l border-[color:var(--border-hairline)]">
                   {(byDay.get(day.dayIndex) ?? []).filter((block) => block.allDay).map((block) => {
                     const colors = getBlockTextColors(block.color, currentBlockOpacity(block.opacity), isDark);
                     const completed = block.task.status === 'completed';
@@ -1444,8 +1439,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                         key={block.task.id}
                         type="button"
                         onClick={() => onOpenTask(block.task.id)}
-                        className={`block w-full truncate rounded border-l-2 px-0.5 sm:px-1 py-0.5 text-left text-10 sm:text-10-5 leading-tight font-medium ${completed ? 'opacity-55' : ''}`}
-                        style={{ backgroundColor: colors.background, color: colors.primary, borderLeftColor: colors.accent }}
+                        className={`calendar-event-surface calendar-all-day-chip block w-full truncate text-left ${completed ? 'opacity-65' : ''}`}
+                        style={calendarEventStyle(colors)}
                       >
                         {completed && <Check className="inline-block mr-0.5 h-2.5 w-2.5" aria-label={t('tasks.completed')} />}
                         {block.task.title}
@@ -1458,7 +1453,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       type="button"
                       onClick={() => onOpenTask(block.task.id)}
                       className="block w-full truncate rounded border border-dashed border-[color:var(--border-hairline)] px-0.5 sm:px-1 py-0.5 text-left text-10 sm:text-10-5 leading-tight font-medium text-[color:var(--text-muted)] line-through opacity-72 hover:opacity-100 transition-opacity"
-                      style={{ borderLeftStyle: 'solid', borderLeftWidth: 2, borderLeftColor: block.color }}
+                      style={{ borderLeftStyle: 'solid', borderLeftWidth: 3, borderLeftColor: getBlockTextColors(block.color, currentBlockOpacity(block.opacity), isDark).accent }}
                     >
                       <Ban className="mr-0.5 inline-block h-2.5 w-2.5" aria-hidden="true" aria-label={t('tasks.abandoned')} />
                       {block.task.title}
@@ -1473,7 +1468,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
           <div
             ref={timelineScrollRef}
             {...handlers}
-            className="flex-1 touch-pan-y overscroll-contain overflow-y-auto overflow-x-hidden relative bg-[color:var(--canvas)] sm:bg-[color:var(--surface)]"
+            className="calendar-event-grid flex-1 touch-pan-y overscroll-contain overflow-y-auto overflow-x-hidden relative"
           >
             <div
               className="grid relative"
@@ -1527,11 +1522,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                   return (
                     <div
                       key={col.dayIndex}
-                      className={`relative border-l border-[color:var(--border-hairline)] ${
-                        col.isToday
-                          ? 'bg-[color:var(--surface-subtle)]'
-                          : ''
-                      }`}
+                      className="relative border-l border-[color:var(--border-hairline)]"
                     >
                       {/* Hourly Slots */}
                       {hours.map(({ minute, top }) => (
@@ -1603,7 +1594,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                           const heightPx = zeroDuration
                             ? ZERO_DURATION_MIN_HEIGHT
                             : Math.max(yFor(tb.range.end) - yFor(tb.range.start) - 2, 24);
-                          const baseHex = tb.color;
+                          const textColors = getBlockTextColors(tb.color, currentBlockOpacity(tb.opacity), isDark);
                           const widthPct = zeroDuration ? 100 : 100 / colCount;
                           const leftPct = colIndex * widthPct;
                           const gutter = isMobile ? 1 : 2;
@@ -1635,12 +1626,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                   height: `${heightPx}px`,
                                   left: `calc(${leftPct}% + ${gutter}px)`,
                                   width: `calc(${widthPct}% - ${gutter * 2}px)`,
-                                  borderColor: hexToRgba(baseHex, 0.45),
+                                  borderColor: textColors.border,
                                   borderLeftStyle: 'solid',
                                   borderLeftWidth: isDenseCol ? '2.5px' : '3px',
-                                  borderLeftColor: baseHex,
+                                  borderLeftColor: textColors.accent,
                                   backgroundImage: GHOST_STRIPES,
-                                  backgroundColor: hexToRgba(baseHex, 0.07),
+                                  backgroundColor: textColors.background,
                                   ...(tb.continuesAfter ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : {}),
                                   ...(tb.continuesBefore ? { borderTopLeftRadius: 0, borderTopRightRadius: 0 } : {}),
                                 }}
@@ -1664,12 +1655,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
                           const isBeingDragged = Boolean(flight && flight.item.task.id === tb.task.id && flight.phase !== 'drop');
                           const completed = tb.task.status === 'completed';
-                          const alpha = currentBlockOpacity(tb.opacity);
-                          const textColors = getBlockTextColors(
-                            baseHex,
-                            alpha,
-                            isDark
-                          );
+                          const compact = isDenseCol || hasOverlap || isMobile || heightPx < 30;
+                          const shape = checkButtonShape({ dense: isDenseCol, mobile: isMobile, interactive: Boolean(onToggleTask) });
 
                           return (
                             <div
@@ -1677,6 +1664,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                               data-task-id={tb.task.id}
                               role="button"
                               tabIndex={0}
+                              title={tb.task.title}
                               onClick={(event) => {
                                 if ((event.target as Element).closest('button, [data-resize]')) return;
                                 handleTaskClick(tb.task.id);
@@ -1686,114 +1674,48 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                 event.preventDefault();
                                 onOpenTask(tb.task.id);
                               }}
-                              className={`group absolute z-10 hover:z-20 border transition-shadow overflow-hidden select-none ${isMobile ? 'touch-pan-y' : 'touch-none'} ${
-                                isDenseCol
-                                  ? 'rounded-[calc(6*var(--u))] px-1 py-0.5'
-                                  : hasOverlap
-                                  ? 'rounded-[calc(8*var(--u))] px-1.5 py-1'
-                                  : 'rounded-[calc(8*var(--u))] px-2 py-1.5'
-                              } ${
-                                isBeingDragged
-                                  ? 'cursor-grabbing border-dashed'
-                                  : 'cursor-grab hover:brightness-[0.97] hover:shadow-md'
-                              } ${
-                                hasOverlap
-                                  ? 'ring-1 ring-[color:var(--surface)]'
-                                  : ''
-                              }`}
+                              className={`calendar-event-surface calendar-event-card group absolute z-10 hover:z-20 transition-shadow overflow-hidden select-none ${isMobile ? 'touch-pan-y' : 'touch-none'} ${compact ? 'calendar-event-card--compact' : ''} ${onToggleTask ? 'calendar-event-card--with-completion' : ''} ${
+                                isBeingDragged ? 'calendar-event-card--dragging cursor-grabbing' : 'cursor-grab hover:shadow-md'
+                              } ${completed && !isBeingDragged ? 'opacity-65' : ''}`}
                               style={{
+                                ...calendarEventStyle(textColors),
                                 top: `${topPx}px`,
                                 height: `${heightPx}px`,
                                 left: `calc(${leftPct}% + ${gutter}px)`,
                                 width: `calc(${widthPct}% - ${gutter * 2}px)`,
-                                backgroundColor: textColors.background,
-                                borderColor: textColors.border,
-                                borderLeftWidth: isDenseCol ? '2.5px' : '3px',
-                                borderLeftColor: textColors.accent,
                                 ...(tb.continuesAfter ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : {}),
                                 ...(tb.continuesBefore ? { borderTopLeftRadius: 0, borderTopRightRadius: 0 } : {}),
-                                ...(completed ? { opacity: 0.48, filter: 'saturate(0.35)' } : {}),
-                                ...(isBeingDragged ? { backgroundColor: hexToRgba(baseHex, 0.18), borderColor: baseHex, borderLeftColor: baseHex, opacity: 1, filter: 'none' } : {}),
                               }}
                             >
                               {tb.continuesBefore && (
                                 <div aria-hidden="true" className="mb-0.5 text-10 font-semibold leading-none opacity-75 whitespace-nowrap" style={{ color: textColors.secondary }}>{t('calendar.continued')}</div>
                               )}
-                              <div className="flex items-start justify-between gap-0.5">
-                                <div className={`flex items-start gap-1 min-w-0 w-full ${onToggleTask ? (isDenseCol ? 'pl-3' : 'pl-4') : ''}`}>
-                                  {!isDenseCol && !hasOverlap && !isMobile && (
-                                    <GripVertical
-                                      className="w-3 h-3 mt-0.5 shrink-0 opacity-55 group-hover:opacity-100 transition-opacity"
-                                      style={{ color: textColors.primary }}
-                                    />
-                                  )}
-                                  <span
-                                    className={`font-semibold break-all ${
-                                      isDenseCol
-                                        ? 'text-10 leading-[1.2] line-clamp-4'
-                                        : hasOverlap
-                                        ? 'text-10-5 leading-[1.22] line-clamp-2'
-                                        : 'text-12 leading-tight line-clamp-2'
-                                    }`}
-                                    style={{ color: textColors.primary }}
+                              <div className="calendar-event-heading">
+                                {shape.interactive ? (
+                                  <button
+                                    type="button"
+                                    data-complete-toggle
+                                    aria-pressed={completed}
+                                    aria-label={completed ? t('calendar.undoTaskCompletion', { title: tb.task.title }) : t('calendar.completeTask', { title: tb.task.title })}
+                                    onPointerDown={(event) => event.stopPropagation()}
+                                    onPointerUp={(event) => event.stopPropagation()}
+                                    onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
+                                    onKeyUp={(event) => event.stopPropagation()}
+                                    onClick={(event) => { event.stopPropagation(); void toggleCardTask(tb.task.id, !completed); }}
+                                    className={`calendar-event-complete cursor-pointer transition-opacity before:absolute before:-inset-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] ${shape.reveal === 'hover' && !completed ? 'opacity-75 group-hover:opacity-100 focus-visible:opacity-100' : ''}`}
                                   >
-                                    {tb.task.title}
-                                  </span>
-                                </div>
-                                {onToggleTask ? (() => {
-                                  const shape = checkButtonShape({ dense: isDenseCol, mobile: isMobile, interactive: true });
-                                  return (
-                                    <button
-                                      type="button"
-                                      data-complete-toggle
-                                      aria-pressed={completed}
-                                      aria-label={completed ? t('calendar.undoTaskCompletion', { title: tb.task.title }) : t('calendar.completeTask', { title: tb.task.title })}
-                                      onPointerDown={(event) => event.stopPropagation()}
-                                      onPointerUp={(event) => event.stopPropagation()}
-                                      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
-                                      onKeyUp={(event) => event.stopPropagation()}
-                                      onClick={(event) => { event.stopPropagation(); void toggleCardTask(tb.task.id, !completed); }}
-                                      className={`absolute left-0.5 top-0.5 z-10 grid place-items-center rounded-full border cursor-pointer transition-opacity before:absolute before:-inset-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] ${shape.variant === 'dot' ? 'size-3' : 'size-4'} ${shape.reveal === 'always' ? 'opacity-100' : 'opacity-60 group-hover:opacity-100 focus-visible:opacity-100'}`}
-                                      style={{ borderColor: textColors.primary, backgroundColor: completed ? textColors.primary : 'transparent' }}
-                                    >
-                                      {completed && shape.variant === 'icon' && <Check className="size-2.5 text-[color:var(--canvas)]" strokeWidth={3.2} aria-hidden="true" />}
-                                    </button>
-                                  );
-                                })() : completed && <span role="img" aria-label={t('tasks.completed')} className="absolute left-0.5 top-0.5 z-10 grid size-3 place-items-center rounded-full bg-[color:var(--surface)]" style={{ color: textColors.primary }}><Check className="size-2" strokeWidth={3.2} /></span>}
+                                    {completed && shape.variant === 'icon' && <Check className="size-2.5" strokeWidth={3.2} aria-hidden="true" />}
+                                  </button>
+                                ) : completed && <Check className="mt-0.5 size-3 shrink-0" strokeWidth={3.2} role="img" aria-label={t('tasks.completed')} />}
+                                <span className="calendar-event-title">{tb.task.title}</span>
+                                {!isDenseCol && !hasOverlap && !isMobile && <GripVertical className="calendar-event-grip" aria-hidden="true" />}
                               </div>
 
                               {heightPx >= (isDenseCol ? 44 : 40) && (
-                                <div
-                                  className={`flex flex-wrap items-center gap-x-1.5 mt-0.5 tabular-nums ${
-                                    isDenseCol
-                                      ? 'text-10 tracking-tighter leading-none'
-                                      : hasOverlap || isMobile
-                                      ? 'text-10'
-                                      : 'text-10-5 pl-4'
-                                  }`}
-                                  style={{ color: textColors.secondary }}
-                                >
-                                  <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
-                                    {!isDenseCol && !hasOverlap && !isMobile && (
-                                      <Clock className="w-2.5 h-2.5" />
-                                    )}
-                                    {clockTime(tb.range.start)}-
-                                    {clockTime(tb.range.end)}
-                                  </span>
-                                </div>
+                                <div className="calendar-event-meta">{clockTime(tb.range.start)}–{clockTime(tb.range.end)}</div>
                               )}
 
-                              {heightPx >= 76 &&
-                                !isDenseCol &&
-                                !hasOverlap &&
-                                !isMobile && (
-                                  <div
-                                    className="mt-1 pl-4 text-10 font-medium truncate opacity-90"
-                                    style={{ color: textColors.secondary }}
-                                  >
-                                    {tb.tag}
-                                  </div>
-                                )}
+                              {heightPx >= 62 && !compact && tb.tag && <div className="calendar-event-meta">{tb.tag}</div>}
 
                               {tb.continuesAfter && (
                                 <span aria-hidden="true" className="absolute right-1 bottom-0.5 text-10 font-semibold leading-none opacity-75" style={{ color: textColors.secondary }}>{t('calendar.continuesTomorrow')}</span>

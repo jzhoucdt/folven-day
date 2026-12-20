@@ -974,44 +974,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn apply_warm_titlebar<R: Runtime>(window: &WebviewWindow<R>) {
-    #[cfg(target_os = "windows")]
-    {
-        use windows_sys::Win32::Graphics::Dwm::{
-            DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-        };
-
-        if let Ok(hwnd) = window.hwnd() {
-            let warm_caption = 0x00F6_F6F2_u32;
-            let dark_text = 0x0026_25_22_u32;
-            let light_mode = 0_i32;
-            unsafe {
-                DwmSetWindowAttribute(
-                    hwnd.0,
-                    DWMWA_CAPTION_COLOR as u32,
-                    (&warm_caption as *const u32).cast(),
-                    std::mem::size_of_val(&warm_caption) as u32,
-                );
-                DwmSetWindowAttribute(
-                    hwnd.0,
-                    DWMWA_TEXT_COLOR as u32,
-                    (&dark_text as *const u32).cast(),
-                    std::mem::size_of_val(&dark_text) as u32,
-                );
-                DwmSetWindowAttribute(
-                    hwnd.0,
-                    DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-                    (&light_mode as *const i32).cast(),
-                    std::mem::size_of_val(&light_mode) as u32,
-                );
-            }
-        }
-    }
-}
-
 fn install_window_handlers<R: Runtime>(app: &AppHandle<R>) {
     if let Some(main) = app.get_webview_window(MAIN_LABEL) {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let _ = main.set_decorations(true);
+
         main.on_window_event({
             let main = main.clone();
             move |event| {
@@ -1021,7 +988,6 @@ fn install_window_handlers<R: Runtime>(app: &AppHandle<R>) {
                 }
             }
         });
-        apply_warm_titlebar(&main);
     }
 
     if let Some(widget) = app.get_webview_window(WIDGET_LABEL) {

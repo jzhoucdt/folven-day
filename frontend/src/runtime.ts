@@ -161,23 +161,36 @@ export function startNativeWorkspace(userId: string): () => void {
 }
 
 export function useEntities<T extends SyncEntityType>(entityType: T): SyncEntities[T][] {
+  return useEntitySnapshot(entityType).entities;
+}
+
+export function useTaskEntities() {
+  const initialSyncComplete = useSyncExternalStore(syncEngine.subscribeInitialSync, syncEngine.hasCompletedInitialSync, () => false);
+  const { entities, readAfterSync } = useEntitySnapshot('task', initialSyncComplete);
+  return { entities, ready: initialSyncComplete && readAfterSync };
+}
+
+function useEntitySnapshot<T extends SyncEntityType>(entityType: T, initialSyncComplete = false) {
   const userId = useUserId();
   const table = db.entityTable(entityType) as Table<SyncEntities[T] & { deletedAt?: string | null }, string>;
-  const [entities, setEntities] = useState<SyncEntities[T][]>([]);
+  const [snapshot, setSnapshot] = useState({ table, userId, entities: [] as SyncEntities[T][], readAfterSync: false });
   useEffect(() => {
-    setEntities([]);
     if (!userId) return;
+    // Resubscribe after the initial pull commits so a stale empty read cannot end hydration.
     const subscription = liveQuery(() => table.toArray()).subscribe({
-      next: (rows) => setEntities(rows.filter((row) => {
-        const owned = row as SyncEntities[T] & { userId?: string };
-        return (entityType === 'userProfile' ? owned.id === userId :
-          owned.userId === userId || (userId === LOCAL_USER_ID && !owned.userId && owned.version === 0)) && !owned.deletedAt;
-      }) as SyncEntities[T][]),
+      next: (rows) => setSnapshot({
+        table, userId, readAfterSync: initialSyncComplete,
+        entities: rows.filter((row) => {
+          const owned = row as SyncEntities[T] & { userId?: string };
+          return (entityType === 'userProfile' ? owned.id === userId :
+            owned.userId === userId || (userId === LOCAL_USER_ID && !owned.userId && owned.version === 0)) && !owned.deletedAt;
+        }),
+      }),
       error: (error: unknown) => console.error('DailyOS local data subscription failed', error),
     });
     return () => subscription.unsubscribe();
-  }, [entityType, table, userId]);
-  return entities;
+  }, [entityType, initialSyncComplete, table, userId]);
+  return snapshot.table === table && snapshot.userId === userId ? snapshot : { entities: [], readAfterSync: false };
 }
 
 function toPreferenceRecord(userId: string, preferences: Partial<UserPreferences> = {}, version = 0): UserPreferences {

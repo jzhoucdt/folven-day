@@ -4,14 +4,18 @@ import App from './App';
 import { currentDate } from './features/tasks/taskData';
 import { useI18nStore, type ResolvedLocale } from './i18n';
 import { detectUpdatePlatform } from './lib/appUpdater';
+import type { SyncMode } from './lib/apiClient';
 import { setTauriEventListener } from './native/tauriBridge';
 import type { Task } from './types/domain';
 
-const fixtures = vi.hoisted(() => ({ tasks: [] as Task[], workspaceKey: 'layout-workspace' }));
+const fixtures = vi.hoisted(() => ({
+  tasks: [] as Task[], workspaceKey: 'layout-workspace', syncMode: 'cloud' as SyncMode, tasksReady: true,
+}));
 
 vi.mock('./runtime', () => ({
   apiClient: {
     getSessionId: () => undefined,
+    getSyncMode: () => fixtures.workspaceKey ? fixtures.syncMode : 'local',
     getUserId: () => 'layout-user',
     getWorkspaceKey: () => fixtures.workspaceKey,
     request: async () => [],
@@ -28,6 +32,7 @@ vi.mock('./runtime', () => ({
   syncPendingPreferences: async () => undefined,
   useEntities: (type: string) => type === 'task' ? fixtures.tasks.slice() : [],
   usePreferences: () => ({}),
+  useTaskEntities: () => ({ entities: fixtures.tasks.slice(), ready: fixtures.tasksReady }),
   useUserId: () => 'layout-user',
 }));
 
@@ -42,7 +47,7 @@ const emptyTitle = '选择一条任务查看或编辑详情';
 const detailName = '任务详情';
 const sidebarName = '任务清单导航';
 
-async function renderWorkspace(route: string, width: number, locale: ResolvedLocale = 'zh-CN') {
+async function renderWorkspace(route: string, width: number, locale: ResolvedLocale = 'zh-CN', titles = [firstTitle, secondTitle]) {
   useI18nStore.getState().setLanguage(locale);
   vi.stubGlobal('innerWidth', width);
   vi.stubGlobal('matchMedia', (media: string) => ({
@@ -54,15 +59,16 @@ async function renderWorkspace(route: string, width: number, locale: ResolvedLoc
     removeEventListener: () => undefined,
   }));
   window.history.replaceState(null, '', `#/${route}`);
-  fixtures.tasks = [firstTitle, secondTitle].map((title, index) => ({
+  fixtures.tasks = titles.map((title, index) => ({
     id: `task-${index}`, userId: 'layout-user', version: 1,
     createdAt: '2026-01-01', updatedAt: '2026-01-01', deletedAt: null,
     title, projectId: null, content: null, priority: index === 0 ? 3 : 0,
     status: 'todo', isAllDay: true, startAt: null, endAt: null, dueAt: currentDate(),
     completedAt: null, timezone: null, rrule: null, tagIds: [], reminderOffsets: [], sortOrder: index,
   }));
-  render(<App />);
+  const view = render(<App />);
   await waitFor(() => expect(screen.queryByRole('main')).toBeTruthy());
+  return view;
 }
 
 function taskList() {
@@ -77,11 +83,43 @@ const drawerQuery = () => screen.queryByRole('dialog', { name: detailName });
 afterEach(() => {
   cleanup();
   fixtures.workspaceKey = 'layout-workspace';
+  fixtures.syncMode = 'cloud';
+  fixtures.tasksReady = true;
   setTauriEventListener(undefined);
   useI18nStore.getState().setLanguage('system');
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   window.history.replaceState(null, '', window.location.pathname);
+});
+
+const localWelcome = '欢迎。你的数据存在本地，第一天就是这样，之后也是。先设一条任务，或者记点什么——随你。';
+const cloudWelcome = '已连接织野云同步。日程和任务会保存在本机并自动多端同步，随时可导出 JSON/CSV。';
+const selfHostedWelcome = '已连接你的自托管服务器。数据由你全权掌控，离线同样可写。';
+const syncLoading = '正在同步你的日程…';
+
+it('shows the local welcome immediately while the local task read is pending', async () => {
+  fixtures.workspaceKey = '';
+  fixtures.tasksReady = false;
+  await renderWorkspace('tasks', 1280, 'zh-CN', []);
+  expect(screen.getByText(localWelcome)).toBeTruthy();
+  expect(screen.queryByText(syncLoading)).toBeNull();
+});
+
+it.each([
+  ['cloud', cloudWelcome],
+  ['self-hosted', selfHostedWelcome],
+] as const)('shows the %s welcome once remote task hydration finishes', async (mode, welcome) => {
+  fixtures.syncMode = mode;
+  fixtures.tasksReady = false;
+  const view = await renderWorkspace('tasks', 1280, 'zh-CN', []);
+  expect(screen.getByText(syncLoading).closest('[role="status"]')).toBeTruthy();
+  for (const copy of [localWelcome, cloudWelcome, selfHostedWelcome]) expect(screen.queryByText(copy)).toBeNull();
+
+  fixtures.tasksReady = true;
+  view.rerender(<App />);
+  expect(screen.getByText(welcome)).toBeTruthy();
+  expect(screen.queryByText(localWelcome)).toBeNull();
+  expect(screen.queryByText(syncLoading)).toBeNull();
 });
 
 it.each([

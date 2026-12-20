@@ -9,7 +9,18 @@ function externalUrl(value: unknown): string | undefined {
   try {
     const url = new URL(value);
     if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
-  } catch { /* The app is unavailable when its URL is invalid. */ }
+  } catch { /* Ignore invalid configured URLs. */ }
+}
+
+const canvasInfoUrl = 'https://www.znovel.xyz/zh/inkos/';
+
+function canvasProtocolUrl(value: string | undefined): string | undefined {
+  if (!value) return;
+  try {
+    const url = new URL(value);
+    const reserved = ['http:', 'https:', 'javascript:', 'vbscript:', 'data:', 'file:', 'blob:', 'about:', 'tauri:', 'chrome:', 'edge:'];
+    if (url.href.startsWith(`${url.protocol}//`) && !reserved.includes(url.protocol) && !url.username && !url.password) return url.href;
+  } catch { /* Ignore invalid configured protocols. */ }
 }
 
 interface SuiteApp {
@@ -20,6 +31,7 @@ interface SuiteApp {
   href?: string;
   action?: () => void;
   current?: boolean;
+  externalAction?: boolean;
 }
 
 function configuredApps(value: string | undefined): SuiteApp[] {
@@ -48,9 +60,12 @@ export function SuiteSwitcher({ connected, onOpenSync }: { connected: boolean; o
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const idUrl = connected ? externalUrl(import.meta.env.VITE_SUITE_ID_URL) : undefined;
+  const canvasSetting = import.meta.env.VITE_SUITE_CANVAS_URL;
+  const canvasUrl = externalUrl(canvasSetting) ?? canvasProtocolUrl(canvasSetting)
+    ?? canvasProtocolUrl(import.meta.env.VITE_SUITE_CANVAS_PROTOCOL);
   const apps: SuiteApp[] = [
     { id: 'day', name: t('app.title'), description: t('suite.dayDescription'), icon: icon('day'), current: true },
-    { id: 'canvas', name: t('suite.canvasName'), description: t('suite.canvasDescription'), icon: icon('canvas'), href: externalUrl(import.meta.env.VITE_SUITE_CANVAS_URL) },
+    { id: 'canvas', name: t('suite.canvasName'), description: t(canvasUrl ? 'suite.canvasOpen' : 'suite.canvasLearn'), icon: icon('canvas'), href: canvasUrl ?? canvasInfoUrl, externalAction: true },
     { id: 'id', name: t('suite.idName'), description: t(connected ? 'suite.connectedDescription' : 'suite.localDescription'), icon: icon('mark'), href: idUrl, action: idUrl ? undefined : onOpenSync },
     ...extraApps,
   ];
@@ -107,21 +122,20 @@ export function SuiteSwitcher({ connected, onOpenSync }: { connected: boolean; o
         <p>{t('suite.title')}</p>
         <div id={menuId} role="menu" aria-label={t('suite.title')} ref={menu} className="suite-switcher-menu">
           {apps.map((app) => {
-            const unavailable = !app.href && !app.action && !app.current;
             const content = <>
               {app.icon ? <img src={app.icon} alt="" width="30" height="30" /> : <span className="suite-switcher-initial" aria-hidden="true">{Array.from(app.name)[0]}</span>}
               <span className="suite-switcher-copy"><strong>{app.name}</strong>
-                {app.description && <span>{app.description}</span>}
-                {unavailable && <span>{t('suite.unavailable')}</span>}
+                {app.description && <span className={app.externalAction ? 'suite-switcher-action' : undefined}>{app.description}</span>}
               </span>
               {app.current && <Check size={13} aria-label={t('suite.current')} />}
             </>;
             return app.href
-              ? <a key={app.id} role="menuitem" href={app.href} className="suite-switcher-item" onClick={() => setOpen(false)}>{content}</a>
+              ? <a key={app.id} role="menuitem" href={app.href} className="suite-switcher-item"
+                aria-label={app.externalAction ? `${app.name} ${app.description}` : undefined}
+                target={app.externalAction ? '_blank' : undefined} rel={app.externalAction ? 'noopener noreferrer' : undefined}
+                onClick={app.externalAction ? close : () => setOpen(false)}>{content}</a>
               : <button key={app.id} type="button" role="menuitem" aria-current={app.current ? 'page' : undefined}
-                aria-disabled={unavailable || undefined} className="suite-switcher-item" onClick={() => {
-                  if (!unavailable) { close(); app.action?.(); }
-                }}>{content}</button>;
+                className="suite-switcher-item" onClick={() => { close(); app.action?.(); }}>{content}</button>;
           })}
         </div>
       </div>}

@@ -26,7 +26,7 @@ vi.mock('../../sessionLifecycle', () => ({
 }));
 vi.mock('../../runtime', () => ({
   syncEngine: { refreshSnapshot: mocks.refreshSnapshot },
-  apiClient: { request: mocks.request, requestBlob: mocks.requestBlob, revokeSession: mocks.revokeSession, getSessionId: () => undefined, resolveUrl: (path: string) => new URL(path, 'http://localhost') },
+  apiClient: { request: mocks.request, requestBlob: mocks.requestBlob, revokeSession: mocks.revokeSession, getSessionId: () => undefined, getSyncMode: () => 'local', resolveUrl: (path: string) => new URL(path, 'http://localhost') },
   describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   refreshProfile: async () => undefined,
   saveProfile: async () => undefined,

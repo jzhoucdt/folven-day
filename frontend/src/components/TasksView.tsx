@@ -1,5 +1,6 @@
 import { formatDate, useI18n } from '../i18n';
 import { useBackdropDismiss } from '../lib/useBackdropDismiss';
+import type { SyncMode } from '../lib/apiClient';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -70,6 +71,8 @@ interface TasksViewProps {
   onToggleHabit?: (id: string) => void;
   /** Opens the mobile slide-out navigation drawer. */
   onOpenMenu?: () => void;
+  syncMode?: SyncMode;
+  isSyncHydrating?: boolean;
   showWelcome?: boolean;
   onDismissWelcome?: () => void;
 }
@@ -99,6 +102,11 @@ const listHeaders = (t: ReturnType<typeof useI18n>['t']) => ({
 
 type UndoNotice = { count: number; expiresAt: number; duration: number; undo: () => Promise<void> };
 
+const welcomeMessages = {
+  local: 'tasks.welcome',
+  cloud: 'tasks.welcomeCloud',
+  'self-hosted': 'tasks.welcomeSelfHosted',
+} as const;
 
 export const TasksView: React.FC<TasksViewProps> = ({
   tasks,
@@ -125,6 +133,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
   todayHabits = [],
   onToggleHabit,
   onOpenMenu,
+  syncMode = 'local',
+  isSyncHydrating = false,
   showWelcome,
   onDismissWelcome,
 }) => {
@@ -263,6 +273,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const activeTasks = filteredTasks.filter((t) => !t.completed && t.status !== 'abandoned');
   const overdueTasks = activeList === 'today' ? activeTasks.filter((task) => task.dueDate < today) : [];
   const currentTasks = activeList === 'today' ? activeTasks.filter((task) => task.dueDate === today) : activeTasks;
+  const noActiveRows = currentTasks.length === 0 && overdueTasks.length === 0;
   const completedTasks = filteredTasks.filter((t) => t.completed || t.status === 'abandoned');
   const abandonedCount = completedTasks.filter((t) => t.status === 'abandoned').length;
   const closedLabel = [
@@ -850,13 +861,18 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </motion.div>
           </section>
         )}
-        {currentTasks.length === 0 && !overdueTasks.length && showWelcome ? (
+        {noActiveRows && syncMode !== 'local' && isSyncHydrating ? (
+          <div className="task-welcome task-sync-skeleton" role="status">
+            <p>{t('tasks.syncing')}</p>
+            <span aria-hidden="true" />
+          </div>
+        ) : noActiveRows && showWelcome ? (
           <section className="task-welcome">
             <button type="button" className="task-welcome-dismiss" onClick={onDismissWelcome} aria-label={t('app.notice.dismiss')}><X size={16} aria-hidden="true" /></button>
-            <p className="fv-prose">{t('tasks.welcome')}</p>
+            <p className="fv-prose">{t(welcomeMessages[syncMode])}</p>
             <button type="button" className="task-welcome-action" onClick={() => setShowQuickAdd(true)}>{t('tasks.welcomeAdd')}</button>
           </section>
-        ) : currentTasks.length === 0 && !overdueTasks.length ? (
+        ) : noActiveRows ? (
           <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] py-14 px-6 text-center">
             <p className="text-sm font-medium text-[color:var(--text-primary)]">
               {t('tasks.empty')}

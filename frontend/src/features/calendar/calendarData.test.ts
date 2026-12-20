@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Task } from '../../types/domain';
+import type { Project, Tag, Task } from '../../types/domain';
+import { jewelColors } from '../../utils/colorUtils';
 import { calendarOffset, classifyCalendarBlocks, type CalendarBlock, type CalendarColorPrefs } from './calendarData';
 
 const prefs: CalendarColorPrefs = { weekColorMode: 'project', weekViewColor: null, weekViewOpacity: 0.68 };
@@ -22,6 +23,22 @@ const classify = (tasks: Task[]) => classifyCalendarBlocks(tasks, [], [], prefs)
 const ids = (groups: Map<number, CalendarBlock[]>) => [...groups.values()].flat().map((block) => block.task.id).sort();
 
 describe('classifyCalendarBlocks', () => {
+  it('uses the same saved tag and list swatches for timed cards and all-day chips', () => {
+    const project = { id: 'list', colorHex: '#DDA368' } as Project;
+    const tag = { id: 'tag', name: 'Design', colorHex: '#B07D9A', opacity: 1 } as Tag;
+    const scheduled = [
+      task({ id: 'timed', dueAt: at(12, 1, 10), projectId: project.id, tagIds: [tag.id] }),
+      task({ id: 'all-day', dueAt: '2026-12-01', isAllDay: true, projectId: project.id, tagIds: [tag.id] }),
+      task({ id: 'default', dueAt: at(12, 1, 12) }),
+    ];
+    const colors = (weekColorMode: CalendarColorPrefs['weekColorMode']) => {
+      const { byDay } = classifyCalendarBlocks(scheduled, [project], [tag], { ...prefs, weekColorMode });
+      return [...byDay.values()].flat().map((block) => block.color);
+    };
+    expect(colors('project')).toEqual([jewelColors.amber, jewelColors.amber, jewelColors.graphite]);
+    expect(colors('tag')).toEqual([jewelColors.rose, jewelColors.rose, jewelColors.graphite]);
+  });
+
   it('puts todo and completed tasks in the active set only', () => {
     const { byDay, abandonedByDay } = classify([
       task({ id: 'todo', status: 'todo', startAt: at(12, 1, 9), endAt: at(12, 1, 10) }),

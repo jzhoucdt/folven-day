@@ -32,6 +32,27 @@ export function setTauriEventListener(listen: TauriListen | undefined): void {
   desktopListen = listen;
 }
 
+interface DesktopWindow {
+  minimize(): Promise<void>;
+  toggleMaximize(): Promise<void>;
+  close(): Promise<void>;
+  isMaximized(): Promise<boolean>;
+  onResized(handler: () => void): Promise<() => void>;
+}
+
+let desktopWindow: DesktopWindow | undefined;
+
+/** The desktop entry supplies Tauri's window API before mounting. */
+export function setTauriDesktopWindow(window: DesktopWindow | undefined): void {
+  desktopWindow = window;
+}
+
+export function getWindowsTitlebarWindow(): DesktopWindow | undefined {
+  if (!isTauri() || typeof navigator === 'undefined') return;
+  if (/Android/i.test(navigator.userAgent)) return;
+  if (/^Win/i.test(navigator.platform) || /\bWindows NT\b/i.test(navigator.userAgent)) return desktopWindow;
+}
+
 function listen<T>(event: string, handler: (event: TauriEvent<T>) => void): Promise<() => void> {
   return desktopListen?.(event, handler) ?? Promise.resolve(() => undefined);
 }

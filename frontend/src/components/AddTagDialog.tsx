@@ -2,6 +2,7 @@ import { useI18n } from '../i18n';
 import { useState, type FormEvent } from 'react';
 import { ColorPicker } from './ColorPicker';
 import { HalfSheet } from './HalfSheet';
+import { jewelColors } from '../utils/colorUtils';
 
 interface Props {
   open: boolean;
@@ -10,8 +11,6 @@ interface Props {
   onSave: (name: string, colorHex: string) => void | Promise<void>;
   onClose: () => void;
 }
-
-export const TAG_SWATCHES = ['#5A4FD8', '#2DBE60', '#F59E0B', '#E54D42', '#8E7CC3', '#548F99', '#B07D9A', '#9A8F6E'];
 
 export function AddTagDialog({ open, initial, onSave, onClose }: Props) {
   const { t } = useI18n();
@@ -26,7 +25,7 @@ export function AddTagDialog({ open, initial, onSave, onClose }: Props) {
 function TagForm({ title, initial, onSave, onClose }: Omit<Props, 'open'> & { title: string }) {
   const { t } = useI18n();
   const [name, setName] = useState(initial?.name.replace(/^#+/, '') ?? '');
-  const [color, setColor] = useState(initial?.color ?? TAG_SWATCHES[0]!);
+  const [color, setColor] = useState(initial?.color ?? jewelColors.violet);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -57,7 +56,7 @@ function TagForm({ title, initial, onSave, onClose }: Omit<Props, 'open'> & { ti
       </label>
       <div className="space-y-1.5">
         <span className="text-xs text-[color:var(--text-secondary)]">{t('tasks.color')}</span>
-        <ColorPicker value={color} onChange={setColor} label={t('tasks.tagColor')} />
+        <ColorPicker value={color} onChange={setColor} label={t('tasks.tagColor')} palette="jewel" />
       </div>
       {error && <p role="alert" className="text-xs text-[color:var(--priority-high)]">{error}</p>}
       <div className="flex justify-end gap-2">

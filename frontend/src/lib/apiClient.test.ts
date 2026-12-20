@@ -6,6 +6,23 @@ const baseUrl = 'https://daily.example.com';
 const accessToken = `header.${btoa(JSON.stringify({ sid: 'current' }))}.signature`;
 const tokens = { accessToken, refreshToken: 'refresh' };
 
+describe('ApiClient sync mode', () => {
+  it.each([
+    ['', 'cloud'],
+    ['api.znovel.xyz', 'cloud'],
+    ['https://daily.example.com/', 'cloud'],
+    ['https://day.example.com', 'self-hosted'],
+  ])('reports the active mode for the configured server %j', (server, mode) => {
+    const client = new ApiClient({ baseUrl });
+    client.setBaseUrl(server);
+    expect(client.getSyncMode()).toBe('local');
+    client.setTokens(tokens);
+    expect(client.getSyncMode()).toBe(mode);
+    client.setTokens(null);
+    expect(client.getSyncMode()).toBe('local');
+  });
+});
+
 describe('ApiClient server normalization', () => {
   it.each([
     ['192.168.1.10:8080', 'http://192.168.1.10:8080'],

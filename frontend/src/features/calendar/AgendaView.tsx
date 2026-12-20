@@ -5,6 +5,7 @@ import { calendarDay, calendarOffset, type CalendarBlock } from './calendarData'
 import { clockTime } from './timeline';
 import { ghostChipText, layoutGhostDay } from './abandonedGhosts';
 import { getBlockTextColors } from '../../utils/colorUtils';
+import { calendarEventStyle } from './calendarPalettes';
 
 interface Props {
   byDay: Map<number, CalendarBlock[]>;
@@ -55,8 +56,8 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
   const renderGhost = (block: CalendarBlock) => (
     <div key={`g-${block.task.id}-${block.range.start}`} className="flex w-full min-w-0 items-center gap-1.5">
       <button type="button" onClick={() => onOpenTask(block.task.id)}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-dashed border-[#D6D9DE] bg-transparent px-3 py-2 text-left transition-colors hover:bg-[#F5F6F7] dark:border-[#3A3D44] dark:hover:bg-[#2A2926]"
-        style={{ borderLeftStyle: 'solid', borderLeftWidth: 2, borderLeftColor: block.color }}>
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-dashed border-[color:var(--border-hairline)] bg-transparent px-2 py-1.5 text-left transition-colors hover:bg-[color:var(--surface-hover)]"
+        style={{ borderLeftStyle: 'solid', borderLeftWidth: 3, borderLeftColor: getBlockTextColors(block.color, opacityFor(block.opacity), isDark).accent }}>
         <span className="shrink-0 whitespace-nowrap text-11-5 font-medium tabular-nums text-[#A8ADB5] dark:text-[color:var(--text-muted)]">{timeLabel(block)}</span>
         <Ban className="h-3 w-3 shrink-0 text-[#A8ADB5] dark:text-[color:var(--text-muted)]" aria-label={t('tasks.abandoned')} />
         <span className="min-w-0 flex-1 truncate text-13-5 font-medium text-[color:var(--text-muted)] line-through dark:text-[#7A808A]">{block.task.title}</span>
@@ -74,7 +75,7 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
         <button type="button" onClick={() => todayAnchor.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
           className="shrink-0 whitespace-nowrap rounded-lg border border-[#E6E7EB] px-2.5 py-1 text-xs font-medium text-[color:var(--accent)] transition-all hover:border-[color:var(--accent)] active:scale-[0.97] dark:border-[#26272C] dark:text-[color:var(--accent)]">{t('calendar.today')}</button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <div className="calendar-event-grid min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {days.map(({ day, rows, chip, inPlaceCount }) => (
           <section key={day.dayIndex} ref={day.isToday ? todayAnchor : undefined} className="flex gap-3 scroll-mt-1">
             <div className="w-12 shrink-0 pt-2 text-right">
@@ -94,12 +95,12 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
                 const completed = block.task.status === 'completed';
                 return (
                   <button key={`${block.task.id}-${block.range.start}`} type="button" onClick={() => onOpenTask(block.task.id)}
-                    className={`flex w-full min-w-0 items-center gap-2 rounded-xl border border-l-[3px] px-3 py-2 text-left transition-all hover:brightness-[0.98] ${completed ? 'opacity-55' : ''}`}
-                    style={{ backgroundColor: colors.background, borderColor: colors.border, borderLeftColor: colors.accent }}>
-                    <span className="shrink-0 whitespace-nowrap text-11-5 font-medium tabular-nums" style={{ color: colors.secondary }}>
+                    className={`calendar-event-surface flex w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left transition-shadow hover:shadow-sm ${completed ? 'opacity-65' : ''}`}
+                    style={calendarEventStyle(colors)}>
+                    <span className="calendar-event-meta shrink-0" style={{ marginTop: 0 }}>
                       {timeLabel(block)}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-13-5 font-semibold" style={{ color: colors.primary }}>
+                    <span className="calendar-event-title flex-1">
                       {completed && <Check className="mr-1 inline-block h-3 w-3" aria-label={t('tasks.completed')} />}{block.task.title}
                     </span>
                   </button>

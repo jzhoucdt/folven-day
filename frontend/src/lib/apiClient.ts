@@ -26,7 +26,7 @@ export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
   allowLocal?: boolean;
 }
 
-export type SyncMode = 'local' | 'official' | 'self-hosted';
+export type SyncMode = 'local' | 'cloud' | 'self-hosted';
 
 interface Session {
   tokens: AuthTokens;
@@ -35,6 +35,7 @@ interface Session {
 
 const serverKey = 'dailyos-api-server';
 const sessionKey = 'dailyos-api-session';
+const officialCloudUrl = 'https://api.znovel.xyz';
 
 function readLocal(key: string): string | null {
   try { return globalThis.localStorage?.getItem(key) ?? null; } catch { return null; }
@@ -169,7 +170,9 @@ export class ApiClient {
 
   getSyncMode(): SyncMode {
     if (!this.getAccessToken()) return 'local';
-    return this.configuredBaseUrl ? 'self-hosted' : 'official';
+    if (!this.configuredBaseUrl || this.configuredBaseUrl === officialCloudUrl ||
+        this.configuredBaseUrl === this.defaultBaseUrl.replace(/\/+$/, '')) return 'cloud';
+    return 'self-hosted';
   }
 
   setBaseUrl(value: string): void {

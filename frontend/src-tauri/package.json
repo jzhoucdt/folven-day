@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-http": "2.9.0"
   },
   "devDependencies": {

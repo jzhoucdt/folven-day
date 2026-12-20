@@ -12,13 +12,13 @@ import './sync-server.css';
 
 const modes = [
   { id: 'local', label: 'settings.sync.local', description: 'settings.sync.localDescription', Icon: Laptop },
-  { id: 'official', label: 'settings.sync.official', description: 'settings.sync.officialDescription', Icon: Cloud },
+  { id: 'cloud', label: 'settings.sync.official', description: 'settings.sync.officialDescription', Icon: Cloud },
   { id: 'self-hosted', label: 'settings.sync.selfHosted', description: 'settings.sync.selfHostedDescription', Icon: Server },
 ] as const;
 
 export function SyncServerSection({ notify, user, onSignIn }: { notify: SettingsResult; user?: AuthUser; onSignIn?: (server: string) => void }) {
   const { t } = useI18n();
-  const mode = apiClient.getSyncMode?.() ?? (apiClient.getAccessToken?.() ? 'official' : 'local');
+  const mode = apiClient.getSyncMode();
   const local = mode === 'local';
   const [showServer, setShowServer] = useState(false);
   const [server, setServer] = useState(() => {
@@ -71,7 +71,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
               disabled={busy || (id !== 'local' && !local)} aria-expanded={id === 'self-hosted' ? showServer : undefined}
               onClick={() => {
                 if (id === 'local') void run(() => completeLogout({ clearCache: false }));
-                if (id === 'official') onSignIn?.('');
+                if (id === 'cloud') onSignIn?.('');
                 if (id === 'self-hosted') { setError(''); setShowServer((open) => !open); }
               }}>{id === 'local' ? t('settings.sync.localAction') : t('settings.sync.select')}</button>}
         </div>;

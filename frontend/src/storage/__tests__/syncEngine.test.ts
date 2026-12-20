@@ -380,6 +380,35 @@ describe('SyncEngine', () => {
     ]);
   });
 
+  it('reports the first remote sync only after all pages are committed', async () => {
+    const firstSyncFinished = vi.fn();
+    const unsubscribe = engine.subscribeInitialSync(firstSyncFinished);
+    const lastPageStarted = deferred<void>();
+    const lastPage = deferred<Response>();
+    fetcher
+      .mockResolvedValueOnce(Response.json({ lastSeq: 1, hasMore: true, changes: [] }))
+      .mockImplementationOnce(() => {
+        lastPageStarted.resolve();
+        return lastPage.promise;
+      });
+
+    const firstSync = engine.pullDelta();
+    await lastPageStarted.promise;
+    expect(engine.hasCompletedInitialSync()).toBe(false);
+    expect(firstSyncFinished).not.toHaveBeenCalled();
+    const tag = tagRecord('final-page');
+    lastPage.resolve(Response.json({ lastSeq: 2, changes: [{ entityType: 'tag', entityId: tag.id, op: 'upsert', payload: tag }] }));
+    await firstSync;
+    expect(await db.tags.get(tag.id)).toEqual(tag);
+    expect(engine.hasCompletedInitialSync()).toBe(true);
+    expect(firstSyncFinished).toHaveBeenCalledOnce();
+
+    fetcher.mockResolvedValueOnce(Response.json({ lastSeq: 2, changes: [] }));
+    await engine.pullDelta();
+    expect(firstSyncFinished).toHaveBeenCalledOnce();
+    unsubscribe();
+  });
+
   it('resets the cursor and pulls after a failed initial push without navigator', async () => {
     vi.stubGlobal('navigator', undefined);
     await db.syncMeta.put({ id: 'sync', lastSeq: 82 });

@@ -1,0 +1,52 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useI18nStore } from '../i18n';
+import { SuiteSwitcher } from './SuiteSwitcher';
+
+function openSwitcher() {
+  render(<SuiteSwitcher connected={false} onOpenSync={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: '行板' }));
+}
+
+describe('SuiteSwitcher Canvas link', () => {
+  beforeEach(() => {
+    useI18nStore.getState().setLanguage('zh-CN');
+    vi.stubEnv('VITE_SUITE_CANVAS_URL', '');
+    vi.stubEnv('VITE_SUITE_CANVAS_PROTOCOL', '');
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllEnvs();
+  });
+
+  it('links to the Canvas download page when unconfigured', () => {
+    openSwitcher();
+
+    const item = screen.getByRole('menuitem', { name: '素幅 · Folven Canvas 了解与获取 ↗' });
+    expect(item.tagName).toBe('A');
+    expect(item.getAttribute('href')).toBe('https://www.znovel.xyz/zh/inkos/');
+    expect(item.getAttribute('target')).toBe('_blank');
+    expect(item.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(item.hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it.each([
+    ['VITE_SUITE_CANVAS_URL', 'https://canvas.example/workspace'],
+    ['VITE_SUITE_CANVAS_URL', 'folven-canvas://open/workspace'],
+    ['VITE_SUITE_CANVAS_PROTOCOL', 'inkos://open/workspace'],
+  ])('links to the configured %s destination %s', (variable, href) => {
+    vi.stubEnv(variable, href);
+    openSwitcher();
+
+    const item = screen.getByRole('menuitem', { name: '素幅 · Folven Canvas 打开 ↗' });
+    expect(item.getAttribute('href')).toBe(href);
+  });
+
+  it('falls back to the information page for an unsafe configured URL', () => {
+    vi.stubEnv('VITE_SUITE_CANVAS_URL', 'javascript://example');
+    openSwitcher();
+
+    expect(screen.getByText('了解与获取 ↗').closest('a')?.href).toBe('https://www.znovel.xyz/zh/inkos/');
+  });
+});

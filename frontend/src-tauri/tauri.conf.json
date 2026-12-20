@@ -22,7 +22,8 @@
         "minHeight": 620,
         "center": true,
         "backgroundColor": "#FAFAFA",
-        "titleBarStyle": "Visible",
+        "decorations": false,
+        "shadow": true,
         "dragDropEnabled": false
       },
       {
@@ -49,10 +50,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "msi",
-      "nsis"
-    ],
+    "targets": ["nsis"],
     "icon": [
       "icons/dailyos.ico",
       "../public/icons/dailyos-192.png",

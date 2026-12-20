@@ -1,0 +1,108 @@
+.calendar-event-grid {
+  background-color: var(--canvas);
+}
+
+.calendar-event-surface {
+  border: 1px solid var(--event-border);
+  border-left: 3px solid var(--event-bar);
+  border-radius: 6px;
+  background-color: var(--event-bg);
+  color: var(--event-title);
+}
+
+.calendar-all-day-chip {
+  padding: 3px 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.calendar-event-card {
+  --event-control-space: 19px;
+  padding: 5px 8px;
+}
+
+.calendar-event-card--compact {
+  --event-control-space: 17px;
+  padding: 3px 4px;
+}
+
+.calendar-event-card--dragging {
+  border-style: dashed;
+  border-left-style: solid;
+}
+
+.calendar-event-heading {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: calc(var(--event-control-space) - 14px);
+}
+
+.calendar-event-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.calendar-event-meta {
+  margin-top: 2px;
+  padding-left: var(--event-meta-indent, 0px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--event-meta);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.calendar-event-card--with-completion {
+  --event-meta-indent: var(--event-control-space);
+}
+
+.calendar-event-complete {
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+  border: 1.5px solid var(--event-bar);
+  border-radius: 50%;
+}
+
+.calendar-event-complete[aria-pressed='true'] {
+  background-color: var(--event-bar);
+  color: var(--canvas);
+}
+
+.calendar-event-grip {
+  position: absolute;
+  top: 5px;
+  right: 3px;
+  width: 12px;
+  height: 12px;
+  color: var(--event-title);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.calendar-event-card:hover .calendar-event-grip,
+.calendar-event-card:focus-within .calendar-event-grip {
+  opacity: 0.72;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendar-event-grip {
+    transition: none;
+  }
+}

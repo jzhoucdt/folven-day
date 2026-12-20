@@ -4,25 +4,16 @@ import { useEntities, usePreferences } from '../../runtime';
 import { generateYearCalendar, getDayMeta as referenceDayMeta } from '../../utils/calendarLayout';
 import { localDateTime, timezone } from '../tasks/taskData';
 import { splitDaySegments } from './timeline';
-import { NEUTRAL_TASK_COLOR, resolveTagColor } from '../../utils/colorUtils';
+import { jewelColors, NEUTRAL_TASK_COLOR, resolveEventColor, resolveTagColor } from '../../utils/colorUtils';
 import type { Project, Tag, Task, UserPreferences } from '../../types/domain';
 import type { TimelineTask } from './useTimelineInteraction';
-import { effectiveColors } from '../../theme/customTheme';
 import { useCustomThemeStore } from '../../theme/customThemeStore';
 import { useResolvedTheme } from '../../theme/ThemeProvider';
 
 const anchor = Date.UTC(2026, 10, 30);
 const dayMs = 86_400_000;
-const defaultColor = '#5A4FD8';
-const priorityColors = ['#A9ADB6', '#5E8BC7', '#F59E0B', '#E54D42'];
+const priorityColors = [jewelColors.graphite, jewelColors.cobalt, jewelColors.amber, jewelColors.rose] as const;
 
-/** Theme-driven colours for calendar blocks; hex is required because block surfaces are derived with alpha maths. */
-export interface CalendarPalette {
-  accent: string;
-  priority: readonly string[];
-}
-
-const factoryPalette: CalendarPalette = { accent: defaultColor, priority: priorityColors };
 const lunarDays = '初一 初二 初三 初四 初五 初六 初七 初八 初九 初十 十一 十二 十三 十四 十五 十六 十七 十八 十九 二十 廿一 廿二 廿三 廿四 廿五 廿六 廿七 廿八 廿九 三十'.split(' ');
 const lunarDate = new Intl.DateTimeFormat('zh-Hans-u-ca-chinese', { month: 'long', day: 'numeric' });
 const localDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -100,7 +91,7 @@ export function classifyCalendarBlocks(
   projects: readonly Project[],
   tags: readonly Tag[],
   preferences: CalendarColorPrefs,
-  palette: CalendarPalette = factoryPalette,
+  priorities: readonly string[] = priorityColors,
 ): ClassifiedCalendarBlocks {
   const active = new Map<number, CalendarBlock[]>();
   const abandoned = new Map<number, CalendarBlock[]>();
@@ -124,11 +115,10 @@ export function classifyCalendarBlocks(
     const segments = splitDaySegments(dayIndex, start, endDay, Number(endHours) * 60 + Number(endMinutes), duration > 0 ? duration : 30);
     const tag = task.tagIds.map((id) => tagById.get(id)).find((item) => item);
     const project = task.projectId ? projectById.get(task.projectId) : undefined;
-    const fallback = preferences.weekViewColor ?? project?.colorHex ?? palette.accent;
     const tagColor = tag && resolveTagColor(tag.id, tag.colorHex);
-    const color = preferences.weekColorMode === 'priority' ? palette.priority[task.priority] ?? palette.accent
+    const color = preferences.weekColorMode === 'priority' ? resolveEventColor(priorities[task.priority])
       : preferences.weekColorMode === 'tag' ? tagColor ?? NEUTRAL_TASK_COLOR
-      : project?.colorHex ?? fallback;
+      : resolveEventColor(project?.colorHex ?? preferences.weekViewColor);
     const opacity = preferences.weekViewOpacity * (preferences.weekColorMode === 'tag' ? tag?.opacity ?? 1 : 1);
     for (const segment of segments) {
       const items = target.get(segment.dayIndex) ?? [];
@@ -153,17 +143,19 @@ export function useCalendarData() {
   const preferences = usePreferences();
   const mode = useResolvedTheme();
   const overrides = useCustomThemeStore((state) => state.theme[mode]);
-  const palette = useMemo<CalendarPalette>(() => {
-    const colors = effectiveColors(mode, overrides);
-    return { accent: colors.accent, priority: [colors.priorityNone, colors.priorityLow, colors.priorityMedium, colors.priorityHigh] };
-  }, [mode, overrides]);
+  const priorities = useMemo(() => [
+    overrides.priorityNone ?? priorityColors[0],
+    overrides.priorityLow ?? priorityColors[1],
+    overrides.priorityMedium ?? priorityColors[2],
+    overrides.priorityHigh ?? priorityColors[3],
+  ], [overrides]);
   const { byDay, abandonedByDay } = useMemo(
     () => classifyCalendarBlocks(tasks, projects, tags, {
       weekColorMode: preferences.weekColorMode,
       weekViewColor: preferences.weekViewColor,
       weekViewOpacity: preferences.weekViewOpacity,
-    }, palette),
-    [tasks, projects, tags, preferences.weekColorMode, preferences.weekViewColor, preferences.weekViewOpacity, palette],
+    }, priorities),
+    [tasks, projects, tags, preferences.weekColorMode, preferences.weekViewColor, preferences.weekViewOpacity, priorities],
   );
   return { byDay, abandonedByDay, tags, preferences };
 }

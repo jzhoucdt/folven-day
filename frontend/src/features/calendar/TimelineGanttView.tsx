@@ -3,17 +3,18 @@ import { useMemo } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEntities } from '../../runtime';
 import { localDateTime, timezone } from '../tasks/taskData';
-import { calendarDay, calendarOffset } from './calendarData';
-import { hexToRgba } from '../../utils/colorUtils';
+import { calendarDay, calendarOffset, type CalendarBlock } from './calendarData';
+import { DEFAULT_CALENDAR_OPACITY, getBlockTextColors } from '../../utils/colorUtils';
+import { calendarEventStyle } from './calendarPalettes';
 import type { Task } from '../../types/domain';
-import { effectiveColors } from '../../theme/customTheme';
-import { useCustomThemeStore } from '../../theme/customThemeStore';
-import { useResolvedTheme } from '../../theme/ThemeProvider';
 
 interface Props {
   anchorOffset: number;
+  byDay: Map<number, CalendarBlock[]>;
   now: Date;
+  isDark: boolean;
   isMobile: boolean;
+  opacityFor: (opacity: number) => number;
   onOpenTask: (id: string) => void;
   onShift: (days: number) => void;
   onToday: () => void;
@@ -27,20 +28,24 @@ function dayOf(iso: string | null, task: Task): number | null {
 }
 
 /** Lightweight Gantt: tasks grouped by list on the left, 14 horizontal day columns on the right. */
-export function TimelineGanttView({ anchorOffset, now, isMobile, onOpenTask, onShift, onToday }: Props) {
+export function TimelineGanttView({ anchorOffset, byDay, now, isDark, isMobile, opacityFor, onOpenTask, onShift, onToday }: Props) {
   const { t, locale } = useI18n();
-  const themeMode = useResolvedTheme();
-  const themeOverrides = useCustomThemeStore((state) => state.theme[themeMode]);
-  const defaultColor = effectiveColors(themeMode, themeOverrides).accent;
   const tasks = useEntities('task');
   const projects = useEntities('project');
   const colWidth = isMobile ? 40 : 48;
   const labelWidth = isMobile ? 96 : 150;
   const days = useMemo(() => Array.from({ length: DAYS }, (_, index) => calendarDay(anchorOffset + index, now)), [anchorOffset, now, locale]);
   const last = anchorOffset + DAYS - 1;
+  const taskColors = useMemo(() => {
+    const colors = new Map<string, Pick<CalendarBlock, 'color' | 'opacity'>>();
+    for (const blocks of byDay.values()) {
+      for (const block of blocks) colors.set(block.task.id, block);
+    }
+    return colors;
+  }, [byDay]);
 
   const groups = useMemo(() => {
-    const byProject = new Map<string, { id: string; name: string; color: string; order: number; items: { task: Task; start: number; end: number }[] }>();
+    const byProject = new Map<string, { id: string; name: string; color?: string | null; order: number; items: { task: Task; start: number; end: number }[] }>();
     for (const task of tasks) {
       if (task.status === 'abandoned') continue;
       const start = dayOf(task.startAt ?? task.dueAt, task);
@@ -50,14 +55,14 @@ export function TimelineGanttView({ anchorOffset, now, isMobile, onOpenTask, onS
       if (end < anchorOffset || start > last) continue;
       const project = task.projectId ? projects.find((item) => item.id === task.projectId) : undefined;
       const key = project?.id ?? 'inbox';
-      const group = byProject.get(key) ?? { id: key, name: project?.name ?? t('tasks.inbox'), color: project?.colorHex ?? defaultColor, order: project ? project.sortOrder + 1 : 0, items: [] };
+      const group = byProject.get(key) ?? { id: key, name: project?.name ?? t('tasks.inbox'), color: project?.colorHex, order: project ? project.sortOrder + 1 : 0, items: [] };
       group.items.push({ task, start, end });
       byProject.set(key, group);
     }
     return [...byProject.values()]
       .sort((a, b) => a.order - b.order)
       .map((group) => ({ ...group, items: group.items.sort((a, b) => a.start - b.start || a.end - b.end) }));
-  }, [tasks, projects, anchorOffset, last, defaultColor, t]);
+  }, [tasks, projects, anchorOffset, last, t]);
 
   const gridLines = { backgroundImage: 'linear-gradient(to right, var(--border-hairline) 1px, transparent 1px)', backgroundSize: `${colWidth}px 100%` };
   const todayIndex = calendarOffset(now) - anchorOffset;
@@ -72,7 +77,7 @@ export function TimelineGanttView({ anchorOffset, now, isMobile, onOpenTask, onS
           <button type="button" aria-label={t('calendar.forwardWeek')} onClick={() => onShift(7)} className="rounded-lg border border-[color:var(--border-hairline)] p-1.5 text-[color:var(--text-secondary)] transition-all hover:bg-[color:var(--surface-hover)] active:scale-[0.97]"><ChevronRight className="h-3.5 w-3.5" /></button>
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="calendar-event-grid min-h-0 flex-1 overflow-auto">
         <div style={{ width: labelWidth + colWidth * DAYS }}>
           <div className="sticky top-0 z-20 flex border-b border-[color:var(--border-hairline)] bg-[color:var(--sidebar)]">
             <div className="sticky left-0 z-30 shrink-0 bg-[color:var(--sidebar)] px-3 py-2 text-11 text-[color:var(--text-muted)]" style={{ width: labelWidth }}>{t('calendar.listOrTask')}</div>
@@ -87,21 +92,23 @@ export function TimelineGanttView({ anchorOffset, now, isMobile, onOpenTask, onS
           {groups.map((group) => (
             <section key={group.id}>
               <div className="sticky left-0 flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-[color:var(--text-primary)]" style={{ width: labelWidth }}>
-                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: group.color }} />
+                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: getBlockTextColors(group.color, DEFAULT_CALENDAR_OPACITY, isDark).accent }} />
                 <span className="min-w-0 truncate">{group.name}</span>
               </div>
               {group.items.map(({ task, start, end }) => {
                 const from = Math.max(start, anchorOffset);
                 const to = Math.min(end, last);
                 const completed = task.status === 'completed';
+                const event = taskColors.get(task.id);
+                const colors = getBlockTextColors(event?.color ?? group.color, event ? opacityFor(event.opacity) : DEFAULT_CALENDAR_OPACITY, isDark);
                 return (
                   <div key={task.id} className="flex h-8 items-center">
                     <button type="button" onClick={() => onOpenTask(task.id)} className="sticky left-0 z-10 h-full shrink-0 truncate bg-[color:var(--surface)] px-3 text-left text-xs text-[color:var(--text-secondary)] hover:text-[color:var(--accent)]" style={{ width: labelWidth }}>{task.title}</button>
                     <div className="relative h-full shrink-0" style={{ width: colWidth * DAYS, ...gridLines }}>
                       {todayIndex >= 0 && todayIndex < DAYS && <span aria-hidden="true" className="absolute inset-y-0 bg-[color:color-mix(in_srgb,var(--accent)_6%,transparent)]" style={{ left: todayIndex * colWidth, width: colWidth }} />}
                       <button type="button" onClick={() => onOpenTask(task.id)} title={task.title}
-                        className={`absolute top-1.5 h-5 min-w-0 truncate rounded-md px-1.5 text-left text-10-5 font-medium leading-5 transition-all hover:brightness-95 ${completed ? 'opacity-50' : ''}`}
-                        style={{ left: (from - anchorOffset) * colWidth + 2, width: (to - from + 1) * colWidth - 4, backgroundColor: hexToRgba(group.color, 0.22), borderLeft: `3px solid ${group.color}`, color: group.color }}>
+                        className={`calendar-event-surface calendar-event-title absolute top-1 h-6 px-1.5 text-left transition-shadow hover:shadow-sm ${completed ? 'opacity-65' : ''}`}
+                        style={{ ...calendarEventStyle(colors), left: (from - anchorOffset) * colWidth + 2, width: (to - from + 1) * colWidth - 4 }}>
                         {task.title}
                       </button>
                     </div>

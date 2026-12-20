@@ -1,0 +1,41 @@
+.window-titlebar-drag-region {
+  flex: 1;
+  min-width: 0;
+  user-select: none;
+}
+
+.window-controls {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  margin-right: -12px;
+}
+
+.window-controls button {
+  display: grid;
+  width: 46px;
+  height: 32px;
+  place-items: center;
+  color: var(--text-primary);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.window-controls svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1px;
+}
+
+.window-controls button:hover {
+  background: var(--surface-hover);
+}
+
+.window-controls button:focus-visible {
+  outline: 2px solid var(--fv-focus-ring);
+  outline-offset: -2px;
+}
+
+.window-controls .window-controls-close:hover {
+  background: #C42B1C;
+  color: #FFFFFF;
+}

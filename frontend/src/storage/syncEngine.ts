@@ -103,6 +103,8 @@ export class SyncEngine {
   private readonly onError?: SyncEngineOptions['onError'];
   private readonly eventListeners = new Set<(event: SyncSocketEvent) => void>();
   private readonly connectionListeners = new Set<(connected: boolean) => void>();
+  private readonly initialSyncListeners = new Set<() => void>();
+  private initialSyncComplete = false;
   private socketConnected = false;
   private work: Promise<unknown> = Promise.resolve();
   private pushFlight?: Promise<void>;
@@ -211,6 +213,20 @@ export class SyncEngine {
     return () => this.connectionListeners.delete(listener);
   }
 
+  hasCompletedInitialSync = (): boolean => this.initialSyncComplete;
+
+  subscribeInitialSync = (listener: () => void): (() => void) => {
+    this.initialSyncListeners.add(listener);
+    return () => this.initialSyncListeners.delete(listener);
+  };
+
+  private completeInitialSync(signal?: AbortSignal): void {
+    signal?.throwIfAborted();
+    if (this.initialSyncComplete) return;
+    this.initialSyncComplete = true;
+    for (const listener of this.initialSyncListeners) listener();
+  }
+
   /** Inserts need complete business fields. Updates may send a patch. */
   async enqueueMutation<T extends SyncEntityType>(input: MutationInput<T>): Promise<string> {
     this.assertWorkspace();
@@ -269,7 +285,10 @@ export class SyncEngine {
   }
 
   pullDelta(): Promise<void> {
-    this.pullFlight ??= this.exclusive((signal) => this.pull(signal)).finally(() => { this.pullFlight = undefined; });
+    this.pullFlight ??= this.exclusive(async (signal) => {
+      await this.pull(signal);
+      if (!this.initialSnapshot) this.completeInitialSync(signal);
+    }).finally(() => { this.pullFlight = undefined; });
     return this.pullFlight;
   }
 
@@ -279,7 +298,10 @@ export class SyncEngine {
   };
 
   refreshSnapshot(): Promise<void> {
-    return this.exclusive((signal) => this.pullSnapshot(signal));
+    return this.exclusive(async (signal) => {
+      await this.pullSnapshot(signal);
+      this.completeInitialSync(signal);
+    });
   }
 
   private async pullSnapshot(signal?: AbortSignal): Promise<void> {

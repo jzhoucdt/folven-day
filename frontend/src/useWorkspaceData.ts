@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import { useState } from 'react';
-import { apiClient, db, describeError, syncEngine, useEntities, useUserId } from './runtime';
+import { apiClient, db, describeError, syncEngine, useEntities, useTaskEntities, useUserId } from './runtime';
 import { currentDate, logTaskStatusActivity, nextSortOrder, tagLabel, taskDraft } from './features/tasks/taskData';
 import { emptyTaskRange, rescheduleTaskDay, timingPatch } from './features/tasks/taskTiming';
 import { dayKey, habitCheckin, habitView, priorities, recentDays, toTaskView } from './utils/viewData';
@@ -22,7 +22,8 @@ export function useWorkspaceData(now: Date) {
   function deleteEntity<T extends SyncEntityType>(entityType: T, entityId: string) {
     return sync.enqueueMutation({ entityType, entityId, op: 'delete' });
   }
-  const records = useEntities('task').sort((a, b) => a.sortOrder - b.sortOrder);
+  const { entities: taskEntities, ready: tasksReady } = useTaskEntities();
+  const records = taskEntities.sort((a, b) => a.sortOrder - b.sortOrder);
   const projects = useEntities('project').sort((a, b) => a.sortOrder - b.sortOrder);
   const tags = useEntities('tag');
   const subtasks = useEntities('subtask');
@@ -309,7 +310,7 @@ export function useWorkspaceData(now: Date) {
   }
 
   return {
-    records, projects, tags, tasks, customLists, tagColors, filters, habits, allHabits, habitDays, checkins, notice, setNotice, report,
+    records, projects, tags, tasks, tasksReady, customLists, tagColors, filters, habits, allHabits, habitDays, checkins, notice, setNotice, report,
     addTask, upsertTag, deleteTag, upsertProject, deleteProject, reorderProjects, toggleTask, abandonTask, reopenTask, updateTask, rescheduleTasks, uploadAttachments, openAttachment, toggleHabit, addHabit, toggleHabitDate, saveHabit, setHabitArchived, removeHabit,
   };
 }
