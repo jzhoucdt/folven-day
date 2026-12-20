@@ -45,6 +45,7 @@ export interface TaskAttachmentUpload {
   createdAt: string;
   uploaded?: Pick<Attachment, 'id' | 'filename' | 'mimeType' | 'sizeBytes' | 'sha256'>;
   error?: string;
+  offlineWorkspace?: string;
 }
 
 type SyncEntityTables = { [T in SyncEntityType]: Table<SyncEntities[T], string> };

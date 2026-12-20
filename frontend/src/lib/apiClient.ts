@@ -13,6 +13,7 @@ export interface AuthTokens {
 
 export interface ApiClientOptions {
   baseUrl?: string;
+  restoreServerConfiguration?: boolean;
   fetch?: typeof globalThis.fetch;
   tokens?: AuthTokens;
   persistSession?: boolean;
@@ -140,7 +141,9 @@ export class ApiClient {
     this.localFirst = options.localFirst === true;
     this.fetcher = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     if (this.persistSession) {
-      try { this.configuredBaseUrl = readStoredServer(); } catch { /* Use the default server. */ }
+      if (options.restoreServerConfiguration !== false) {
+        try { this.configuredBaseUrl = readStoredServer(); } catch { /* Use the default server. */ }
+      }
       const tokens = this.readSession();
       this.session = tokens ? { tokens } : null;
       globalThis.addEventListener?.('storage', this.handleStoredSession);
@@ -395,9 +398,14 @@ export class ApiClient {
   };
 }
 
+const nativeRuntime = isAndroidCapacitor() || isTauri();
+const runtimeBaseUrl = nativeRuntime
+  ? (import.meta.env?.VITE_OFFICIAL_API_BASE || import.meta.env?.VITE_API_BASE_URL || officialCloudUrl)
+  : '';
+
 export const apiClient = new ApiClient(isDemoMode()
   ? { baseUrl: '', fetch: demoFetch, tokens: demoTokens }
-  : { persistSession: true, localFirst: true });
+  : { baseUrl: runtimeBaseUrl, restoreServerConfiguration: nativeRuntime, persistSession: true, localFirst: true });
 
 function isExplicitRevocation(status: number, body: unknown): boolean {
   if (status === 401) return true;

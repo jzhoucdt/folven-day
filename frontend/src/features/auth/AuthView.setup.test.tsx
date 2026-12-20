@@ -43,9 +43,9 @@ describe('AuthView first-run setup', () => {
   const submit = () => act(async () => {
     container.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   });
-  const mount = async (needsSetup: boolean) => {
+  const mount = async (needsSetup: boolean, onClose?: () => void) => {
     mocks.config = authConfig(needsSetup);
-    await act(async () => root.render(<AuthView />));
+    await act(async () => root.render(<AuthView onClose={onClose} />));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   };
   const fillSetup = async (confirm = 'correct-horse') => {
@@ -83,6 +83,13 @@ describe('AuthView first-run setup', () => {
     useI18nStore.getState().setLanguage('en-US');
     await mount(true);
     expect(container.textContent).toContain('Welcome to Folven Day · Create Admin Account');
+  });
+
+  it('discovers first-run setup on web from the sign-in modal without a server address step', async () => {
+    await mount(true, vi.fn());
+    expect(container.querySelector('dialog[open]')).toBeTruthy();
+    expect(container.querySelector('input[autocomplete=url]')).toBeNull();
+    expect(field('confirm_password')).toBeTruthy();
   });
 
   it('submits to /auth/setup and signs in directly', async () => {

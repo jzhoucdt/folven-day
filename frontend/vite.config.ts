@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import type { Plugin } from 'vite';
+import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { demoHtmlMeta } from './vite.demoMeta.ts';
 import { legacyCssCompat } from './vite.cssCompat.ts';
@@ -42,11 +42,15 @@ function offlineShell(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), inlineThemeBoot(), demoHtmlMeta(), legacyCssCompat(), offlineShell()],
-  build: {
-    target: ['es2020', 'chrome83'],
-    cssTarget: 'chrome83',
-  },
-  test: { environment: 'jsdom' },
+export default defineConfig(({ mode }) => {
+  const apiTarget = loadEnv(mode, process.cwd()).VITE_API_BASE_URL;
+  return {
+    plugins: [react(), tailwindcss(), inlineThemeBoot(), demoHtmlMeta(), legacyCssCompat(), offlineShell()],
+    server: apiTarget ? { proxy: { '/api': { target: apiTarget, changeOrigin: true } } } : undefined,
+    build: {
+      target: ['es2020', 'chrome83'],
+      cssTarget: 'chrome83',
+    },
+    test: { environment: 'jsdom' },
+  };
 });

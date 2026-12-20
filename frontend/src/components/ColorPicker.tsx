@@ -3,14 +3,14 @@ import { demoLocalKey } from '../demo/demoMode';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Plus } from 'lucide-react';
-import { DEFAULT_CALENDAR_OPACITY, getBlockTextColors, jewelColors, resolveEventColor } from '../utils/colorUtils';
+import { DEFAULT_CALENDAR_OPACITY, getBlockTextColors, morandiColors, resolveEventColor, TAG_FALLBACK_PALETTE } from '../utils/colorUtils';
 import { useResolvedTheme } from '../theme/ThemeProvider';
 
-export const QUICK_COLORS = ['#F86058', '#FA983A', '#FBCB2A', '#DDE54A', '#2DBE60', '#5A4FD8', '#7B75F5'] as const;
+export const QUICK_COLORS = TAG_FALLBACK_PALETTE;
 
 export const COLOR_PALETTES: { name: string; colors: string[] }[] = [
   { get name() { return t('settings.colorPicker.pastel'); }, colors: ['#F8BBD0', '#FFCCBC', '#FFE0B2', '#FFF59D', '#C8E6C9', '#B2EBF2', '#BBDEFB', '#D1C4E9'] },
-  { get name() { return t('settings.colorPicker.morandi'); }, colors: ['#B5838D', '#C9ADA7', '#B8A99A', '#A3A380', '#8A9A8B', '#7D8E95', '#8E8DA8', '#9C8AA5'] },
+  { get name() { return t('settings.colorPicker.morandi'); }, colors: [...QUICK_COLORS, '#C48A9B'] },
   { get name() { return t('settings.colorPicker.rococo'); }, colors: ['#D4A5A5', '#E3C16F', '#C99B7A', '#9DB4A0', '#8FB1C9', '#A58FBA', '#C98FA7', '#B9A27C'] },
   { get name() { return t('settings.colorPicker.classic'); }, colors: ['#E54D42', '#F59E0B', '#EAB308', '#2DBE60', '#06B6D4', '#5A4FD8', '#8B5CF6', '#6B717A'] },
   { get name() { return t('settings.colorPicker.memphis'); }, colors: ['#FF4F8B', '#FF8A00', '#FFD500', '#00D1A0', '#00B8FF', '#5B4BFF', '#B84DFF', '#16171A'] },
@@ -19,9 +19,7 @@ export const COLOR_PALETTES: { name: string; colors: string[] }[] = [
 const RECENT_KEY = demoLocalKey('dailyos:recent-colors');
 const HEX = /^#[0-9a-f]{6}$/i;
 const known = new Set<string>([...QUICK_COLORS, ...COLOR_PALETTES.flatMap((palette) => palette.colors)].map((color) => color.toLowerCase()));
-const jewelSwatches = Object.values(jewelColors);
-const jewelKnown = new Set<string>(jewelSwatches.map((color) => color.toLowerCase()));
-const wheel = 'conic-gradient(from 0deg, #F86058, #FA983A, #FBCB2A, #DDE54A, #2DBE60, #5A4FD8, #7B75F5, #F86058)';
+const quickKnown = new Set<string>(QUICK_COLORS.map((color) => color.toLowerCase()));
 const focusRing = 'outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]';
 
 function loadRecent(): string[] {
@@ -53,7 +51,7 @@ interface Props {
   value: string;
   onChange: (color: string) => void;
   label?: string;
-  palette?: 'jewel';
+  palette?: 'morandi';
 }
 
 const POP_W = 280;
@@ -69,20 +67,15 @@ export function ColorPicker({ value, onChange, label, palette }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
-  const quick = palette === 'jewel' ? jewelSwatches : QUICK_COLORS;
-  const selected = palette === 'jewel' ? resolveEventColor(value) : value;
+  const selected = resolveEventColor(value);
   const current = selected.toLowerCase();
-  const defaultColors = palette === 'jewel' ? jewelKnown : known;
+  const defaultColors = palette === 'morandi' ? quickKnown : known;
   const isCustom = HEX.test(current) && !defaultColors.has(current);
-  const inQuick = quick.some((color) => color.toLowerCase() === current);
-  const availableRecent = palette === 'jewel'
-    ? recent.filter((color) => !jewelKnown.has(resolveEventColor(color).toLowerCase()))
-    : recent;
+  const inQuick = quickKnown.has(current);
+  const availableRecent = recent.filter((color) => !quickKnown.has(resolveEventColor(color).toLowerCase()));
   const customs = isCustom && !availableRecent.includes(current) ? [current, ...availableRecent] : availableRecent;
-  const swatchColor = (color: string) => palette === 'jewel' && isDark ? getBlockTextColors(color, DEFAULT_CALENDAR_OPACITY, true).accent : color;
-  const customWheel = palette === 'jewel'
-    ? `conic-gradient(${[...jewelSwatches.slice(1), jewelColors.cobalt].map(swatchColor).join(', ')})`
-    : wheel;
+  const swatchColor = (color: string) => isDark ? getBlockTextColors(color, DEFAULT_CALENDAR_OPACITY, true).accent : color;
+  const customWheel = `conic-gradient(${[...QUICK_COLORS, morandiColors.mistBlue].map(swatchColor).join(', ')})`;
 
   const close = () => {
     setOpen(false);
@@ -139,7 +132,7 @@ export function ColorPicker({ value, onChange, label, palette }: Props) {
   return (
     <div className='relative' role='group' aria-label={label ?? t('settings.colorPicker.color')}>
       <div className='flex flex-wrap items-center gap-2.5'>
-        {quick.map((color) => <Swatch key={color} color={color} displayColor={swatchColor(color)} on={color.toLowerCase() === current} onPick={onChange} />)}
+        {QUICK_COLORS.map((color) => <Swatch key={color} color={color} displayColor={swatchColor(color)} on={color.toLowerCase() === current} onPick={onChange} />)}
         <button ref={trigger} type='button' aria-label={t('settings.colorPicker.more')} aria-haspopup='dialog' aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}
           className={`grid size-7 place-items-center rounded-full transition-transform active:scale-[0.95] ${focusRing}`}
           style={{ background: customWheel, boxShadow: !inQuick ? `0 0 0 2px var(--surface), 0 0 0 4px ${swatchColor(selected)}` : undefined }}>
@@ -148,7 +141,7 @@ export function ColorPicker({ value, onChange, label, palette }: Props) {
       </div>
       {open && createPortal(
           <div ref={popover} role='dialog' aria-label={t('settings.colorPicker.more')} style={{ left: pos.left, top: pos.top, width: POP_W, maxWidth: 'calc(100vw - 24px)' }} className='fixed z-[9999] max-h-[calc(100dvh-24px)] overflow-y-auto space-y-3 rounded-2xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-3.5 shadow-xl'>
-            {palette !== 'jewel' && COLOR_PALETTES.map((palette) => (
+            {palette !== 'morandi' && COLOR_PALETTES.map((palette) => (
               <div key={palette.colors[0]} className='space-y-1.5'>
                 <div className='text-11 font-medium text-[color:var(--text-muted)]'>{palette.name}</div>
                 <div className='flex items-center justify-between'>
@@ -163,7 +156,7 @@ export function ColorPicker({ value, onChange, label, palette }: Props) {
                   className={`grid size-6 place-items-center rounded-full border border-dashed border-[#A9ADB6] dark:border-[color:var(--text-muted)] text-[color:var(--text-secondary)] hover:border-[color:var(--accent)] hover:text-[color:var(--accent)] transition-colors ${focusRing}`}>
                   <Plus className='w-3.5 h-3.5' />
                 </button>
-                <input ref={input} type='color' value={HEX.test(selected) ? selected : '#5A4FD8'} onChange={(event) => onChange(event.target.value.toUpperCase())}
+                <input ref={input} type='color' value={selected} onChange={(event) => onChange(event.target.value.toUpperCase())}
                   aria-label={t('settings.colorPicker.chooseCustom')} tabIndex={-1} className='sr-only' />
                 {customs.map((color) => <Swatch key={color} small color={color} displayColor={swatchColor(color)} on={color === current} onPick={onChange} />)}
               </div>

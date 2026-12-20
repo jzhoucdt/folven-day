@@ -2,7 +2,7 @@ import { useI18n } from '../i18n';
 import { useState, type FormEvent } from 'react';
 import { ColorPicker } from './ColorPicker';
 import { HalfSheet } from './HalfSheet';
-import { jewelColors } from '../utils/colorUtils';
+import { morandiColors } from '../utils/colorUtils';
 
 interface Props {
   open: boolean;
@@ -25,7 +25,7 @@ export function AddTagDialog({ open, initial, onSave, onClose }: Props) {
 function TagForm({ title, initial, onSave, onClose }: Omit<Props, 'open'> & { title: string }) {
   const { t } = useI18n();
   const [name, setName] = useState(initial?.name.replace(/^#+/, '') ?? '');
-  const [color, setColor] = useState(initial?.color ?? jewelColors.violet);
+  const [color, setColor] = useState(initial?.color ?? morandiColors.dustyViolet);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -56,7 +56,7 @@ function TagForm({ title, initial, onSave, onClose }: Omit<Props, 'open'> & { ti
       </label>
       <div className="space-y-1.5">
         <span className="text-xs text-[color:var(--text-secondary)]">{t('tasks.color')}</span>
-        <ColorPicker value={color} onChange={setColor} label={t('tasks.tagColor')} palette="jewel" />
+        <ColorPicker value={color} onChange={setColor} label={t('tasks.tagColor')} palette="morandi" />
       </div>
       {error && <p role="alert" className="text-xs text-[color:var(--priority-high)]">{error}</p>}
       <div className="flex justify-end gap-2">

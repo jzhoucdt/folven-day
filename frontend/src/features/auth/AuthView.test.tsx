@@ -3,15 +3,15 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useI18nStore } from '../../i18n';
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), setTokens: vi.fn(), enabled: false }));
+const mocks = vi.hoisted(() => ({ request: vi.fn(), setBaseUrl: vi.fn(), setTokens: vi.fn(), enabled: false, native: false }));
 
 vi.mock('../../runtime', () => ({
   apiClient: {
     request: mocks.request,
     resolveUrl: (path: string) => new URL(path, window.location.origin),
-    getConfiguredBaseUrl: () => window.location.origin,
-    isNative: () => false,
-    setBaseUrl: vi.fn(),
+    isNative: () => mocks.native,
+    getOfficialBaseUrl: () => 'https://api.znovel.xyz',
+    setBaseUrl: mocks.setBaseUrl,
     setTokens: mocks.setTokens,
   },
 }));
@@ -33,8 +33,10 @@ describe('AuthView single sign-on', () => {
     useI18nStore.getState().setLanguage('zh-CN');
     window.history.replaceState(null, '', '/');
     mocks.request.mockReset();
+    mocks.setBaseUrl.mockReset();
     mocks.setTokens.mockReset();
     mocks.enabled = false;
+    mocks.native = false;
     mocks.request.mockImplementation(async (path: string) => {
       if (path.endsWith('/config')) return { auth_mode: 'password', allow_signup: true, signup_mode: 'invite', provider: 'none' };
       if (path.endsWith('/providers')) return { oidc: { enabled: mocks.enabled, display_name: 'Team Login' } };
@@ -60,29 +62,45 @@ describe('AuthView single sign-on', () => {
     expect(container.textContent).not.toContain('Team Login');
   });
 
-  it('does not probe auth config or OIDC providers for an unconfigured server on cold boot', async () => {
-    const runtime = await import('../../runtime');
-    vi.spyOn(runtime.apiClient, 'getConfiguredBaseUrl').mockReturnValue('');
+  it('uses same-origin auth config on the web without rendering a server URL field', async () => {
     await act(async () => root.render(<AuthView />));
-    expect(mocks.request).not.toHaveBeenCalled();
-    expect(container.querySelector<HTMLInputElement>('input[autocomplete=url]')?.value).toBe(window.location.origin);
+    expect(mocks.setBaseUrl).toHaveBeenCalledExactlyOnceWith('');
+    expect(mocks.request).toHaveBeenCalledWith('/api/v1/auth/config', expect.objectContaining({ auth: false, allowLocal: true }));
+    expect(container.querySelector('input[autocomplete=url]')).toBeNull();
   });
 
-  it('opens the account modal without probing the server, then connects on submit', async () => {
+  it('loads the same-origin sign-in form immediately when the account modal opens on web', async () => {
     const close = vi.fn();
     await act(async () => root.render(<AuthView onClose={close} serverUrl="https://day.example.com" />));
     const dialog = container.querySelector('dialog');
     expect(dialog?.open).toBe(true);
     expect(dialog?.querySelector('h1')?.textContent).toBe('织野账号 · Folven ID');
-    expect(dialog?.textContent).toContain('https://day.example.com');
-    expect(mocks.request).not.toHaveBeenCalled();
-
-    await act(async () => dialog?.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     expect(mocks.request).toHaveBeenCalledWith('/api/v1/auth/config', expect.objectContaining({ auth: false, allowLocal: true }));
+    expect(dialog?.querySelector('input[autocomplete=url]')).toBeNull();
     expect(dialog?.querySelector('[autocomplete="username"]')).toBeTruthy();
+    expect(mocks.setBaseUrl).toHaveBeenCalledExactlyOnceWith('');
 
     await act(async () => dialog?.dispatchEvent(new Event('cancel', { cancelable: true })));
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('reveals the self-hosted URL field only after selection on native sign-in', async () => {
+    mocks.native = true;
+    await act(async () => root.render(<AuthView />));
+    expect(container.querySelector('input[autocomplete=url]')).toBeNull();
+    const toggle = [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('自托管'));
+    expect(toggle).toBeTruthy();
+    await act(async () => toggle?.click());
+    expect(container.querySelector('input[autocomplete=url]')).toBeTruthy();
+  });
+
+  it('prefills and probes a native self-hosted server supplied explicitly by settings', async () => {
+    mocks.native = true;
+    const serverUrl = 'https://day.example.com';
+    await act(async () => root.render(<AuthView onClose={vi.fn()} serverUrl={serverUrl} />));
+    expect(container.querySelector<HTMLInputElement>('input[autocomplete=url]')?.value).toBe(serverUrl);
+    expect(mocks.setBaseUrl).toHaveBeenCalledExactlyOnceWith(serverUrl);
+    expect(container.querySelector('[autocomplete="username"]')).toBeTruthy();
   });
 
   it('shows the configured provider and forwards the invite entered in the signup form', async () => {

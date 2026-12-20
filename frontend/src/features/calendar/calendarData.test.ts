@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, Tag, Task } from '../../types/domain';
-import { jewelColors } from '../../utils/colorUtils';
+import { NEUTRAL_TASK_COLOR } from '../../utils/colorUtils';
 import { calendarOffset, classifyCalendarBlocks, type CalendarBlock, type CalendarColorPrefs } from './calendarData';
 
 const prefs: CalendarColorPrefs = { weekColorMode: 'project', weekViewColor: null, weekViewOpacity: 0.68 };
@@ -35,8 +35,8 @@ describe('classifyCalendarBlocks', () => {
       const { byDay } = classifyCalendarBlocks(scheduled, [project], [tag], { ...prefs, weekColorMode });
       return [...byDay.values()].flat().map((block) => block.color);
     };
-    expect(colors('project')).toEqual([jewelColors.amber, jewelColors.amber, jewelColors.graphite]);
-    expect(colors('tag')).toEqual([jewelColors.rose, jewelColors.rose, jewelColors.graphite]);
+    expect(colors('project')).toEqual(['#DDA368', '#DDA368', NEUTRAL_TASK_COLOR]);
+    expect(colors('tag')).toEqual(['#B07D9A', '#B07D9A', NEUTRAL_TASK_COLOR]);
   });
 
   it('puts todo and completed tasks in the active set only', () => {

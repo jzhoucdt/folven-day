@@ -22,7 +22,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { DEFAULT_CALENDAR_OPACITY, getBlockTextColors, jewelColors, resolveTagColor } from '../utils/colorUtils';
+import { DEFAULT_CALENDAR_OPACITY, getBlockTextColors, morandiColors, NEUTRAL_TASK_COLOR, resolveTagColor } from '../utils/colorUtils';
 import { formatDuration } from '../utils/calendarLayout';
 import { calendarDay, calendarOffset, calendarYear, lunarYearMonth, useCalendarData, weekStart, type CalendarBlock } from '../features/calendar/calendarData';
 import { CALENDAR_COLOR_THEMES, calendarEventStyle } from '../features/calendar/calendarPalettes';
@@ -133,7 +133,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   }, [completionUndo]);
   const [quickCreate, setQuickCreate] = useState<DateTimeRangeValue | null>(null);
   const [newTagInput, setNewTagInput] = useState('');
-  const [newTagHex, setNewTagHex] = useState<string>(jewelColors.sky);
+  const [newTagHex, setNewTagHex] = useState<string>(morandiColors.slateTeal);
   const [blockOpacity, setBlockOpacity] = useState(Math.round(preferences.weekViewOpacity * 100));
   const colorMode = preferences.weekColorMode;
   const viewMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1034,11 +1034,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
             <div className="flex flex-wrap items-center gap-1.5">
               {CALENDAR_COLOR_THEMES.map((theme) => {
                 const palette = tagList.map((tag, index) => [tag, theme.tagColors[tag] ?? theme.preview[index % theme.preview.length]!] as const);
-                const isActive = palette.length > 0 && palette.every(([tag, color]) => tagColors[tag]?.toLowerCase() === color.toLowerCase());
+                const isActive = palette.length
+                  ? palette.every(([tag, color]) => tagColors[tag]?.toLowerCase() === color.toLowerCase())
+                  : theme.id === 'morandi';
                 return (
                   <button
                     key={theme.id}
                     type="button"
+                    aria-pressed={isActive}
                     disabled={palette.length === 0}
                     onClick={() => {
                       palette.forEach(([tag, color]) => onUpdateTagColor(tag, color));
@@ -1074,7 +1077,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
             <div className="flex flex-wrap items-center gap-1.5">
               {tagList.map((tag) => {
-                const hex = tagColors[tag] ?? jewelColors.graphite;
+                const hex = tagColors[tag] ?? NEUTRAL_TASK_COLOR;
                 return (
                   <div
                     key={tag}
@@ -1294,7 +1297,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                           return (
                             <div
                               key={ev.id}
-                              className={`calendar-event-surface leading-tight truncate font-medium ${
+                              className={`calendar-event-surface calendar-event-inline calendar-event-title leading-tight truncate font-medium ${
                                 isMobile
                                   ? 'text-10 px-1 py-0.5'
                                   : 'text-11 px-1.5 py-0.5'
@@ -1349,21 +1352,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
       {/* ==================== 4. TIMELINE VIEWS (EDGE-TO-EDGE ON MOBILE, FULL FIT ALL 7 DAYS!) ==================== */}
       {isTimelineView && (
-        <div
-          className={`flex-1 flex flex-col min-h-0 bg-[color:var(--canvas)] overflow-hidden relative ${
-            isMobile
-              ? 'border-t border-[color:var(--border-hairline)]'
-              : 'rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)]'
-          }`}
-        >
+        <div className="calendar-week-shell relative flex min-h-0 flex-1 flex-col overflow-hidden">
           <div ref={timelineSlideRef} className="flex flex-1 flex-col min-h-0 will-change-transform">
           {/* Sticky Day Column Header Row (Full-Width Fit, Zero Horizontal Scroll!) */}
           <div
-            className={`grid border-b shrink-0 select-none ${
-              isMobile
-                ? 'border-[color:var(--border-hairline)] bg-[color:var(--canvas)]'
-                : 'border-[color:var(--border-hairline)] bg-[color:var(--sidebar)]'
-            }`}
+            className="calendar-week-header grid shrink-0 select-none border-b"
             style={{
               gridTemplateColumns: `${isMobile ? '28px' : '54px'} repeat(${visibleDays.length}, minmax(0, 1fr))`,
             }}
@@ -1376,17 +1369,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 key={d.dayIndex}
                 type="button"
                 onClick={() => setAnchorOffset(d.dayIndex)}
-                className={`text-center transition-colors ${
-                  isMobile
-                    ? 'py-1.5 px-0'
-                    : 'py-2 px-1 border-l border-[color:var(--border-hairline)]'
-                } ${
-                  d.isToday && !isMobile
-                    ? 'bg-[color:var(--accent-soft)]'
-                    : ''
-                }`}
+                aria-current={d.isToday ? 'date' : undefined}
+                className={`calendar-week-day border-l text-center ${isMobile ? 'px-0 py-1.5' : 'px-1 py-2'}`}
               >
-                <div className="flex items-center justify-center gap-0.5 text-10-5 text-[color:var(--text-secondary)] whitespace-nowrap">
+                <div className={`flex items-center justify-center gap-0.5 whitespace-nowrap text-10-5 ${d.isToday ? 'calendar-week-today' : 'text-[color:var(--text-secondary)]'}`}>
                   <span>{isMobile ? d.weekdayShort : d.weekday}</span>
                   {!isMobile && (
                     <span
@@ -1402,13 +1388,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 </div>
                 <div className="flex items-center justify-center mt-1">
                   <span
-                    className={`inline-flex items-center justify-center rounded-full font-semibold tabular-nums ${
-                      isMobile ? 'w-7 h-7 text-13' : 'w-6 h-6 text-xs'
-                    } ${
-                      d.isToday
-                        ? 'bg-[color:var(--accent)] text-[color:var(--on-accent)]'
-                        : 'text-[color:var(--text-primary)]'
-                    }`}
+                    className={`inline-flex size-[27px] items-center justify-center rounded-full text-13 font-semibold tabular-nums ${d.isToday ? 'calendar-week-today-date' : 'text-[color:var(--text-primary)]'}`}
                   >
                     {d.dateNum}
                   </span>
@@ -1425,12 +1405,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
           {hasAllDay && (
             <div
-              className="calendar-event-grid grid shrink-0 border-b border-[color:var(--border-hairline)]"
+              className="calendar-week-allday grid shrink-0 border-b"
               style={{ gridTemplateColumns: `${isMobile ? '28px' : '54px'} repeat(${visibleDays.length}, minmax(0, 1fr))` }}
             >
-              <div className="pt-1 text-center text-10 text-[color:var(--text-muted)]">{t('calendar.allDay')}</div>
+              <div className="self-center text-center text-10 text-[color:var(--text-muted)]">{t('calendar.allDay')}</div>
               {visibleDays.map((day) => (
-                <div key={day.dayIndex} className="min-w-0 max-h-14 overflow-y-auto px-0.5 py-1 space-y-0.5 border-l border-[color:var(--border-hairline)]">
+                <div key={day.dayIndex} className="calendar-week-day min-w-0 max-h-14 space-y-0.5 overflow-y-auto border-l px-1 py-[5px]">
                   {(byDay.get(day.dayIndex) ?? []).filter((block) => block.allDay).map((block) => {
                     const colors = getBlockTextColors(block.color, currentBlockOpacity(block.opacity), isDark);
                     const completed = block.task.status === 'completed';
@@ -1439,7 +1419,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                         key={block.task.id}
                         type="button"
                         onClick={() => onOpenTask(block.task.id)}
-                        className={`calendar-event-surface calendar-all-day-chip block w-full truncate text-left ${completed ? 'opacity-65' : ''}`}
+                        className="calendar-event-surface calendar-all-day-chip calendar-event-title block w-full text-left"
                         style={calendarEventStyle(colors)}
                       >
                         {completed && <Check className="inline-block mr-0.5 h-2.5 w-2.5" aria-label={t('tasks.completed')} />}
@@ -1478,7 +1458,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               }}
             >
               {/* Ultra-Slim Left Hour Axis (28px on Mobile: "08", "09"...) */}
-              <div className="relative bg-[color:var(--canvas)] sm:bg-[color:var(--sidebar)] select-none">
+              <div className="relative select-none">
                 {hours.map(({ minute, top }) => (
                   <div
                     key={minute}
@@ -1522,27 +1502,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                   return (
                     <div
                       key={col.dayIndex}
-                      className="relative border-l border-[color:var(--border-hairline)]"
+                      className="calendar-week-day relative border-l"
                     >
                       {/* Hourly Slots */}
                       {hours.map(({ minute, top }) => (
                         <div
                           key={minute}
-                          className="absolute left-0 right-0 border-b border-[color:var(--border-hairline)] hover:bg-[color:var(--surface-hover)] transition-colors cursor-pointer group"
+                          className="calendar-week-hour group absolute inset-x-0 cursor-pointer border-b transition-colors hover:bg-[color:var(--surface-hover)]"
                           style={{
                             top,
                             height: hourHeight,
                           }}
                         >
-                          {hourHeight >= 74 && (
-                            <div className="absolute left-0 right-0 top-1/2 border-t border-dashed border-[color:var(--border-hairline)] opacity-60 pointer-events-none" />
-                          )}
-                          {hourHeight >= 108 && (
-                            <>
-                              <div className="absolute left-0 right-0 top-1/4 border-t border-dotted border-[color:var(--border-hairline)] opacity-50 pointer-events-none" />
-                              <div className="absolute left-0 right-0 top-3/4 border-t border-dotted border-[color:var(--border-hairline)] opacity-50 pointer-events-none" />
-                            </>
-                          )}
                           {!isMobile && (
                             <span className="opacity-0 group-hover:opacity-100 text-10 text-[color:var(--text-muted)] pl-1 pt-0.5 inline-flex items-center gap-0.5 pointer-events-none transition-opacity">
                               <Plus className="w-2.5 h-2.5" />
@@ -1555,13 +1526,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       {/* Current Time Line on Today */}
                       {col.isToday && !folds.some((band) => band.folded && nowMinute >= band.start && nowMinute < band.end) && (
                         <div
-                          className="absolute left-0 right-0 z-10 pointer-events-none flex items-center"
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-0 z-10 flex h-1.5 -translate-y-1/2 items-center"
                           style={{
                             top: yFor(nowMinute),
                           }}
                         >
-                          <span className="w-1.5 h-1.5 rounded-full bg-[color:var(--accent)] -ml-1 shrink-0" />
-                          <div className="h-[1.5px] w-full bg-[color:var(--accent)] opacity-85" />
+                          <span className="calendar-now-dot absolute left-0 rounded-full" />
+                          <div className="calendar-now-line w-full" />
                         </div>
                       )}
 
@@ -1590,14 +1562,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                         ({ item: tb, lane: colIndex, lanes: colCount, zeroDuration }) => {
                           const isAbandoned = tb.task.status === 'abandoned';
                           const hasOverlap = colCount > 1;
-                          const topPx = yFor(tb.range.start) + 1;
+                          const fullHeight = yFor(tb.range.end) - yFor(tb.range.start);
+                          const gutterY = fullHeight > 30 ? 1.5 : 1;
+                          const topPx = yFor(tb.range.start) + gutterY;
                           const heightPx = zeroDuration
                             ? ZERO_DURATION_MIN_HEIGHT
-                            : Math.max(yFor(tb.range.end) - yFor(tb.range.start) - 2, 24);
+                            : Math.max(fullHeight - gutterY * 2, 24);
                           const textColors = getBlockTextColors(tb.color, currentBlockOpacity(tb.opacity), isDark);
                           const widthPct = zeroDuration ? 100 : 100 / colCount;
                           const leftPct = colIndex * widthPct;
-                          const gutter = isMobile ? 1 : 2;
+                          const gutter = isMobile ? 1 : 4;
 
                           if (isAbandoned) {
                             return (
@@ -1676,7 +1650,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                               }}
                               className={`calendar-event-surface calendar-event-card group absolute z-10 hover:z-20 transition-shadow overflow-hidden select-none ${isMobile ? 'touch-pan-y' : 'touch-none'} ${compact ? 'calendar-event-card--compact' : ''} ${onToggleTask ? 'calendar-event-card--with-completion' : ''} ${
                                 isBeingDragged ? 'calendar-event-card--dragging cursor-grabbing' : 'cursor-grab hover:shadow-md'
-                              } ${completed && !isBeingDragged ? 'opacity-65' : ''}`}
+                              }`}
                               style={{
                                 ...calendarEventStyle(textColors),
                                 top: `${topPx}px`,
@@ -1702,9 +1676,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                     onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
                                     onKeyUp={(event) => event.stopPropagation()}
                                     onClick={(event) => { event.stopPropagation(); void toggleCardTask(tb.task.id, !completed); }}
-                                    className={`calendar-event-complete cursor-pointer transition-opacity before:absolute before:-inset-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] ${shape.reveal === 'hover' && !completed ? 'opacity-75 group-hover:opacity-100 focus-visible:opacity-100' : ''}`}
+                                    className="calendar-event-complete cursor-pointer before:absolute before:-inset-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]"
                                   >
-                                    {completed && shape.variant === 'icon' && <Check className="size-2.5" strokeWidth={3.2} aria-hidden="true" />}
+                                    {completed && <Check className="size-2.5" strokeWidth={3.2} aria-hidden="true" />}
                                   </button>
                                 ) : completed && <Check className="mt-0.5 size-3 shrink-0" strokeWidth={3.2} role="img" aria-label={t('tasks.completed')} />}
                                 <span className="calendar-event-title">{tb.task.title}</span>
@@ -1715,7 +1689,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                 <div className="calendar-event-meta">{clockTime(tb.range.start)}–{clockTime(tb.range.end)}</div>
                               )}
 
-                              {heightPx >= 62 && !compact && tb.tag && <div className="calendar-event-meta">{tb.tag}</div>}
+                              {heightPx >= 62 && !compact && tb.tag && <div className="calendar-event-tag">{tb.tag}</div>}
 
                               {tb.continuesAfter && (
                                 <span aria-hidden="true" className="absolute right-1 bottom-0.5 text-10 font-semibold leading-none opacity-75" style={{ color: textColors.secondary }}>{t('calendar.continuesTomorrow')}</span>
@@ -1759,15 +1733,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     data-fold-control
                     aria-expanded={!band.folded}
                     onClick={() => setFold(band)}
-                    className="absolute inset-x-0 z-10 flex items-center justify-center gap-1.5 before:content-[''] before:absolute before:inset-x-0 before:-top-[3px] before:-bottom-[3px] border-y border-[color:var(--border-hairline)] bg-[color:var(--sidebar)] text-10 leading-none text-[color:var(--text-secondary)] hover:text-[color:var(--accent)] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)]"
+                    className="absolute inset-x-0 z-10 flex items-center justify-center gap-1.5 leading-none before:absolute before:inset-x-0 before:-top-[3px] before:-bottom-[3px] before:content-[''] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)]"
                     style={{ top: band.top, height: foldBarHeight }}
                   >
-                    <span aria-hidden="true" className="font-semibold text-13">≡</span>
-                    <span className="font-mono-num">{clockTime(band.start)}–{clockTime(band.end)}</span>
+                    <span>{clockTime(band.start)}–{clockTime(band.end)}</span>
                     {band.folded && visibleDays.some((day) => day.isToday) && nowMinute >= band.start && nowMinute < band.end && (
-                      <span data-now-dot role="img" aria-label={t('calendar.currentTimeHere')} className="size-1.5 shrink-0 rounded-full bg-[color:var(--accent)]" />
+                      <span data-now-dot role="img" aria-label={t('calendar.currentTimeHere')} className="calendar-now-dot shrink-0 rounded-full" />
                     )}
-                    <ChevronDown className={`w-3 h-3 transition-transform ${band.folded ? '' : 'rotate-180'}`} />
                   </button>
                 ))}
               </div>

@@ -3,15 +3,17 @@ import type { DailyOSDB, OutboxEntry } from './db';
 import { LOCAL_USER_ID } from './localWorkspace';
 import { createLocalSafetyBackup } from './safetyBackup';
 
-type OwnedRow = VersionedEntity & { userId?: string };
+type OwnedRow = VersionedEntity & { userId?: string; offlineWorkspace?: string };
 
 const isLocalOwner = (owner?: string) => !owner || owner === LOCAL_USER_ID;
 const rowOwner = (type: SyncEntityType, row: OwnedRow) => type === 'userProfile' ? row.id : row.userId;
 const mutationOwner = ({ payload }: OutboxEntry) => (payload as { userId?: string } | null)?.userId;
 const entityTypes = (database: DailyOSDB) => Object.keys(database.entityTables) as SyncEntityType[];
+const matchesWorkspace = (row: { offlineWorkspace?: string }, workspace: string) =>
+  !row.offlineWorkspace || row.offlineWorkspace === workspace;
 
 function normalizePayload(type: SyncEntityType, row: OwnedRow): OutboxEntry['payload'] {
-  const { id, version, createdAt, updatedAt, deletedAt, userId, ...fields } = row;
+  const { id, version, createdAt, updatedAt, deletedAt, userId, offlineWorkspace, ...fields } = row;
   if (type === 'userPreferences') {
     const { userId: _userId, ...preferences } = fields as Record<string, unknown>;
     return preferences;
@@ -37,7 +39,8 @@ export async function mergeLocalWorkspace(source: DailyOSDB, target: DailyOSDB, 
     ]);
     return tables.every(([type, rows]) => rows.every((row) => isLocalOwner(rowOwner(type, row)))) &&
       entries.every((entry) => isLocalOwner(mutationOwner(entry))) && uploads.every((upload) => isLocalOwner(upload.userId)) &&
-      (tables.some(([, rows]) => rows.some((row) => row.version === 0)) || entries.length > 0 || uploads.length > 0);
+      (tables.some(([, rows]) => rows.some((row) => row.version === 0 && matchesWorkspace(row as OwnedRow, workspace))) ||
+        uploads.some((upload) => matchesWorkspace(upload, workspace)));
   });
   if (!eligible) return false;
 
@@ -55,7 +58,8 @@ export async function mergeLocalWorkspace(source: DailyOSDB, target: DailyOSDB, 
   await target.transaction('rw', allTables(target), async () => {
     for (const type of types) {
       const table = target.entityTable(type);
-      const candidates = backup.entities[type]?.filter((row) => row.version === 0 && !row.deletedAt) ?? [];
+      const candidates = (backup.entities[type] as OwnedRow[] | undefined)?.filter((row) =>
+        row.version === 0 && !row.deletedAt && matchesWorkspace(row, workspace)) ?? [];
       // Parents must be created before children, including projects nested beyond a single batch.
       if (type === 'project') {
         const projects = new Map((candidates as SyncEntities['project'][]).map((project) => [project.id, project]));
@@ -73,9 +77,12 @@ export async function mergeLocalWorkspace(source: DailyOSDB, target: DailyOSDB, 
       for (const row of candidates) {
         const id = type === 'userProfile' || type === 'userPreferences' ? userId : row.id;
         const existing = await table.get(id);
-        const transferred = { ...existing, ...row, id, userId, version: existing?.version ?? 0 };
+        const { offlineWorkspace, ...fields } = row;
+        const transferred = { ...existing, ...fields, id, userId, version: existing?.version ?? 0 } as SyncEntities[typeof type];
         const pair: [SyncEntityType, string] = [type, id];
         const queued = await target.outbox.where('[entityType+entityId]').equals(pair).first();
+        if (existing && existing.updatedAt === row.updatedAt &&
+            JSON.stringify(normalizePayload(type, existing)) === JSON.stringify(normalizePayload(type, transferred))) continue;
         const localEntry = backup.outbox.find((entry) => entry.entityType === type && entry.entityId === row.id && entry.op === 'upsert');
         await table.put(transferred);
         const patch = { op: 'upsert' as const, payload: normalizePayload(type, transferred), status: 'pending' as const,
@@ -88,9 +95,13 @@ export async function mergeLocalWorkspace(source: DailyOSDB, target: DailyOSDB, 
         }
       }
     }
-    for (const upload of backup.taskAttachmentUploads ?? []) {
+    for (const upload of backup.taskAttachmentUploads?.filter((entry) => matchesWorkspace(entry, workspace)) ?? []) {
       const task = await target.tasks.get(upload.taskId);
-      if (task && !task.deletedAt) await target.taskAttachmentUploads.put({ ...upload, userId, uploaded: undefined, error: undefined });
+      const existing = await target.taskAttachmentUploads.get(upload.id);
+      if (task && !task.deletedAt && !existing) {
+        const { offlineWorkspace, ...fields } = upload;
+        await target.taskAttachmentUploads.put({ ...fields, userId, uploaded: undefined, error: undefined });
+      }
     }
     await target.syncMeta.put(marker);
   });

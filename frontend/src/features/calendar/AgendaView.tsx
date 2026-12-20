@@ -69,8 +69,8 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
   );
 
   return (
-    <div className={`relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[color:var(--surface)] ${isMobile ? 'border-t border-[color:var(--border-hairline)]' : 'rounded-2xl border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)]'}`}>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E6E7EB] px-4 py-2 dark:border-[#26272C]">
+    <div className="calendar-week-shell relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="calendar-week-header flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
         <span className="min-w-0 truncate text-xs text-[color:var(--text-muted)]">{t('calendar.agendaRange')}</span>
         <button type="button" onClick={() => todayAnchor.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
           className="shrink-0 whitespace-nowrap rounded-lg border border-[#E6E7EB] px-2.5 py-1 text-xs font-medium text-[color:var(--accent)] transition-all hover:border-[color:var(--accent)] active:scale-[0.97] dark:border-[#26272C] dark:text-[color:var(--accent)]">{t('calendar.today')}</button>
@@ -95,7 +95,7 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
                 const completed = block.task.status === 'completed';
                 return (
                   <button key={`${block.task.id}-${block.range.start}`} type="button" onClick={() => onOpenTask(block.task.id)}
-                    className={`calendar-event-surface flex w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left transition-shadow hover:shadow-sm ${completed ? 'opacity-65' : ''}`}
+                    className="calendar-event-surface calendar-event-inline relative flex w-full min-w-0 items-center gap-2 py-1.5 pr-2 transition-shadow hover:shadow-sm"
                     style={calendarEventStyle(colors)}>
                     <span className="calendar-event-meta shrink-0" style={{ marginTop: 0 }}>
                       {timeLabel(block)}
@@ -103,6 +103,7 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
                     <span className="calendar-event-title flex-1">
                       {completed && <Check className="mr-1 inline-block h-3 w-3" aria-label={t('tasks.completed')} />}{block.task.title}
                     </span>
+                    {!isMobile && block.tag && <span className="calendar-event-tag max-w-[25%]">{block.tag}</span>}
                   </button>
                 );
               })}

@@ -35,6 +35,9 @@
 .task-welcome-dismiss:hover { background: var(--surface-hover); }
 
 .task-welcome-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-height: 36px;
   margin-block-start: 18px;
   padding: 7px 13px;
@@ -46,6 +49,45 @@
 }
 
 .task-welcome-action:hover { background: var(--fv-accent-fill-hover); }
+
+.task-welcome-discovery {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.task-welcome-discovery button {
+  color: var(--text-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.task-welcome-discovery button:hover { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
+
+.sidebar-sync-card {
+  width: 100%;
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-primary);
+  text-align: left;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.sidebar-sync-card:hover { background: var(--surface-hover); }
+.sidebar-sync-card strong { display: block; font-size: 11px; font-weight: 600; line-height: 1.4; }
+.sidebar-sync-card span { display: block; margin-top: 2px; color: var(--text-muted); font-size: 10px; line-height: 1.35; }
+.sidebar-sync-rail { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid var(--border-hairline); border-radius: 12px; color: var(--text-secondary); }
+.sidebar-sync-rail:hover { background: var(--surface-hover); color: var(--text-primary); }
 
 .task-sync-skeleton p {
   color: var(--text-secondary);

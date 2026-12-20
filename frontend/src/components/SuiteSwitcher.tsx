@@ -135,6 +135,7 @@ export function SuiteSwitcher({ connected, onOpenSync }: { connected: boolean; o
                 target={app.externalAction ? '_blank' : undefined} rel={app.externalAction ? 'noopener noreferrer' : undefined}
                 onClick={app.externalAction ? close : () => setOpen(false)}>{content}</a>
               : <button key={app.id} type="button" role="menuitem" aria-current={app.current ? 'page' : undefined}
+                aria-label={app.action ? `${app.name} ${app.description}` : undefined}
                 className="suite-switcher-item" onClick={() => { close(); app.action?.(); }}>{content}</button>;
           })}
         </div>

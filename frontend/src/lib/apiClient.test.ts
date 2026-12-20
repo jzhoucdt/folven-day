@@ -55,6 +55,22 @@ describe('ApiClient server normalization', () => {
   );
 });
 
+describe('ApiClient stored server configuration', () => {
+  afterEach(() => localStorage.clear());
+
+  it('can ignore a legacy browser server URL while restoring a same-origin session', () => {
+    const sameOrigin = new URL('/', window.location.origin).href.replace(/\/$/, '');
+    localStorage.setItem('dailyos-api-server', 'https://legacy.example.com');
+    localStorage.setItem('dailyos-api-session', JSON.stringify({ server: `${sameOrigin}/`, tokens }));
+
+    const client = new ApiClient({ persistSession: true, restoreServerConfiguration: false });
+
+    expect(client.getConfiguredBaseUrl()).toBe('');
+    expect(client.resolveUrl('/api/v1/auth/config').origin).toBe(window.location.origin);
+    expect(client.getAccessToken()).toBe(tokens.accessToken);
+  });
+});
+
 describe('ApiClient request lifecycle', () => {
   afterEach(() => {
     vi.useRealTimers();

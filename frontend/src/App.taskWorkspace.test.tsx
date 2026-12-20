@@ -93,15 +93,16 @@ afterEach(() => {
 });
 
 const localWelcome = '欢迎。你的数据存在本地，第一天就是这样，之后也是。先设一条任务，或者记点什么——随你。';
-const cloudWelcome = '已连接织野云同步。日程和任务会保存在本机并自动多端同步，随时可导出 JSON/CSV。';
-const selfHostedWelcome = '已连接你的自托管服务器。数据由你全权掌控，离线同样可写。';
-const syncLoading = '正在同步你的日程…';
+const cloudWelcome = '欢迎。这里已经接上织野云服务，但数据仍会先落在本机——随时可导出，也能随时退回离线。先设一条任务，或者记点什么——随你。';
+const selfHostedWelcome = '欢迎。你已经连上自己的服务器，数据全归你自己掌控。先设一条任务，或者记点什么——随你。';
+const syncLoading = '正在把云端的日程拉回这台设备，稍等片刻就好……';
 
 it('shows the local welcome immediately while the local task read is pending', async () => {
   fixtures.workspaceKey = '';
   fixtures.tasksReady = false;
   await renderWorkspace('tasks', 1280, 'zh-CN', []);
   expect(screen.getByText(localWelcome)).toBeTruthy();
+  expect(screen.getByRole('button', { name: '配置同步与 AI →' })).toBeTruthy();
   expect(screen.queryByText(syncLoading)).toBeNull();
 });
 
@@ -119,12 +120,13 @@ it.each([
   view.rerender(<App />);
   expect(screen.getByText(welcome)).toBeTruthy();
   expect(screen.queryByText(localWelcome)).toBeNull();
+  expect(screen.queryByRole('button', { name: '配置同步与 AI →' })).toBeNull();
   expect(screen.queryByText(syncLoading)).toBeNull();
 });
 
 it.each([
-  { locale: 'zh-CN', platform: 'windows', sidebar: '任务清单导航', offline: '仅本机离线', online: '在线同步' },
-  { locale: 'en-US', platform: 'android', sidebar: 'Task list navigation', offline: 'Local-Only (Offline)', online: 'Sync online' },
+  { locale: 'zh-CN', platform: 'windows', sidebar: '任务清单导航', offline: '仅本机运行', online: '在线同步' },
+  { locale: 'en-US', platform: 'android', sidebar: 'Task list navigation', offline: 'Local-only', online: 'Sync online' },
 ] as const)('shows local-offline status without checking for updates on $platform cold boot', async ({ locale, platform, sidebar, offline, online }) => {
   fixtures.workspaceKey = '';
   vi.stubEnv('VITE_DEMO_MODE', 'false');

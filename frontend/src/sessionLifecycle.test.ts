@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   userId: 'account-a' as string | undefined,
   setTokens: vi.fn(), revokeSession: vi.fn(async () => undefined),
-  stop: vi.fn(), start: vi.fn(), syncNow: vi.fn(),
+  stop: vi.fn(), start: vi.fn(), syncNow: vi.fn(), pushOutbox: vi.fn(async () => undefined),
   dbClose: vi.fn(), dbDelete: vi.fn(async () => undefined), dbOpen: vi.fn(async () => undefined),
   outboxEntries: [] as { entityType: string; entityId: string; status: string }[],
   entityRows: new Map<string, { userId?: string; version?: number; id?: string }>(),
@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./lib/apiClient', () => ({
   apiClient: {
     getUserId: () => mocks.userId,
+    getWorkspaceKey: () => mocks.userId ?? '',
     getSessionId: () => 'session-a',
     getAccessToken: () => mocks.userId ? 'token' : undefined,
     setTokens: mocks.setTokens.mockImplementation((tokens) => { mocks.userId = tokens?.userId; }),
@@ -24,23 +25,28 @@ vi.mock('./lib/apiClient', () => ({
     subscribeRevocation: () => () => undefined,
   },
 }));
-vi.mock('./storage/db', () => ({
-  db: {
+vi.mock('./storage/db', () => {
+  const db = {
     close: mocks.dbClose,
     delete: mocks.dbDelete,
     open: mocks.dbOpen,
     transaction: async (_mode: string, _tables: unknown[], callback: () => Promise<unknown>) => callback(),
     entityTables: { tags: { toArray: async () => [...mocks.entityRows.values()] } },
+    tasks: { where: () => ({ equals: () => ({ filter: () => ({ count: async () => 0 }) }) }) },
     outbox: {
       where: () => ({ equals: () => ({ toArray: async () => mocks.outboxEntries }) }),
       toArray: async () => mocks.outboxEntries,
     },
     entityTable: () => ({ get: async (id: string) => mocks.entityRows.get(id) }),
-  },
-}));
+    syncMeta: { put: vi.fn() },
+    taskAttachmentUploads: { where: () => ({ equals: () => ({ toArray: async () => [] }) }) },
+  };
+  return { db, localWorkspaceDb: db };
+});
+vi.mock('./storage/mergeLocalWorkspace', () => ({ mergeLocalWorkspace: async () => false }));
 vi.mock('./storage/safetyBackup', () => ({ createLocalSafetyBackup: mocks.safetyBackup }));
 vi.mock('./storage/syncEngine', () => ({
-  syncEngine: { stop: mocks.stop, start: mocks.start, syncNow: mocks.syncNow },
+    syncEngine: { stop: mocks.stop, start: mocks.start, syncNow: mocks.syncNow, pushOutbox: mocks.pushOutbox },
 }));
 vi.mock('./theme/appearanceStore', () => ({ useAppearanceStore: { getState: () => ({ applyAppearancePreferences: mocks.appearanceReset }) } }));
 vi.mock('./theme/customThemeStore', () => ({
@@ -78,6 +84,19 @@ describe('session lifecycle', () => {
     await expect(lifecycle.getPendingOutboxCount()).resolves.toBe(1);
   });
 
+  it('counts conflicted and failed local mutations as still unsynchronized', async () => {
+    mocks.outboxEntries = [
+      { entityType: 'task', entityId: 'a1', status: 'conflict' },
+      { entityType: 'task', entityId: 'a2', status: 'failed' },
+      { entityType: 'task', entityId: 'a3', status: 'pending' },
+    ];
+    for (const id of ['a1', 'a2', 'a3']) mocks.entityRows.set(id, { userId: 'account-a' });
+    const lifecycle = await import('./sessionLifecycle');
+    await expect(lifecycle.getPendingOutboxCount()).resolves.toBe(3);
+    await expect(lifecycle.flushPendingOutbox()).rejects.toThrow('could not be synchronized');
+    expect(mocks.pushOutbox).toHaveBeenCalledOnce();
+  });
+
   it('does not report an offline pending outbox as flushed', async () => {
     mocks.outboxEntries = [{ entityType: 'task', entityId: 'a1', status: 'pending' }];
     mocks.entityRows.set('a1', { userId: 'account-a' });
@@ -92,7 +111,7 @@ describe('session lifecycle', () => {
     expect(mocks.setTokens).toHaveBeenCalledWith(null);
     expect(mocks.revokeSession).toHaveBeenCalledWith('session-a');
     expect(mocks.dbDelete).not.toHaveBeenCalled();
-    expect(localStorage.getItem(lifecycle.cacheOwnerKey)).toBe('account-a');
+    expect(localStorage.getItem(lifecycle.cacheOwnerKey)).toBe('local');
   });
 
   it('clears IndexedDB, Cache Storage, scoped storage, and stores on explicit cache wipe', async () => {

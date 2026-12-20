@@ -1,18 +1,22 @@
 import { apiClient } from './lib/apiClient';
-import * as dbStorage from './storage/db';
+import { db, localWorkspaceDb } from './storage/db';
 import { createLocalSafetyBackup } from './storage/safetyBackup';
 import { mergeLocalWorkspace } from './storage/mergeLocalWorkspace';
 import { LOCAL_USER_ID } from './storage/localWorkspace';
 
-const db = dbStorage.db;
 import { syncEngine } from './storage/syncEngine';
 import { useAppearanceStore } from './theme/appearanceStore';
 import { emptyCustomTheme, useCustomThemeStore } from './theme/customThemeStore';
 import { useI18nStore } from './i18n';
+import type { SyncEntities } from './types/domain';
 
 export const cacheOwnerKey = 'dailyos-cache-owner-user-id';
 const revocationChannelName = 'dailyos-session-lifecycle';
 const revocationStorageKey = 'dailyos-session-revocation-event';
+const revocationChannel = (() => {
+  try { return new BroadcastChannel(revocationChannelName); }
+  catch { return undefined; }
+})();
 export const SESSION_REVOKED_NOTICE = 'session-revoked';
 export const cacheSwitchNoticeKey = 'dailyos-cache-switch-notice';
 export interface CacheSwitchNotice {
@@ -34,6 +38,7 @@ let cacheSwitchNotice: CacheSwitchNotice | null = (() => {
   } catch { return null; }
 })();
 let cleanupFlight: Promise<void> | undefined;
+let logoutFlight: Promise<void> | undefined;
 let ownerValidationFlight: { userId: string; promise: Promise<void> } | undefined;
 
 export function subscribeRevocationNotice(listener: RevocationListener): () => void {
@@ -73,7 +78,7 @@ function publishCacheSwitchNotice(notice: CacheSwitchNotice): void {
 
 function broadcastLogout(clearCache: boolean, ownerId?: string): void {
   const message = { type: 'logout', clearCache, ownerId };
-  try { new BroadcastChannel(revocationChannelName).postMessage(message); } catch { /* Storage events remain available. */ }
+  try { revocationChannel?.postMessage(message); } catch { /* Storage events remain available. */ }
   try {
     localStorage.setItem(revocationStorageKey, JSON.stringify({ ...message, nonce: Date.now() }));
     localStorage.removeItem(revocationStorageKey);
@@ -82,23 +87,25 @@ function broadcastLogout(clearCache: boolean, ownerId?: string): void {
 
 function broadcastRevocation(): void {
   const message = { type: 'revoked', nonce: Date.now() };
-  try { new BroadcastChannel(revocationChannelName).postMessage(message); } catch { /* Storage events remain available. */ }
+  try { revocationChannel?.postMessage(message); } catch { /* Storage events remain available. */ }
   try {
     localStorage.setItem(revocationStorageKey, JSON.stringify(message));
     localStorage.removeItem(revocationStorageKey);
   } catch { /* BroadcastChannel remains available. */ }
 }
 
-async function wipeStorage(): Promise<void> {
+async function wipeStorage(databases: readonly typeof db[] = [db]): Promise<void> {
   syncEngine.stop();
   if (typeof indexedDB !== 'undefined') {
-    try {
-      db.close();
-      await db.delete();
-      await db.open();
-    } catch (error) {
-      console.warn('DailyOS local database cleanup failed.', error);
-      try { await db.open(); } catch { /* A later database operation can retry opening. */ }
+    for (const database of new Set(databases)) {
+      try {
+        database.close();
+        await database.delete();
+        await database.open();
+      } catch (error) {
+        console.warn('DailyOS local database cleanup failed.', error);
+        try { await database.open(); } catch { /* A later database operation can retry opening. */ }
+      }
     }
   }
   try {
@@ -130,13 +137,14 @@ function resetMemoryStores(): void {
 
 async function clearLocalSession(clearCache: boolean, broadcast: boolean, forced = false): Promise<void> {
   const owner = apiClient.getUserId();
+  const previousDb = db;
   apiClient.setTokens(null);
   resetMemoryStores();
   if (clearCache) {
-    await wipeStorage();
+    await wipeStorage(previousDb === db ? [db] : [previousDb, db]);
     try { localStorage.removeItem(cacheOwnerKey); } catch { /* Storage may be disabled. */ }
   } else if (owner) {
-    try { localStorage.setItem(cacheOwnerKey, owner); } catch { /* Retained DB data still has per-row ownership. */ }
+    try { localStorage.setItem(cacheOwnerKey, LOCAL_USER_ID); } catch { /* Row ownership remains authoritative. */ }
   }
   if (broadcast) {
     if (forced) broadcastRevocation();
@@ -161,47 +169,99 @@ if (typeof window !== 'undefined') {
     if (message.type === 'revoked') void forceSessionRevocation({ broadcast: false });
     else if (message.type === 'logout') void clearLocalSession(message.clearCache === true, false);
   });
-  try {
-    const channel = new BroadcastChannel(revocationChannelName);
-    channel.addEventListener('message', (event) => {
-      if (event.data?.type === 'revoked') void forceSessionRevocation({ broadcast: false });
-      else if (event.data?.type === 'logout') void clearLocalSession(event.data.clearCache === true, false);
-    });
-  } catch { /* Storage events are the cross-tab fallback. */ }
+  revocationChannel?.addEventListener('message', (event) => {
+    if (event.data?.type === 'revoked') void forceSessionRevocation({ broadcast: false });
+    else if (event.data?.type === 'logout') void clearLocalSession(event.data.clearCache === true, false);
+  });
 }
 
 export async function getPendingOutboxCount(userId = apiClient.getUserId()): Promise<number> {
   if (!userId) return 0;
-  const entries = await db.outbox.where('status').equals('pending').toArray();
+  const database = db;
+  const entries = await database.outbox.toArray();
   const owned = await Promise.all(entries.map(async (entry) => {
-    const entity = await db.entityTable(entry.entityType).get(entry.entityId);
-    return entity && 'userId' in entity && entity.userId === userId;
+    if (entry.entityType === 'userProfile') return entry.entityId === userId;
+    const entity = await database.entityTable(entry.entityType).get(entry.entityId);
+    const payloadOwner = (entry.payload as { userId?: string } | null)?.userId;
+    return entity && 'userId' in entity ? entity.userId === userId : payloadOwner === userId;
   }));
   return owned.filter(Boolean).length;
 }
 
+/** Counts visible tasks and calendar events in the active local workspace. */
+export async function getLocalTaskCount(userId = apiClient.getUserId() ?? LOCAL_USER_ID): Promise<number> {
+  return db.tasks.where('userId').equals(userId).filter((task) => task.deletedAt === null).count();
+}
+
+/** Snapshot an account workspace into the signed-out workspace before disconnecting. */
+async function preserveWorkspaceLocally(userId: string): Promise<void> {
+  const local = localWorkspaceDb;
+  const source = db;
+  if (source === local) return;
+  const workspace = apiClient.getWorkspaceKey();
+  const types = Object.keys(source.entityTables) as (keyof typeof source.entityTables)[];
+  const [rows, uploads] = await source.transaction('r', [...Object.values(source.entityTables), source.taskAttachmentUploads], async () =>
+    Promise.all([
+      Promise.all(types.map(async (type) => [type, await source.entityTable(type).toArray()] as const)),
+      source.taskAttachmentUploads.where('userId').equals(userId).toArray(),
+    ]));
+  const active = new Map(rows.map(([type, values]) => [type, values.filter((row) => {
+    const owner = type === 'userProfile' ? row.id : 'userId' in row ? row.userId : undefined;
+    return owner === userId && row.deletedAt === null;
+  })]));
+  const taskIds = new Set(active.get('task')?.map(({ id }) => id));
+  await local.transaction('rw', [...Object.values(local.entityTables), local.taskAttachmentUploads, local.syncMeta], async () => {
+    for (const type of types) {
+      if (type === 'userProfile') continue;
+      const table = local.entityTable(type);
+      const copies = (active.get(type) ?? []).map((row) => ({
+        ...row, id: type === 'userPreferences' ? LOCAL_USER_ID : row.id, userId: LOCAL_USER_ID,
+        // A local edit resets the version to zero. Untouched copies are never queued again.
+        version: Math.max(row.version, 1), offlineWorkspace: workspace,
+      })) as SyncEntities[typeof type][];
+      await table.bulkPut(copies);
+    }
+    await local.taskAttachmentUploads.bulkPut(uploads.filter(({ taskId }) => taskIds.has(taskId))
+      .map((upload) => ({ ...upload, userId: LOCAL_USER_ID, offlineWorkspace: workspace })));
+    await local.syncMeta.put({ id: 'local-merge', lastSeq: 0, mergeTarget: workspace });
+  });
+}
+
 export async function flushPendingOutbox(): Promise<void> {
   const userId = apiClient.getUserId();
-  if (!userId) return;
+  if (!userId || await getPendingOutboxCount(userId) === 0) return;
   if (!navigator.onLine) {
-    if (await getPendingOutboxCount(userId) > 0) throw new Error('Pending changes cannot synchronize while offline.');
-    return;
+    throw new Error('Pending changes cannot synchronize while offline.');
   }
-  const started = Date.now();
-  while (Date.now() - started < 30_000 && await getPendingOutboxCount(userId) > 0) {
-    syncEngine.syncNow();
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    if (!apiClient.getAccessToken() || apiClient.getUserId() !== userId) return;
-  }
-  if (apiClient.getUserId() === userId && await getPendingOutboxCount(userId) > 0) {
+  const workspace = apiClient.getWorkspaceKey();
+  await syncEngine.pushOutbox();
+  if (apiClient.getWorkspaceKey() !== workspace || await getPendingOutboxCount(userId) > 0) {
     throw new Error('Pending changes could not be synchronized yet.');
   }
 }
 
 export async function completeLogout(options: { clearCache: boolean }): Promise<void> {
+  logoutFlight ??= disconnect(options).finally(() => { logoutFlight = undefined; });
+  return logoutFlight;
+}
+
+async function disconnect({ clearCache }: { clearCache: boolean }): Promise<void> {
+  const owner = apiClient.getUserId();
   const sessionId = apiClient.getSessionId();
+  const workspace = apiClient.getWorkspaceKey();
+  const engine = syncEngine;
+  engine.stop();
+  if (!clearCache && owner) {
+    try {
+      await preserveWorkspaceLocally(owner);
+    } catch (error) {
+      if (apiClient.getWorkspaceKey() === workspace) engine.start();
+      throw error;
+    }
+  }
+  if (apiClient.getWorkspaceKey() !== workspace || apiClient.getSessionId() !== sessionId) return;
   const revoke = sessionId ? apiClient.revokeSession(sessionId).catch(() => undefined) : Promise.resolve();
-  await clearLocalSession(options.clearCache, true, false);
+  await clearLocalSession(clearCache, true, false);
   await revoke;
 }
 
@@ -219,10 +279,8 @@ export async function ensureCacheOwner(userId: string): Promise<void> {
 
 async function validateCacheOwner(userId: string): Promise<void> {
   const storedOwner = (() => { try { return localStorage.getItem(cacheOwnerKey); } catch { return null; } })();
-  const workspace = typeof apiClient.getWorkspaceKey === 'function' ? apiClient.getWorkspaceKey() : '';
-  const localWorkspaceDb = 'localWorkspaceDb' in dbStorage
-    ? (dbStorage as { localWorkspaceDb: typeof db }).localWorkspaceDb : undefined;
-  if (localWorkspaceDb && (storedOwner === null || storedOwner === LOCAL_USER_ID)) {
+  const workspace = apiClient.getWorkspaceKey();
+  if (storedOwner === null || storedOwner === LOCAL_USER_ID) {
     const merged = await mergeLocalWorkspace(localWorkspaceDb, db, userId, workspace);
     if (merged) {
       try { localStorage.setItem(cacheOwnerKey, userId); } catch { /* Row ownership remains authoritative. */ }
@@ -243,7 +301,7 @@ async function validateCacheOwner(userId: string): Promise<void> {
         'userId' in entity && typeof entity.userId === 'string' ? [entity.userId] : []));
       const hasDifferentOwnedRows = [...ownerIds].some((ownerId) => ownerId !== userId && ownerId !== LOCAL_USER_ID);
       const hasData = entityCount > 0 || outbox.length > 0;
-      const ownerSwitch = hasDifferentOwnedRows || (storedOwner !== null && storedOwner !== userId && hasData);
+      const ownerSwitch = hasDifferentOwnedRows || (ownerIds.size === 0 && storedOwner !== null && storedOwner !== LOCAL_USER_ID && hasData);
       const unsyncedCount = outbox.filter((entry) =>
         entry.status === 'pending' || entry.status === 'conflict' || entry.status === 'failed').length +
         entities.filter((entity) => entity.version === 0).length;

@@ -2,11 +2,11 @@ import { Check, Cloud, Laptop, Server } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
 import { apiClient, syncEngine } from '../../../runtime';
-import { completeLogout } from '../../../sessionLifecycle';
 import { exportWorkspaceBackup, importLocalWorkspaceBackup, type BackupFormat } from '../../../storage/workspaceBackup';
 import type { AuthUser } from '../admin/useCurrentUser';
 import { messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
+import { SafeOfflineModal } from '../components/SafeOfflineModal';
 import { caption, field, heading, input, quietButton } from '../styles';
 import './sync-server.css';
 
@@ -19,6 +19,7 @@ const modes = [
 export function SyncServerSection({ notify, user, onSignIn }: { notify: SettingsResult; user?: AuthUser; onSignIn?: (server: string) => void }) {
   const { t } = useI18n();
   const mode = apiClient.getSyncMode();
+  const native = apiClient.isNative();
   const local = mode === 'local';
   const [showServer, setShowServer] = useState(false);
   const [server, setServer] = useState(() => {
@@ -27,6 +28,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmOffline, setConfirmOffline] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
 
   const run = async (action: () => Promise<void>) => {
@@ -39,7 +41,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
 
   function submitServer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!local || !server.trim()) return;
+    if (!native || !local || !server.trim()) return;
     try {
       apiClient.setBaseUrl(server);
       onSignIn?.(apiClient.getConfiguredBaseUrl());
@@ -60,7 +62,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
 
   return <>
     <div className="sync-mode-cards" aria-label={t('settings.sync.title')} role="group">
-      {modes.map(({ id, label, description, Icon }) => {
+      {modes.filter(({ id }) => native || id !== 'self-hosted').map(({ id, label, description, Icon }) => {
         const active = mode === id;
         return <div className="sync-mode-card" key={id} data-active={active || undefined}>
           <Icon className="sync-mode-icon" size={17} aria-hidden="true" />
@@ -70,14 +72,15 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
             : <button type="button" className={quietButton} aria-label={id === 'local' ? t('settings.sync.localAction') : t('settings.sync.useMode', { mode: t(label) })}
               disabled={busy || (id !== 'local' && !local)} aria-expanded={id === 'self-hosted' ? showServer : undefined}
               onClick={() => {
-                if (id === 'local') void run(() => completeLogout({ clearCache: false }));
+                if (id === 'local') setConfirmOffline(true);
                 if (id === 'cloud') onSignIn?.('');
                 if (id === 'self-hosted') { setError(''); setShowServer((open) => !open); }
               }}>{id === 'local' ? t('settings.sync.localAction') : t('settings.sync.select')}</button>}
         </div>;
       })}
     </div>
-    {local && showServer && <SettingsCard id="sync-server-address">
+    {!local && confirmOffline && <SafeOfflineModal onClose={() => setConfirmOffline(false)} />}
+    {native && local && showServer && <SettingsCard id="sync-server-address">
       <form className="grid gap-3" onSubmit={submitServer}>
         <label className={field}>{t('settings.sync.server')}
           <input autoFocus className={input} required type="text" inputMode="url" autoComplete="url" placeholder="https://day.example.com" value={server}
@@ -88,7 +91,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
     </SettingsCard>}
     {!local && <SettingsCard id="sync-server-connected">
       <dl className="sync-server-details">
-        <dt>{t('settings.sync.server')}</dt><dd>{apiClient.resolveUrl('').href}</dd>
+        {native && <><dt>{t('settings.sync.server')}</dt><dd>{apiClient.resolveUrl('').href}</dd></>}
         <dt>{t('settings.sync.account')}</dt><dd>{user?.email || user?.username || user?.nickname || user?.phone || apiClient.getUserId()}</dd>
       </dl>
       <button type="button" className={quietButton} disabled={busy} onClick={() => void run(async () => {

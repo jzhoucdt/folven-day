@@ -104,7 +104,10 @@ interface AuthViewProps {
 export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenticated, onClose }: AuthViewProps) {
   const { isZh, setLanguage, t } = useI18n();
   const modal = onClose !== undefined;
-  const [server, setServer] = useState(() => serverUrl ?? (apiClient.getConfiguredBaseUrl() || (apiClient.isNative() ? '' : window.location.origin)));
+  const native = apiClient.isNative();
+  const initialServer = native ? serverUrl?.trim() ?? '' : '';
+  const [server, setServer] = useState(initialServer);
+  const [useSelfHosted, setUseSelfHosted] = useState(Boolean(initialServer));
   const [config, setConfig] = useState<AuthConfig>();
   const [identifier, setIdentifier] = useState('');
   const [username, setUsername] = useState('');
@@ -123,7 +126,6 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const dialog = useRef<HTMLDialogElement>(null);
   const configRequest = useRef<AbortController | undefined>(undefined);
   const formRequest = useRef<AbortController | undefined>(undefined);
-  const serverEdited = useRef(false);
   const sms = config?.auth_mode === 'sms';
   const setup = config?.needs_setup === true && !isDemoMode();
   const signupMode = config?.signup_mode ?? (config?.allow_signup ? 'open' : 'closed');
@@ -151,8 +153,8 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     return () => window.clearTimeout(timer);
   }, [seconds]);
 
-  async function connect(value: string): Promise<AuthConfig> {
-    if (!value.trim() && apiClient.isNative() && !apiClient.getOfficialBaseUrl()) throw new AuthInputError('auth.serverRequired');
+  async function connect(value: string, selfHosted = useSelfHosted): Promise<AuthConfig> {
+    if (native && !value.trim() && (selfHosted || !apiClient.getOfficialBaseUrl())) throw new AuthInputError('auth.serverRequired');
     configRequest.current?.abort();
     const request = new AbortController();
     configRequest.current = request;
@@ -167,23 +169,43 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     return next;
   }
 
+  function discover(value: string, selfHosted: boolean) {
+    if (navigator.onLine === false) return;
+    void connect(value, selfHosted).catch((error: unknown) => {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setFeedback({ error: true, message: authErrorKey(error) });
+      }
+    });
+  }
+
   useEffect(() => {
-    const configuredServer = apiClient.getConfiguredBaseUrl();
-    if (!modal && configuredServer && navigator.onLine !== false) void connect(configuredServer).catch(() => undefined);
+    const custom = Boolean(initialServer);
+    setUseSelfHosted(custom);
+    updateServer(initialServer);
+    if (!native || custom || apiClient.getOfficialBaseUrl()) discover(initialServer, custom);
     return () => {
       configRequest.current?.abort();
       formRequest.current?.abort();
     };
-  }, [modal]);
+  }, [initialServer, native]);
 
-  useEffect(() => {
-    if (serverUrl === undefined) return;
+  function updateServer(value: string) {
     configRequest.current?.abort();
-    setServer(serverUrl);
+    setServer(value);
     setConfig(undefined);
-    setFeedback(undefined);
     setCaptchaToken('');
-  }, [serverUrl]);
+    setSignup(false);
+    setSeconds(0);
+    setCode('');
+    setPassword('');
+    setFeedback(undefined);
+  }
+
+  function toggleSelfHosted() {
+    setUseSelfHosted(!useSelfHosted);
+    updateServer('');
+    if (useSelfHosted && apiClient.getOfficialBaseUrl()) discover('', false);
+  }
 
   async function authenticate(action: 'send' | 'login' | 'signup', token?: string) {
     setBusy(true);
@@ -270,7 +292,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (oidcPending) return;
-    if (modal && !config) {
+    if (!config) {
       setBusy(true);
       setFeedback(undefined);
       try { await connect(server); }
@@ -323,30 +345,12 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
         </div>}
         <form className="grid gap-3.5" onSubmit={(event) => void submit(event)}>
           <OidcCallbackFeedback error={oidcError} pending={oidcPending} />
-          {serverUrl !== undefined ? <div className={field}>
+          {native && useSelfHosted && <label className={field}>
             <span>{t('auth.serverAddress')}</span>
-            <span className="break-all text-sm font-normal text-[color:var(--fv-ink-primary)]">{server || apiClient.getOfficialBaseUrl() || window.location.origin}</span>
-          </div> : <label className={field}>
-            <span>{t('auth.serverAddress')}</span>
-            <input className={input} inputMode="url" autoComplete="url" spellCheck={false} autoCapitalize="none"
-              placeholder="https://day.example.com" value={server} disabled={busy || aliyun.opening} onChange={(event) => {
-                serverEdited.current = true;
-                configRequest.current?.abort();
-                setServer(event.target.value);
-                setConfig(undefined);
-                setCaptchaToken('');
-                setSignup(false);
-                setSeconds(0);
-                setCode('');
-                setPassword('');
-                setFeedback(undefined);
-              }} onBlur={() => {
-                if (!modal && serverEdited.current && !config && server.trim()) void connect(server).catch((error: unknown) => {
-                  if (!(error instanceof DOMException && error.name === 'AbortError')) setFeedback({ error: true, message: authErrorKey(error) });
-                });
-              }} />
+            <input className={input} inputMode="url" autoComplete="url" spellCheck={false} autoCapitalize="none" required
+              placeholder="https://day.example.com" value={server} disabled={busy || aliyun.opening} onChange={(event) => updateServer(event.target.value)} />
           </label>}
-          {modal && !config ? null : setup ? <>
+          {!config ? null : setup ? <>
             <label className={field}><span>{t('auth.username')}</span>
               <input className={input} name="username" autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} />
             </label>
@@ -400,8 +404,12 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
           {feedback && <p className={'text-xs ' + (feedback.error ? 'text-[color:var(--priority-high)]' : 'text-[color:var(--text-secondary)]')}
             role={feedback.error ? 'alert' : 'status'}>{t(feedback.message)}</p>}
           <button className={button} type="submit" disabled={busy || aliyun.opening || oidcPending}>
-            {busy ? t('auth.working') : setup ? t('auth.setupSubmit') : signup ? t('auth.signUp') : t('auth.signIn')}
+            {busy ? t('auth.working') : useSelfHosted && !config ? t('auth.applyServer') : setup ? t('auth.setupSubmit') : signup ? t('auth.signUp') : t('auth.signIn')}
           </button>
+          {native && <button type="button" className="justify-self-start text-xs text-[color:var(--fv-ink-tertiary)] hover:text-[color:var(--fv-ink-secondary)]"
+            aria-expanded={useSelfHosted} disabled={busy || aliyun.opening} onClick={toggleSelfHosted}>
+            {t(useSelfHosted ? 'auth.useOfficialServer' : 'auth.useSelfHosted')}
+          </button>}
           {!setup && !sms && signupAllowed && <button type="button" className="text-xs text-[color:var(--text-secondary)]"
             disabled={busy || aliyun.opening} onClick={() => { setSignup(!signup); setCaptchaToken(''); setFeedback(undefined); }}>
             {signup ? t('auth.backToSignIn') : t('auth.createAccount')}

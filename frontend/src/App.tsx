@@ -1,6 +1,6 @@
 import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
-import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
+import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { AddTagDialog } from './components/AddTagDialog';
@@ -85,11 +85,11 @@ function useSyncStatus(userId: string, connected: boolean) {
     window.addEventListener('offline', update);
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, []);
-  if (!connected) return t('settings.sync.local');
-  if (isDemoMode() && !counts.conflicts && !counts.pending) {
-    return t('app.sync.local');
-  }
-  return counts.conflicts ? t('app.sync.conflicts', { count: counts.conflicts }) : !online || counts.pending ? t('app.sync.pending', { count: counts.pending }) : t('app.sync.online');
+  const label = !connected ? t('settings.sync.local')
+    : counts.conflicts ? t('app.sync.conflicts', { count: counts.conflicts })
+    : !online || counts.pending ? t('app.sync.pending', { count: counts.pending })
+    : t(isDemoMode() ? 'app.sync.local' : 'app.sync.online');
+  return { label, online, ...counts };
 }
 
 function getGreeting(hour: number, name: string) {
@@ -151,6 +151,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const focus = useFocusSession();
   const isFocusRunning = focus.active?.status === 'running';
   const syncStatus = useSyncStatus(userId, connected);
+  const sidebarStatus = syncMode === 'local' ? t('sidebar.sync.local')
+    : !syncStatus.online || syncStatus.conflicts ? syncStatus.label
+    : syncStatus.pending || !data.tasksReady ? t(syncMode === 'cloud' ? 'sidebar.sync.cloudSyncing' : 'sidebar.sync.selfHostedSyncing')
+    : t(syncMode === 'cloud' ? 'sidebar.sync.cloud' : 'sidebar.sync.selfHosted');
+  const railSyncStatus = connected ? sidebarStatus : t('sidebar.sync.localRail');
+  const SyncIcon = connected ? Cloud : CloudOff;
   const announcements = useActiveAnnouncements();
   const userName = profile?.nickname?.trim() || t('app.friend');
   const dataAvatar = preferences.avatarDataUrl || readLocalAvatar(userId) || undefined;
@@ -425,6 +431,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined} tagItems={tagItems} onAddTag={() => setTagDialogOpen(true)} onEditTag={setEditingTagId} onDeleteTag={requestDeleteTag}
           todayHabits={todayHabits} onToggleHabit={(id) => { void data.toggleHabitDate(id, today).catch(report); }}
           syncMode={syncMode} isSyncHydrating={!inDemoShell && !data.tasksReady}
+          onOpenSync={openSyncSettings}
           showWelcome={activeTab === 'tasks' && !inDemoShell && !welcomeDismissed && !activeFilter && openTasks.length === 0 && (activeList === 'today' || activeList === 'inbox')}
           onDismissWelcome={() => { localStorage.setItem(welcomeDismissedKey, '1'); setWelcomeDismissed(true); }} />
       </TaskWorkspaceLayout>}
@@ -492,7 +499,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
               {moreItems.map(({ id, labelKey, icon: Icon }) => (
                 <button key={id} type="button" onClick={() => setActiveTab(id)} className="w-full px-4 py-3.5 flex items-center justify-between text-sm text-[color:var(--text-primary)]">
                   <span className="flex items-center gap-3"><Icon className="w-4 h-4 text-[color:var(--accent)]" />{t(labelKey)}</span>
-                  {id === 'settings' && <span className="text-xs text-[color:var(--text-muted)]">{syncStatus}</span>}
+                  {id === 'settings' && <span className="text-xs text-[color:var(--text-muted)]">{syncStatus.label}</span>}
                 </button>
               ))}
             </div>
@@ -554,6 +561,10 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
 
             {/* Rail footer */}
             <div className="flex flex-col items-center gap-[8px]">
+              {!inDemoShell && (!sidebarOpen || !isTaskWorkspace) && <button type="button" className="sidebar-sync-rail" onClick={openSyncSettings}
+                title={railSyncStatus} aria-label={railSyncStatus}>
+                <SyncIcon size={17} aria-hidden="true" />
+              </button>}
               {/* User Profile Avatar with Quick Popover */}
               <div className="relative">
                 <button
@@ -878,16 +889,17 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                 </div>
               </div>
 
-              {/* Subtle Lunar Date Footer Card inside Sidebar */}
-              <div className="mt-6 pt-3.5 border-t border-[color:var(--border-hairline)] px-2 flex items-center justify-between text-11-5 text-[color:var(--text-secondary)]">
+              <div className="mt-6 pt-3.5 border-t border-[color:var(--border-hairline)] px-2 text-11-5 text-[color:var(--text-secondary)]">
                 <div>
                   <div className="font-medium text-[color:var(--text-primary)] dark:text-[#E2E0D8] tabular-nums">
                     {formatDay(now)}
                   </div>
-                  <div className="text-11 text-[color:var(--text-muted)] mt-0.5">
-                    {lunarDay(now)} · {syncStatus}
-                  </div>
+                  <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>
                 </div>
+                {!inDemoShell && <button type="button" className="sidebar-sync-card" onClick={openSyncSettings}>
+                  <strong>{sidebarStatus}</strong>
+                  {!connected && <span>{t('sidebar.sync.localAction')}</span>}
+                </button>}
               </div>
             </aside>
           )}

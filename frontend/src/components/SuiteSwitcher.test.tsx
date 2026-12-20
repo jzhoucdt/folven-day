@@ -50,3 +50,16 @@ describe('SuiteSwitcher Canvas link', () => {
     expect(screen.getByText('了解与获取 ↗').closest('a')?.href).toBe('https://www.znovel.xyz/zh/inkos/');
   });
 });
+
+it('opens sync settings from the offline Folven ID entry', () => {
+  useI18nStore.getState().setLanguage('zh-CN');
+  const onOpenSync = vi.fn();
+  render(<SuiteSwitcher connected={false} onOpenSync={onOpenSync} />);
+  try {
+    fireEvent.click(screen.getByRole('button', { name: '行板' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /织野账号 · Folven ID.*多端同步 · 协作 · AI MCP/ }));
+    expect(onOpenSync).toHaveBeenCalledOnce();
+  } finally {
+    cleanup();
+  }
+});

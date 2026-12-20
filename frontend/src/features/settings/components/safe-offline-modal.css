@@ -1,0 +1,57 @@
+.safe-offline-dialog {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: min(540px, 100vw);
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  margin: auto;
+  padding: 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.safe-offline-dialog::backdrop {
+  background: rgba(15, 16, 18, 0.42);
+}
+
+.safe-offline-modal {
+  width: 100%;
+  padding: 24px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+  color: var(--text-primary);
+}
+
+.safe-offline-modal h2 { margin: 0 0 10px; font-size: 18px; font-weight: 600; }
+.safe-offline-modal > p { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+.safe-offline-warning {
+  margin-top: 16px;
+  border: 1px solid rgba(211, 151, 87, 0.3);
+  border-radius: 10px;
+  background: rgba(221, 163, 104, 0.12);
+  padding: 11px 12px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.safe-offline-wipe {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.safe-offline-wipe input { margin-top: 3px; accent-color: var(--text-primary); }
+.safe-offline-wipe span { display: grid; gap: 3px; font-size: 13px; }
+.safe-offline-wipe small { color: var(--text-muted); font-size: 11px; }
+.safe-offline-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.safe-offline-cancel { margin-right: auto; }
+.safe-offline-modal > .safe-offline-error { margin-top: 12px; color: var(--priority-high); }
+.safe-offline-modal > .safe-offline-loading { margin-top: 12px; }

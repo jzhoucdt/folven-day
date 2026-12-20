@@ -75,6 +75,7 @@ interface TasksViewProps {
   isSyncHydrating?: boolean;
   showWelcome?: boolean;
   onDismissWelcome?: () => void;
+  onOpenSync?: () => void;
 }
 
 const listHeaders = (t: ReturnType<typeof useI18n>['t']) => ({
@@ -137,6 +138,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   isSyncHydrating = false,
   showWelcome,
   onDismissWelcome,
+  onOpenSync,
 }) => {
   const { t, locale } = useI18n();
   const [quickTitle, setQuickTitle] = useState('');
@@ -870,7 +872,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
           <section className="task-welcome">
             <button type="button" className="task-welcome-dismiss" onClick={onDismissWelcome} aria-label={t('app.notice.dismiss')}><X size={16} aria-hidden="true" /></button>
             <p className="fv-prose">{t(welcomeMessages[syncMode])}</p>
-            <button type="button" className="task-welcome-action" onClick={() => setShowQuickAdd(true)}>{t('tasks.welcomeAdd')}</button>
+            <button type="button" className="task-welcome-action" onClick={() => setShowQuickAdd(true)}>
+              <Plus size={14} aria-hidden="true" />{t('tasks.welcomeAdd')}
+            </button>
+            {syncMode === 'local' && onOpenSync && <div className="task-welcome-discovery">
+              <span>{t('tasks.welcomeDiscovery')}</span>
+              <button type="button" onClick={onOpenSync}>{t('tasks.welcomeDiscoveryAction')}</button>
+            </div>}
           </section>
         ) : noActiveRows ? (
           <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] py-14 px-6 text-center">

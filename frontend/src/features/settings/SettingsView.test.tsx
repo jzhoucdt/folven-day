@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   android: false,
   desktop: false,
+  syncMode: 'local' as 'local' | 'cloud' | 'self-hosted',
   permission: 'default',
   sessions: [] as unknown[],
   pats: [] as unknown[],
@@ -22,11 +23,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../sessionLifecycle', () => ({
   completeLogout: vi.fn(),
   flushPendingOutbox: vi.fn(),
-  getPendingOutboxCount: async () => 0,
+  getPendingOutboxCount: async () => 2,
+  getLocalTaskCount: async () => 12,
 }));
 vi.mock('../../runtime', () => ({
   syncEngine: { refreshSnapshot: mocks.refreshSnapshot },
-  apiClient: { request: mocks.request, requestBlob: mocks.requestBlob, revokeSession: mocks.revokeSession, getSessionId: () => undefined, getSyncMode: () => 'local', resolveUrl: (path: string) => new URL(path, 'http://localhost') },
+  apiClient: { request: mocks.request, requestBlob: mocks.requestBlob, revokeSession: mocks.revokeSession, getSessionId: () => undefined, getUserId: () => 'user-1', getSyncMode: () => mocks.syncMode, isNative: () => mocks.desktop || mocks.android, resolveUrl: (path: string) => new URL(path, 'http://localhost') },
   describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   refreshProfile: async () => undefined,
   saveProfile: async () => undefined,
@@ -105,7 +107,7 @@ describe('SettingsView', () => {
 
   beforeEach(() => {
     environment.IS_REACT_ACT_ENVIRONMENT = true;
-    Object.assign(mocks, { android: false, desktop: false, permission: 'default', sessions: [], pats: [], failPats: false, me: undefined });
+    Object.assign(mocks, { android: false, desktop: false, syncMode: 'local', permission: 'default', sessions: [], pats: [], failPats: false, me: undefined });
     mocks.request.mockReset();
     mocks.refreshSnapshot.mockReset().mockResolvedValue(undefined);
     mocks.requestBlob.mockReset();
@@ -158,11 +160,37 @@ describe('SettingsView', () => {
     await mount();
     await click(entry('syncServer'));
     const cards = Array.from(container.querySelectorAll('.sync-mode-card'));
-    expect(cards).toHaveLength(3);
+    expect(cards).toHaveLength(2);
     const active = cards.filter((card) => card.getAttribute('data-active') === 'true');
     expect(active).toHaveLength(1);
     expect(active[0]?.querySelector('h3')?.textContent).toBe(label);
     expect(active[0]?.querySelector('p')?.textContent).toBe(description);
+    expect(container.querySelector('input[autocomplete=url]')).toBeNull();
+  });
+
+  it.each(['desktop', 'android'] as const)('reveals the server address on %s only after self-hosted is selected', async (platform) => {
+    setEnv(platform);
+    await mount();
+    await click(entry('syncServer'));
+    const cards = [...container.querySelectorAll('.sync-mode-card')];
+    expect(cards).toHaveLength(3);
+    expect(container.querySelector('input[autocomplete=url]')).toBeNull();
+    const selfHostedCard = cards.find((card) => card.querySelector('h3')?.textContent?.includes('自托管服务器'));
+    expect(selfHostedCard).toBeTruthy();
+    await click(selfHostedCard?.querySelector('button'));
+    expect(container.querySelector('input[autocomplete=url]')).toBeTruthy();
+  });
+
+  it('hides the server address row in a connected web workspace', async () => {
+    mocks.syncMode = 'cloud';
+    await mount();
+    await click(entry('syncServer'));
+    const connected = container.querySelector('.sync-server-details');
+    expect(connected).toBeTruthy();
+    expect(connected?.querySelector('input[autocomplete=url]')).toBeNull();
+    expect(connected?.querySelectorAll('dt')).toHaveLength(1);
+    expect(connected?.querySelector('dd')?.textContent).toBe('user-1');
+    expect(connected?.textContent).not.toContain('服务器地址');
   });
 
   describe('entries match getVisibleSections (T1, T9)', () => {
@@ -462,14 +490,46 @@ describe('SettingsView', () => {
   });
 
   describe('detail open and back (T3)', () => {
-    it('offers an explicit local-data choice before signing out', async () => {
-      const { completeLogout } = await import('../../sessionLifecycle');
+    it('shows the safe offline pre-flight before signing out', async () => {
+      const { completeLogout, flushPendingOutbox } = await import('../../sessionLifecycle');
       await mount();
       await click(button('退出登录'));
       expect(completeLogout).not.toHaveBeenCalled();
-      expect(button('退出并保留本地数据')).toBeTruthy();
-      await click(button('退出并保留本地数据'));
+      expect(container.textContent).toContain('退回仅本机离线模式？');
+      expect(container.textContent).toContain('本机已有的 12 条任务与日程会完好保留');
+      expect(container.textContent).toContain('有 2 条本地修改尚未上传到云端');
+      expect(button('先同步一次再断开')).toBeTruthy();
+      expect(button('直接断开，保留本机数据')).toBeTruthy();
+      expect(container.querySelector<HTMLInputElement>('.safe-offline-wipe input')?.checked).toBe(false);
+      vi.mocked(flushPendingOutbox).mockRejectedValueOnce(new Error('未能同步'));
+      await click(button('先同步一次再断开'));
+      expect(container.querySelector('dialog [role="alert"]')?.textContent).toContain('未能同步');
+      expect(completeLogout).not.toHaveBeenCalled();
+      await click(button('直接断开，保留本机数据'));
       expect(completeLogout).toHaveBeenCalledExactlyOnceWith({ clearCache: false });
+    });
+
+    it('opens the same pre-flight from Sync & Connections and allows explicit local wipe', async () => {
+      const { completeLogout } = await import('../../sessionLifecycle');
+      vi.mocked(completeLogout).mockClear();
+      mocks.syncMode = 'cloud';
+      await mount();
+      await click(entry('syncServer'));
+      await click(button('断开同步，退回仅本机模式'));
+      let dialog = container.querySelector('dialog');
+      expect(dialog?.open).toBe(true);
+      await act(async () => { dialog?.dispatchEvent(new Event('cancel', { cancelable: true })); });
+      expect(container.querySelector('dialog')).toBeNull();
+      expect(completeLogout).not.toHaveBeenCalled();
+
+      await click(button('断开同步，退回仅本机模式'));
+      dialog = container.querySelector('dialog');
+      const checkbox = dialog?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      expect(checkbox?.checked).toBe(false);
+      await act(async () => { checkbox?.click(); });
+      expect(checkbox?.checked).toBe(true);
+      await click(button('直接断开，清空本机数据'));
+      expect(completeLogout).toHaveBeenCalledExactlyOnceWith({ clearCache: true });
     });
 
     it('narrow: opens a second level and returns to the list', async () => {
