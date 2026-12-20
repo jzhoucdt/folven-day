@@ -1,37 +1,88 @@
-# 行板 · Folven Day · v1.0.0
+<p align="center">
+  <img src="docs/assets/hero-banner.png" alt="行板 · Folven Day" width="100%">
+</p>
 
-**Zero-Login · Zero-Deployment · Double-Click & Start (Local-First)**
+<p align="center">
+  <b>Zero-Login · Zero-Deployment · Local-first planner for calendar, tasks, focus &amp; habits — built AI-native with 42 MCP tools (Windows / Android / Web)</b>
+</p>
 
-Start planning offline on your device. Connect to optional **Self-Hosting or Folven Cloud** for sync and access to **42 native `daily_*` MCP tools**.
+<p align="center">
+  <a href="https://github.com/jzhoucdt/DailyOS/stargazers"><img src="https://img.shields.io/github/stars/jzhoucdt/DailyOS?style=flat-square&logo=github&color=18181B" alt="GitHub Stars"></a>
+  <a href="https://github.com/jzhoucdt/DailyOS/releases/latest"><img src="https://img.shields.io/github/v/release/jzhoucdt/DailyOS?style=flat-square&color=18181B" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2E3440?style=flat-square" alt="License AGPL-3.0"></a>
+  <a href="#download-and-quick-start"><img src="https://img.shields.io/badge/Local--First-0--Login-788DAB?style=flat-square" alt="Local-First, Zero-Login"></a>
+  <a href="#ai-agents-and-mcp"><img src="https://img.shields.io/badge/MCP-42%20tools-6E9D9B?style=flat-square" alt="42 MCP tools"></a>
+  <a href="#download-and-quick-start"><img src="https://img.shields.io/badge/Windows%20%7C%20Android%20%7C%20Web-ready-809987?style=flat-square" alt="Windows, Android and Web"></a>
+</p>
 
-**English** | [简体中文](README_CN.md)
+<p align="center">
+  <strong><a href="#download-and-quick-start">Download</a></strong> · <a href="#visual-showcase">Showcase</a> · <a href="#ai-agents-and-mcp">42 MCP Tools</a> · <a href="#optional-self-hosting-and-upgrade-safety">Self-Hosting</a> · <a href="./README_CN.md">简体中文</a>
+</p>
 
-[![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/jzhoucdt/DailyOS)](https://github.com/jzhoucdt/DailyOS/releases)
+## Visual Showcase
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-calendar-week-dark.png">
+    <img src="docs/assets/screenshot-calendar-week-light.png" alt="行板 · Folven Day weekly calendar with calibrated mineral colors" width="100%">
+  </picture>
+</p>
+
+<details>
+  <summary>Compare Light Ceramic and Obsidian Dark</summary>
+  <br>
+  <table>
+    <tr>
+      <th width="50%">Light Ceramic</th>
+      <th width="50%">Obsidian Dark</th>
+    </tr>
+    <tr>
+      <td width="50%"><a href="docs/assets/screenshot-calendar-week-light.png"><img src="docs/assets/screenshot-calendar-week-light.png" alt="Weekly calendar in Light Ceramic" width="100%"></a></td>
+      <td width="50%"><a href="docs/assets/screenshot-calendar-week-dark.png"><img src="docs/assets/screenshot-calendar-week-dark.png" alt="Weekly calendar in Obsidian Dark" width="100%"></a></td>
+    </tr>
+  </table>
+</details>
+
+<table>
+  <tr>
+    <th width="33.3%">任务清单 · Tasks</th>
+    <th width="33.3%">习惯打卡 · Habits</th>
+    <th width="33.3%">沉浸专注 · Focus</th>
+  </tr>
+  <tr>
+    <td width="33.3%"><a href="docs/assets/screenshot-tasks-light.png"><img src="docs/assets/screenshot-tasks-light.png" alt="Today's tasks, smart filters and projects" width="100%"></a></td>
+    <td width="33.3%"><a href="docs/assets/screenshot-habits-light.png"><img src="docs/assets/screenshot-habits-light.png" alt="Habit check-ins and monthly history" width="100%"></a></td>
+    <td width="33.3%"><a href="docs/assets/screenshot-focus-light.png"><img src="docs/assets/screenshot-focus-light.png" alt="Active Pomodoro and focus history" width="100%"></a></td>
+  </tr>
+</table>
+
+### Mobile workspace
+
+<p align="center">
+  <a href="docs/assets/screenshot-mobile-tasks-light.png"><img src="docs/assets/screenshot-mobile-tasks-light.png" alt="Mobile tasks" width="24%"></a>
+  <a href="docs/assets/screenshot-mobile-calendar-light.png"><img src="docs/assets/screenshot-mobile-calendar-light.png" alt="Mobile calendar" width="24%"></a>
+  <a href="docs/assets/screenshot-mobile-focus-light.png"><img src="docs/assets/screenshot-mobile-focus-light.png" alt="Mobile focus timer" width="24%"></a>
+  <a href="docs/assets/screenshot-mobile-habits-light.png"><img src="docs/assets/screenshot-mobile-habits-light.png" alt="Mobile habit check-ins" width="24%"></a>
+</p>
 
 ## Core philosophy and highlights
 
-- **Local-first from day one.** Open the app and create your first task without an account or a server.
-- **Calibrated Mineral Calendar.** Switch between year, month, multi-week, week, day, agenda and timeline views. Drag and drop to time-block your day.
-- **Tasks, focus, habits and filters.** Organize tasks with projects, tags, priorities and subtasks. Track focus with a Pomodoro timer or stopwatch, check in on habits, and combine filters by date, priority, status, project and tag.
-- **Three sync modes.** Keep your workspace local, sync against your own server, or sign in to Folven Cloud.
-- **MCP for AI agents.** Use 42 native `daily_*` tools with compatible Claude, Cursor, Codex and ChatGPT clients.
-- **Backward compatibility.** Staged API evolution, pre-migration safety backups for local IndexedDB upgrades, golden legacy-client regression tests, and a `min_server_version` anti-brick gate for desktop updates. [Compatibility contract](AGENTS.md)
-
-## Visual showcase
-
-| Calendar · Light | Calendar · Dark |
+| Highlight | What you can do |
 | --- | --- |
-| ![Calendar in light mode](docs/screenshots/calendar-light.png) | ![Calendar in dark mode](docs/screenshots/calendar-dark.png) |
+| **Local-first, zero-login** | Open the app and create your first task offline on your device, without creating an account or deploying a server. |
+| **Calibrated Mineral Calendar** | Switch between year, month, multi-week, week, day, agenda and timeline views. Drag and drop to time-block your day. |
+| **Tasks, focus, habits and filters** | Organize tasks with projects, tags, priorities and subtasks. Track focus with a Pomodoro timer or stopwatch, check in on habits, and combine filters by date, priority, status, project and tag. |
+| **Three sync modes** | Keep your workspace local, sync against your own server, or sign in to Folven Cloud for cross-device sync. |
+| **42 native MCP tools** | Connect compatible Claude, Cursor, Codex and ChatGPT clients to `daily_*` tools through your self-hosted server or Folven Cloud. |
+| **Backward compatibility** | Staged API evolution, pre-migration safety backups for local IndexedDB upgrades, golden legacy-client regression tests, and a `min_server_version` update gate for self-hosted users. [Compatibility contract](AGENTS.md) |
 
-![Welcome screen with the local workspace option](docs/screenshots/today-local.png)
+## Download and Quick Start
 
-## Download and quick start
+Download the latest release. [GitHub Releases](https://github.com/jzhoucdt/DailyOS/releases)
 
-Download the latest release from [GitHub Releases](https://github.com/jzhoucdt/DailyOS/releases):
-
-- **Windows desktop.** Double-click the single NSIS `.exe` installer (`FolvenDay-v1.0.0-windows-x64-setup.exe`). `currentUser` installation upgrades silently without UAC prompts; updates pre-download in the background and apply in one click on restart, guarded by the self-hosted `min_server_version` gate.
+- **Windows desktop.** Double-click the single NSIS `.exe` installer (`FolvenDay-v1.0.0-windows-x64-setup.exe`). The `currentUser` install mode lets upgrades run without a UAC prompt. Updates pre-download silently in the background and apply with a one-click restart, subject to the self-hosted `min_server_version` gate.
 - **Android.** Install the single signed release APK (`FolvenDay-v1.0.0-android.apk`) and open the app straight into local mode.
-- **Optional self-hosting.** Run the Docker Compose stack on infrastructure you control, with full ownership of your data and zero forced cloud lock-in. [Compose file](docker-compose.yml)
+- **Optional self-hosting.** Run the Docker Compose stack on infrastructure you control. Keep ownership of your database and uploads without a cloud account. [Compose file](docker-compose.yml)
 
 ### Local development
 
@@ -46,22 +97,73 @@ npm run dev -- --host localhost --port 5173 --strictPort
 
 Open `http://localhost:5173`. The backend development and test setup requires Python 3.12+. [Contributing guide](CONTRIBUTING.md)
 
-## AI agents and MCP
+## AI Agents and MCP
 
-An authenticated Streamable HTTP endpoint at `/mcp/` exposes 42 native `daily_*` tools for tasks, calendars, projects, view preferences, focus and habits. Connect Claude, Cursor, Codex or ChatGPT through an MCP-capable client using OAuth 2.1 or a personal access token where supported. Cloud-hosted connectors such as ChatGPT need a publicly reachable HTTPS endpoint. [MCP setup](docs/mcp-setup.md) · [AI agent guide](docs/AI_AGENT_GUIDE.md)
+The authenticated Streamable HTTP endpoint at `/mcp/` exposes 42 native `daily_*` tools. Connect Claude, Cursor, Codex or ChatGPT through an MCP-capable client using OAuth 2.1 or a personal access token (PAT) where supported. Cloud-hosted connectors such as ChatGPT need a publicly reachable HTTPS endpoint.
 
-## Self-hosting and upgrade safety
+In **Cursor**, add this entry to `mcp.json` and use your server's URL. Create a PAT in **Settings → MCP access tokens**, grant `read` for queries, and add `write` to allow changes. Replace `YOUR_DAILYOS_PAT` in your local configuration.
 
-From the repository root, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` and `JWT_SECRET` to two independently generated secrets. Start the stack and create the first administrator.
+```json
+{
+  "mcpServers": {
+    "dailyos": {
+      "url": "https://dailyos.example.com/mcp/",
+      "headers": { "Authorization": "Bearer YOUR_DAILYOS_PAT" }
+    }
+  }
+}
+```
+
+In **Windsurf**, use the same entry in `mcp_config.json` with `serverUrl` in place of `url`. In **Claude Desktop**, add the HTTPS URL as a custom connector and sign in via OAuth.
+
+```mermaid
+flowchart LR
+  A["AI agent / MCP client"] -->|"Streamable HTTP with OAuth 2.1 or PAT"| B["行板 · Folven Day /mcp/"]
+  B --> C["Sync API"]
+  C --> P[("PostgreSQL")]
+  C <--> D["Web"]
+  C <--> E["Windows (Tauri)"]
+  C <--> F["Android"]
+```
+
+| Module | Capabilities | Tools |
+| --- | --- | ---: |
+| `tasks` | Tasks, batch operations, subtasks and comments | 16 |
+| `calendar` | Week view and schedule analysis | 2 |
+| `focus` | Focus sessions and statistics | 5 |
+| `habits` | Habits, check-ins and statistics | 7 |
+| `projects` | Projects and tags | 7 |
+| `views` | Today, overdue tasks, execution summary and view preferences | 5 |
+| **Total** | | **42** |
+
+Append `?modules=tasks,calendar` or `?toolsets=tasks,calendar` to limit the tools clients can discover and call. Include `views` to use `daily_get_today`. [Full tool list and MCP setup](docs/mcp-setup.md) · [AI agent guide](docs/AI_AGENT_GUIDE.md)
+
+## Optional Self-Hosting and Upgrade Safety
+
+Install Docker with Compose v2. In the repository root, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` and `JWT_SECRET` to two independently generated secrets before starting the stack. [Self-hosting guide](docs/self-hosting.md)
 
 ```sh
+cp .env.example .env
+# Set the two secrets in .env before starting Compose.
 docker compose up -d --build --wait
 docker compose exec api python -m app.cli create-user --username admin --admin
 ```
 
-Open `http://localhost:8080` to sign in. To sync from the app, select Self-Hosted in Settings and enter your server URL. [Self-hosting guide](docs/self-hosting.md)
+Set the administrator password when prompted, then open `http://localhost:8080` and sign in. To sync from the app, select **Self-Hosted** in **Settings** and enter your server URL.
 
-When `latest.json` declares `min_server_version`, the Windows updater checks your connected self-hosted server version (`/api/v1/health`, `/api/v1/healthz`, or `/api/v1/auth/config`) before applying an update. If your server is older than required, automatic restart is blocked with a prompt to upgrade the server first so sync is never disrupted.
+When `latest.json` declares `min_server_version`, the Windows updater checks the connected self-hosted server through `/api/v1/health`, `/api/v1/healthz`, or `/api/v1/auth/config` and compares its semantic version against the minimum. If the server is below the minimum, the updater blocks the restart and prompts you to upgrade the server first to keep sync working.
+
+<details>
+<summary>One-click deployment prompt for an AI coding agent</summary>
+
+```text
+Deploy 行板 · Folven Day from https://github.com/jzhoucdt/DailyOS.
+Clone the repository, read docs/AI_AGENT_GUIDE.md, and check my Docker and network setup.
+Confirm where I want to access the app from and which SIGNUP_MODE to use. Generate separate
+secrets on the deployment host, start the Compose stack, and verify Web, MCP and CLI access.
+```
+
+</details>
 
 ## Community
 
