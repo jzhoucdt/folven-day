@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hero-banner.png" alt="行板 · Folven Day" width="100%">
+  <img src="docs/assets/en/hero-banner.png" alt="Folven Day" width="100%">
 </p>
 
 <p align="center">
@@ -21,49 +21,62 @@
 
 ## Visual Showcase
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-calendar-week-dark.png">
-    <img src="docs/assets/screenshot-calendar-week-light.png" alt="行板 · Folven Day weekly calendar with calibrated mineral colors" width="100%">
-  </picture>
-</p>
-
-<details>
-  <summary>Compare Light Ceramic and Obsidian Dark</summary>
-  <br>
-  <table>
-    <tr>
-      <th width="50%">Light Ceramic</th>
-      <th width="50%">Obsidian Dark</th>
-    </tr>
-    <tr>
-      <td width="50%"><a href="docs/assets/screenshot-calendar-week-light.png"><img src="docs/assets/screenshot-calendar-week-light.png" alt="Weekly calendar in Light Ceramic" width="100%"></a></td>
-      <td width="50%"><a href="docs/assets/screenshot-calendar-week-dark.png"><img src="docs/assets/screenshot-calendar-week-dark.png" alt="Weekly calendar in Obsidian Dark" width="100%"></a></td>
-    </tr>
-  </table>
-</details>
+Images follow your GitHub light or dark theme.
 
 <table>
   <tr>
-    <th width="33.3%">任务清单 · Tasks</th>
-    <th width="33.3%">习惯打卡 · Habits</th>
-    <th width="33.3%">沉浸专注 · Focus</th>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/screenshot-calendar-week-dark.png">
+        <img src="docs/assets/en/screenshot-calendar-week-light.png" alt="Folven Day week calendar" width="100%">
+      </picture>
+      <sub><b>Week calendar</b></sub>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/screenshot-tasks-dark.png">
+        <img src="docs/assets/en/screenshot-tasks-light.png" alt="Tasks" width="100%">
+      </picture>
+      <sub><b>Tasks</b></sub>
+    </td>
   </tr>
   <tr>
-    <td width="33.3%"><a href="docs/assets/screenshot-tasks-light.png"><img src="docs/assets/screenshot-tasks-light.png" alt="Today's tasks, smart filters and projects" width="100%"></a></td>
-    <td width="33.3%"><a href="docs/assets/screenshot-habits-light.png"><img src="docs/assets/screenshot-habits-light.png" alt="Habit check-ins and monthly history" width="100%"></a></td>
-    <td width="33.3%"><a href="docs/assets/screenshot-focus-light.png"><img src="docs/assets/screenshot-focus-light.png" alt="Active Pomodoro and focus history" width="100%"></a></td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/screenshot-habits-dark.png">
+        <img src="docs/assets/en/screenshot-habits-light.png" alt="Habits" width="100%">
+      </picture>
+      <sub><b>Habits</b></sub>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/screenshot-focus-dark.png">
+        <img src="docs/assets/en/screenshot-focus-light.png" alt="Focus" width="100%">
+      </picture>
+      <sub><b>Focus</b></sub>
+    </td>
   </tr>
 </table>
 
-### Mobile workspace
+<details>
+<summary>More screenshots</summary>
+
+**Mobile**
 
 <p align="center">
-  <a href="docs/assets/screenshot-mobile-tasks-light.png"><img src="docs/assets/screenshot-mobile-tasks-light.png" alt="Mobile tasks" width="24%"></a>
-  <a href="docs/assets/screenshot-mobile-calendar-light.png"><img src="docs/assets/screenshot-mobile-calendar-light.png" alt="Mobile calendar" width="24%"></a>
-  <a href="docs/assets/screenshot-mobile-focus-light.png"><img src="docs/assets/screenshot-mobile-focus-light.png" alt="Mobile focus timer" width="24%"></a>
-  <a href="docs/assets/screenshot-mobile-habits-light.png"><img src="docs/assets/screenshot-mobile-habits-light.png" alt="Mobile habit check-ins" width="24%"></a>
+  <a href="docs/assets/en/screenshot-mobile-tasks-light.png"><img src="docs/assets/en/screenshot-mobile-tasks-light.png" alt="Mobile tasks" width="24%"></a>
+  <a href="docs/assets/en/screenshot-mobile-calendar-light.png"><img src="docs/assets/en/screenshot-mobile-calendar-light.png" alt="Mobile calendar" width="24%"></a>
+  <a href="docs/assets/en/screenshot-mobile-focus-light.png"><img src="docs/assets/en/screenshot-mobile-focus-light.png" alt="Mobile focus timer" width="24%"></a>
+  <a href="docs/assets/en/screenshot-mobile-habits-light.png"><img src="docs/assets/en/screenshot-mobile-habits-light.png" alt="Mobile habit check-ins" width="24%"></a>
 </p>
+
+- Month calendar ([Light](docs/assets/en/screenshot-calendar-month-light.png) · [Dark](docs/assets/en/screenshot-calendar-month-dark.png))
+- Filters ([Light](docs/assets/en/screenshot-filters-light.png) · [Dark](docs/assets/en/screenshot-filters-dark.png))
+- Stats ([Light](docs/assets/en/screenshot-stats-light.png) · [Dark](docs/assets/en/screenshot-stats-dark.png))
+- Appearance settings ([Light](docs/assets/en/screenshot-settings-appearance-light.png) · [Dark](docs/assets/en/screenshot-settings-appearance-dark.png))
+- [Light Ceramic vs Obsidian Dark](docs/assets/en/showcase-light-dark.png)
+
+</details>
 
 ## Core philosophy and highlights
 
