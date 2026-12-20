@@ -21,42 +21,47 @@
 
 ## 界面展示
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-calendar-week-dark.png">
-    <img src="docs/assets/screenshot-calendar-week-light.png" alt="行板 · 校准矿物色周视图日历" width="100%">
-  </picture>
-</p>
-
-<details>
-  <summary>对比白瓷亮色与黑曜暗色</summary>
-  <br>
-  <table>
-    <tr>
-      <th width="50%">白瓷亮色</th>
-      <th width="50%">黑曜暗色</th>
-    </tr>
-    <tr>
-      <td width="50%"><a href="docs/assets/screenshot-calendar-week-light.png"><img src="docs/assets/screenshot-calendar-week-light.png" alt="白瓷亮色周视图日历" width="100%"></a></td>
-      <td width="50%"><a href="docs/assets/screenshot-calendar-week-dark.png"><img src="docs/assets/screenshot-calendar-week-dark.png" alt="黑曜暗色周视图日历" width="100%"></a></td>
-    </tr>
-  </table>
-</details>
+图片会跟随 GitHub 的亮色或暗色主题。
 
 <table>
   <tr>
-    <th width="33.3%">任务清单 · Tasks</th>
-    <th width="33.3%">习惯打卡 · Habits</th>
-    <th width="33.3%">沉浸专注 · Focus</th>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-calendar-week-dark.png">
+        <img src="docs/assets/screenshot-calendar-week-light.png" alt="行板周视图" width="100%">
+      </picture>
+      <sub><b>日历周视图</b></sub>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-tasks-dark.png">
+        <img src="docs/assets/screenshot-tasks-light.png" alt="任务" width="100%">
+      </picture>
+      <sub><b>任务</b></sub>
+    </td>
   </tr>
   <tr>
-    <td width="33.3%"><a href="docs/assets/screenshot-tasks-light.png"><img src="docs/assets/screenshot-tasks-light.png" alt="今日任务、智能筛选器与清单" width="100%"></a></td>
-    <td width="33.3%"><a href="docs/assets/screenshot-habits-light.png"><img src="docs/assets/screenshot-habits-light.png" alt="习惯打卡与月度记录" width="100%"></a></td>
-    <td width="33.3%"><a href="docs/assets/screenshot-focus-light.png"><img src="docs/assets/screenshot-focus-light.png" alt="运行中的番茄钟与专注记录" width="100%"></a></td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-habits-dark.png">
+        <img src="docs/assets/screenshot-habits-light.png" alt="习惯" width="100%">
+      </picture>
+      <sub><b>习惯</b></sub>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-focus-dark.png">
+        <img src="docs/assets/screenshot-focus-light.png" alt="专注" width="100%">
+      </picture>
+      <sub><b>专注</b></sub>
+    </td>
   </tr>
 </table>
 
-### 移动端工作台
+<details>
+<summary>更多截图</summary>
+
+**移动端**
 
 <p align="center">
   <a href="docs/assets/screenshot-mobile-tasks-light.png"><img src="docs/assets/screenshot-mobile-tasks-light.png" alt="移动端任务" width="24%"></a>
@@ -64,6 +69,14 @@
   <a href="docs/assets/screenshot-mobile-focus-light.png"><img src="docs/assets/screenshot-mobile-focus-light.png" alt="移动端专注计时" width="24%"></a>
   <a href="docs/assets/screenshot-mobile-habits-light.png"><img src="docs/assets/screenshot-mobile-habits-light.png" alt="移动端习惯打卡" width="24%"></a>
 </p>
+
+- 月历（[亮色](docs/assets/screenshot-calendar-month-light.png) · [暗色](docs/assets/screenshot-calendar-month-dark.png)）
+- 筛选器（[亮色](docs/assets/screenshot-filters-light.png) · [暗色](docs/assets/screenshot-filters-dark.png)）
+- 统计（[亮色](docs/assets/screenshot-stats-light.png) · [暗色](docs/assets/screenshot-stats-dark.png)）
+- 外观设置（[亮色](docs/assets/screenshot-settings-appearance-light.png) · [暗色](docs/assets/screenshot-settings-appearance-dark.png)）
+- [白瓷亮色与黑曜暗色对比](docs/assets/showcase-light-dark.png)
+
+</details>
 
 ## 理念与功能
 
