@@ -3,25 +3,28 @@
 </p>
 
 <p align="center">
-  <b>0 登录 · 0 部署 · 下载双击即用的本地优先日程、待办、专注与习惯工作台 — 原生内置 42 个 MCP 工具（Windows / Android / Web）</b>
+  <strong>把日历、待办、专注与习惯放进同一个本地优先工作台。</strong><br>
+  0 登录、0 部署，下载双击即用；需要跨设备时随时开启同步。
 </p>
 
 <p align="center">
-  <a href="https://github.com/jzhoucdt/DailyOS/stargazers"><img src="https://img.shields.io/github/stars/jzhoucdt/DailyOS?style=flat-square&logo=github&color=18181B" alt="GitHub 星标"></a>
-  <a href="https://github.com/jzhoucdt/DailyOS/releases/latest"><img src="https://img.shields.io/github/v/release/jzhoucdt/DailyOS?style=flat-square&color=18181B" alt="最新版本"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2E3440?style=flat-square" alt="AGPL-3.0 许可证"></a>
-  <a href="#下载与快速开始"><img src="https://img.shields.io/badge/本地优先-0%20登录双击即用-788DAB?style=flat-square" alt="本地优先，0 登录双击即用"></a>
-  <a href="#ai-智能体与-mcp"><img src="https://img.shields.io/badge/MCP-42%20tools-6E9D9B?style=flat-square" alt="42 个 MCP 工具"></a>
-  <a href="#下载与快速开始"><img src="https://img.shields.io/badge/Windows%20%7C%20Android%20%7C%20Web-ready-809987?style=flat-square" alt="支持 Windows、Android 与 Web"></a>
+  <a href="https://github.com/jzhoucdt/folven-day/stargazers"><img src="https://img.shields.io/github/stars/jzhoucdt/folven-day?style=flat-square&amp;logo=github&amp;color=18181B" alt="GitHub 星标"></a>
+  <a href="https://github.com/jzhoucdt/folven-day/releases/latest"><img src="https://img.shields.io/github/v/release/jzhoucdt/folven-day?style=flat-square&amp;color=18181B" alt="最新版本"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3F3F46?style=flat-square" alt="AGPL-3.0 许可证"></a>
+  <a href="#ai-智能体与-42-个原生-mcp-工具"><img src="https://img.shields.io/badge/MCP-42%20tools-48665D?style=flat-square" alt="42 个原生 MCP 工具"></a>
+  <a href="#下载与快速开始"><img src="https://img.shields.io/badge/Windows%20%7C%20Android%20%7C%20Web-ready-545F57?style=flat-square" alt="支持 Windows、Android 与 Web"></a>
 </p>
 
 <p align="center">
-  <strong><a href="#下载与快速开始">下载安装</a></strong> · <a href="#界面展示">界面展示</a> · <a href="#ai-智能体与-mcp">42 个 MCP 工具</a> · <a href="#可选自托管与升级保护">自托管部署</a> · <a href="./README.md">English</a>
+  <strong><a href="#下载与快速开始">下载安装</a></strong> · <a href="#界面展示">界面展示</a> · <a href="#0-登录--本地优先--多端同步">本地优先架构</a> · <a href="#ai-智能体与-42-个原生-mcp-工具">42 个 MCP 工具</a> · <a href="#可选自托管与升级保护">自托管部署</a> · <a href="./README.md">English</a>
 </p>
 
 ## 界面展示
 
-图片会跟随 GitHub 的亮色或暗色主题。
+<p align="center">
+  <img src="docs/assets/showcase-light-dark.png" alt="行板 · 白瓷亮色与黑曜暗色对比" width="100%"><br>
+  <sub>白瓷亮色 × 黑曜暗色 — 经校准的矿物色周视图日历。下方截图会自动跟随 GitHub 主题。</sub>
+</p>
 
 <table>
   <tr>
@@ -59,9 +62,7 @@
 </table>
 
 <details>
-<summary>更多截图</summary>
-
-**移动端**
+<summary>更多全屏与移动端截图</summary>
 
 <p align="center">
   <a href="docs/assets/screenshot-mobile-tasks-light.png"><img src="docs/assets/screenshot-mobile-tasks-light.png" alt="移动端任务" width="24%"></a>
@@ -74,54 +75,51 @@
 - 筛选器（[亮色](docs/assets/screenshot-filters-light.png) · [暗色](docs/assets/screenshot-filters-dark.png)）
 - 统计（[亮色](docs/assets/screenshot-stats-light.png) · [暗色](docs/assets/screenshot-stats-dark.png)）
 - 外观设置（[亮色](docs/assets/screenshot-settings-appearance-light.png) · [暗色](docs/assets/screenshot-settings-appearance-dark.png)）
-- [白瓷亮色与黑曜暗色对比](docs/assets/showcase-light-dark.png)
 
 </details>
 
-## 理念与功能
+## 0 登录 · 本地优先 · 多端同步
 
-| 亮点 | 功能 |
+<p align="center">
+  <img src="docs/assets/card-architecture.png" alt="0 登录、本地优先、自托管 Docker 与织野云多端同步架构" width="100%">
+</p>
+
+| 亮点 | 说明 |
 | --- | --- |
-| **本地优先，0 登录** | 打开应用即可在本机离线创建第一条任务，无需注册账号或部署服务。 |
-| **经校准的矿物色日历** | 支持年、月、多周、周、日、日程和时间线视图，可拖拽任务安排时间块。 |
-| **任务、专注、习惯与筛选器** | 用清单、标签、优先级和子任务整理待办，用番茄钟或正计时记录专注，随手打卡。按日期、优先级、状态、清单和标签组合筛选。 |
-| **三种同步模式** | 可将数据保留在本机，也可接入自托管服务或登录 Folven Cloud 跨设备同步。 |
-| **42 个原生 MCP 工具** | 兼容的 Claude、Cursor、Codex 和 ChatGPT 客户端可通过自托管服务或 Folven Cloud 接入 `daily_*` 工具。 |
-| **向后兼容** | 分阶段演进 API，在本地 IndexedDB 迁移前自动备份快照，运行旧客户端契约回归测试，并为桌面更新内置 `min_server_version` 防断连门槛。 [兼容性契约](AGENTS.md) |
+| **本机离线** | 打开应用即可直接规划日程，无需注册账号；每次 IndexedDB 结构升级前自动写入迁移前快照备份。 |
+| **自托管 Docker** | 部署到自己掌控的服务器，数据库与附件完全归你所有，不强制绑定云服务。 |
+| **织野云（Folven Cloud）** | 登录即可在 Windows、Android 与 Web 之间实时同步。 |
+| **经校准的矿物色日历** | 支持年、月、多周、周、日、日程与时间线视图，可拖拽任务排入时间块。 |
+| **向后兼容与升级保护** | 遵循 Expand → Migrate → Contract 演进与旧客户端契约回归测试，桌面更新内置 `min_server_version` 防断连门槛。 [兼容性契约](AGENTS.md) |
 
-## 下载与快速开始
+## 专注 × 习惯 × 视图
 
-下载最新版本。 [GitHub Releases](https://github.com/jzhoucdt/DailyOS/releases)
+<p align="center">
+  <img src="docs/assets/card-rhythm.png" alt="专注计时、习惯热力图与智能视图跨端体验" width="100%">
+</p>
 
-- **Windows 桌面端。** 双击单个 NSIS `.exe` 安装包（`FolvenDay-v1.0.0-windows-x64-setup.exe`）。采用 `currentUser` 按当前用户安装，升级无需 UAC 弹窗。更新器在后台静默预下载，就绪后支持一键重启更新，并通过 `min_server_version` 保护自托管用户的同步。
-- **Android。** 安装单个签名发布包（`FolvenDay-v1.0.0-android.apk`），打开应用即可直接进入本地模式。
-- **可选自托管。** 使用 Docker Compose 部署到自己管理的设备，数据库和上传文件完全归你掌控，不强制绑定云服务。 [Compose 配置](docker-compose.yml)
+| 能力 | 体验 |
+| --- | --- |
+| **番茄钟与正计时** | 将专注时段与任务关联，自动汇总每日与周度投入时长。 |
+| **习惯打卡与热力图** | 每日打卡追踪连续天数，在月度热力图与日志中回看节奏。 |
+| **智能筛选器与自定义主题** | 按日期、清单、标签、状态与优先级自由组合筛选，亮色与暗色支持独立配色预设。 |
 
-### 本地开发
+## AI 智能体与 42 个原生 MCP 工具
 
-安装 Node.js 20.19+（20.x）或 22.12+。克隆仓库，启动 Vite 即可开发本地 Web 工作区。
+<p align="center">
+  <img src="docs/assets/card-mcp.png" alt="AI 智能体通过 42 个原生 MCP 工具读取日程、更新任务、开启专注并打卡" width="100%">
+</p>
 
-```sh
-git clone https://github.com/jzhoucdt/DailyOS.git
-cd DailyOS/frontend
-npm ci
-npm run dev -- --host localhost --port 5173 --strictPort
-```
+服务端通过经过身份验证的 Streamable HTTP 端点 `/mcp/` 提供 42 个原生 `daily_*` 工具。支持 Claude、Cursor、Codex、ChatGPT 与 Gemini 等兼容 MCP 客户端，通过 OAuth 2.1 或个人访问令牌（PAT）认证。ChatGPT 等云端连接器需要公网可达的 HTTPS 地址。
 
-打开 `http://localhost:5173`。后端开发与测试需要 Python 3.12+。 [贡献指南](CONTRIBUTING.md)
-
-## AI 智能体与 MCP
-
-服务端通过经过身份验证的 Streamable HTTP 端点 `/mcp/` 提供 42 个原生 `daily_*` 工具。使用支持 MCP 的 Claude、Cursor、Codex 或 ChatGPT 客户端连接，通过 OAuth 2.1 或客户端支持的个人访问令牌（PAT）认证。ChatGPT 等云端连接器需要公网可达的 HTTPS 地址。
-
-在 **Cursor** 的 `mcp.json` 中加入下方配置，将示例地址换成你的服务端地址。在**设置 → MCP 访问令牌**生成令牌，查询授予 `read` 权限，修改还需 `write` 权限。用该令牌替换本地配置中的 `YOUR_DAILYOS_PAT`。
+如需使用 PAT，在**设置 → MCP 访问令牌**生成令牌，查询授予 `read` 权限，修改还需 `write` 权限。在 **Cursor** 的 `mcp.json` 中加入下方配置，将示例地址与令牌替换为你自己的值。
 
 ```json
 {
   "mcpServers": {
-    "dailyos": {
-      "url": "https://dailyos.example.com/mcp/",
-      "headers": { "Authorization": "Bearer YOUR_DAILYOS_PAT" }
+    "folven-day": {
+      "url": "https://folven-day.example.com/mcp/",
+      "headers": { "Authorization": "Bearer YOUR_FOLVEN_DAY_PAT" }
     }
   }
 }
@@ -151,6 +149,27 @@ flowchart LR
 
 在服务地址末尾加上 `?modules=tasks,calendar` 或 `?toolsets=tasks,calendar`，即可限定客户端能发现和调用的工具。若要使用 `daily_get_today`，请在列表中加上 `views`。 [完整工具列表与客户端配置](docs/mcp-setup.md) · [AI 智能体部署指南](docs/AI_AGENT_GUIDE.md)
 
+## 下载与快速开始
+
+从最新版本页面下载 Windows 安装包或 Android 发布包。 [GitHub Releases](https://github.com/jzhoucdt/folven-day/releases/latest)
+
+- **Windows 桌面端。** 双击单个 NSIS `.exe` 安装包（`FolvenDay-v1.0.0-windows-x64-setup.exe`）。采用 `currentUser` 按当前用户安装，升级无需 UAC 弹窗。更新器在后台静默预下载，就绪后支持一键重启更新，并通过 `min_server_version` 保护自托管用户的同步。
+- **Android。** 安装单个签名发布包（`FolvenDay-v1.0.0-android.apk`），打开应用即可直接进入本地模式。
+- **可选自托管。** 使用 Docker Compose 部署到自己掌控的设备，数据与文件完全由你管理。 [Compose 配置](docker-compose.yml)
+
+### 本地开发
+
+安装 Node.js 20.19+（20.x）或 22.12+，启动 Vite 即可运行本地 Web 工作台。
+
+```sh
+git clone https://github.com/jzhoucdt/folven-day.git
+cd folven-day/frontend
+npm ci
+npm run dev -- --host localhost --port 5173 --strictPort
+```
+
+打开 `http://localhost:5173`。后端开发与测试需要 Python 3.12+。 [贡献指南](CONTRIBUTING.md)
+
 ## 可选自托管与升级保护
 
 安装 Docker 和 Compose v2。在仓库根目录将 `.env.example` 复制为 `.env`，为 `POSTGRES_PASSWORD` 和 `JWT_SECRET` 分别生成独立的随机密钥并写入 `.env`，再启动服务并创建第一个管理员账号。 [自托管指南](docs/self-hosting.md)
@@ -170,7 +189,7 @@ docker compose exec api python -m app.cli create-user --username admin --admin
 <summary>发给 AI 编程智能体的一键部署提示词</summary>
 
 ```text
-请从 https://github.com/jzhoucdt/DailyOS 部署行板 · Folven Day。
+请从 https://github.com/jzhoucdt/folven-day 部署行板 · Folven Day。
 克隆仓库，阅读 docs/AI_AGENT_GUIDE.md，并检查 Docker 和网络环境。
 与我确认访问方式和 SIGNUP_MODE 注册策略，在部署主机上分别生成随机密钥，启动 Compose，
 再验证 Web、MCP 和 CLI 均可用。
@@ -191,4 +210,4 @@ docker compose exec api python -m app.cli create-user --username admin --admin
 
 行板 · Folven Day 按 [GNU AGPL-3.0](LICENSE) 开源。
 
-[项目仓库](https://github.com/jzhoucdt/DailyOS) · [参与贡献](CONTRIBUTING.md) · [安全披露](SECURITY.md) · [更新日志](CHANGELOG.md) · [第三方开源声明](THIRD_PARTY_NOTICES.md)
+[代码仓库](https://github.com/jzhoucdt/folven-day) · [贡献指南](CONTRIBUTING.md) · [安全披露](SECURITY.md) · [更新日志](CHANGELOG.md) · [第三方声明](THIRD_PARTY_NOTICES.md)

@@ -3,25 +3,28 @@
 </p>
 
 <p align="center">
-  <b>Zero-Login · Zero-Deployment · Local-first planner for calendar, tasks, focus &amp; habits — built AI-native with 42 MCP tools (Windows / Android / Web)</b>
+  <strong>Your calendar, tasks, focus, and habits in one local-first workspace.</strong><br>
+  Start offline without an account. Sync across devices when you’re ready.
 </p>
 
 <p align="center">
-  <a href="https://github.com/jzhoucdt/DailyOS/stargazers"><img src="https://img.shields.io/github/stars/jzhoucdt/DailyOS?style=flat-square&logo=github&color=18181B" alt="GitHub Stars"></a>
-  <a href="https://github.com/jzhoucdt/DailyOS/releases/latest"><img src="https://img.shields.io/github/v/release/jzhoucdt/DailyOS?style=flat-square&color=18181B" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2E3440?style=flat-square" alt="License AGPL-3.0"></a>
-  <a href="#download-and-quick-start"><img src="https://img.shields.io/badge/Local--First-0--Login-788DAB?style=flat-square" alt="Local-First, Zero-Login"></a>
-  <a href="#ai-agents-and-mcp"><img src="https://img.shields.io/badge/MCP-42%20tools-6E9D9B?style=flat-square" alt="42 MCP tools"></a>
-  <a href="#download-and-quick-start"><img src="https://img.shields.io/badge/Windows%20%7C%20Android%20%7C%20Web-ready-809987?style=flat-square" alt="Windows, Android and Web"></a>
+  <a href="https://github.com/jzhoucdt/folven-day/stargazers"><img src="https://img.shields.io/github/stars/jzhoucdt/folven-day?style=flat-square&amp;logo=github&amp;color=18181B" alt="GitHub stars"></a>
+  <a href="https://github.com/jzhoucdt/folven-day/releases/latest"><img src="https://img.shields.io/github/v/release/jzhoucdt/folven-day?style=flat-square&amp;color=18181B" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3F3F46?style=flat-square" alt="AGPL-3.0 license"></a>
+  <a href="#ai-agents-and-42-native-mcp-tools"><img src="https://img.shields.io/badge/MCP-42%20tools-48665D?style=flat-square" alt="42 native MCP tools"></a>
+  <a href="#download-and-quick-start"><img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Android%20%7C%20Web-545F57?style=flat-square" alt="Windows, Android, and Web"></a>
 </p>
 
 <p align="center">
-  <strong><a href="#download-and-quick-start">Download</a></strong> · <a href="#visual-showcase">Showcase</a> · <a href="#ai-agents-and-mcp">42 MCP Tools</a> · <a href="#optional-self-hosting-and-upgrade-safety">Self-Hosting</a> · <a href="./README_CN.md">简体中文</a>
+  <strong><a href="#download-and-quick-start">Download</a></strong> · <a href="#visual-showcase">Showcase</a> · <a href="#ai-agents-and-42-native-mcp-tools">MCP Tools</a> · <a href="#optional-self-hosting-and-upgrade-safety">Self-Hosting</a> · <a href="./README_CN.md">简体中文</a>
 </p>
 
 ## Visual Showcase
 
-Images follow your GitHub light or dark theme.
+<p align="center">
+  <img src="docs/assets/en/showcase-light-dark.png" alt="Folven Day in Pure White Ceramic and Obsidian" width="100%"><br>
+  <sub>Pure White Ceramic and Obsidian side by side. The gallery below follows your GitHub theme.</sub>
+</p>
 
 <table>
   <tr>
@@ -59,9 +62,7 @@ Images follow your GitHub light or dark theme.
 </table>
 
 <details>
-<summary>More screenshots</summary>
-
-**Mobile**
+<summary>More desktop &amp; mobile screenshots</summary>
 
 <p align="center">
   <a href="docs/assets/en/screenshot-mobile-tasks-light.png"><img src="docs/assets/en/screenshot-mobile-tasks-light.png" alt="Mobile tasks" width="24%"></a>
@@ -74,54 +75,51 @@ Images follow your GitHub light or dark theme.
 - Filters ([Light](docs/assets/en/screenshot-filters-light.png) · [Dark](docs/assets/en/screenshot-filters-dark.png))
 - Stats ([Light](docs/assets/en/screenshot-stats-light.png) · [Dark](docs/assets/en/screenshot-stats-dark.png))
 - Appearance settings ([Light](docs/assets/en/screenshot-settings-appearance-light.png) · [Dark](docs/assets/en/screenshot-settings-appearance-dark.png))
-- [Light Ceramic vs Obsidian Dark](docs/assets/en/showcase-light-dark.png)
 
 </details>
 
-## Core philosophy and highlights
+## Zero-Login · Local-First · Sync Anywhere
 
-| Highlight | What you can do |
+<p align="center">
+  <img src="docs/assets/en/card-architecture.png" alt="Local-first architecture with offline, self-hosted Docker, and Folven Cloud modes" width="100%">
+</p>
+
+| Highlight | How it works |
 | --- | --- |
-| **Local-first, zero-login** | Open the app and create your first task offline on your device, without creating an account or deploying a server. |
-| **Calibrated Mineral Calendar** | Switch between year, month, multi-week, week, day, agenda and timeline views. Drag and drop to time-block your day. |
-| **Tasks, focus, habits and filters** | Organize tasks with projects, tags, priorities and subtasks. Track focus with a Pomodoro timer or stopwatch, check in on habits, and combine filters by date, priority, status, project and tag. |
-| **Three sync modes** | Keep your workspace local, sync against your own server, or sign in to Folven Cloud for cross-device sync. |
-| **42 native MCP tools** | Connect compatible Claude, Cursor, Codex and ChatGPT clients to `daily_*` tools through your self-hosted server or Folven Cloud. |
-| **Backward compatibility** | Staged API evolution, pre-migration safety backups for local IndexedDB upgrades, golden legacy-client regression tests, and a `min_server_version` update gate for self-hosted users. [Compatibility contract](AGENTS.md) |
+| **Local Offline** | Open the app and plan offline. The workspace stays on your device and automatically snapshots IndexedDB before data migrations. |
+| **Self-Hosted Docker** | Sync across devices using your own server, with your database and uploads under your control. |
+| **Folven Cloud** | Sign in to sync in real time across Windows, Android, and Web. |
+| **Calibrated mineral calendar** | Drag tasks into time blocks and switch between year, month, multi-week, week, day, agenda, and timeline views. |
+| **Backward compatibility** | Staged API changes and legacy-client contract tests protect older clients. The optional `min_server_version` gate protects self-hosted sync during desktop updates. [Compatibility contract](AGENTS.md) |
 
-## Download and Quick Start
+## Focus × Habits × Views
 
-Download the latest release. [GitHub Releases](https://github.com/jzhoucdt/DailyOS/releases)
+<p align="center">
+  <img src="docs/assets/en/card-rhythm.png" alt="Focus timer, habit heatmap, and smart views across desktop and mobile" width="100%">
+</p>
 
-- **Windows desktop.** Double-click the single NSIS `.exe` installer (`FolvenDay-v1.0.0-windows-x64-setup.exe`). The `currentUser` install mode lets upgrades run without a UAC prompt. Updates pre-download silently in the background and apply with a one-click restart, subject to the self-hosted `min_server_version` gate.
-- **Android.** Install the single signed release APK (`FolvenDay-v1.0.0-android.apk`) and open the app straight into local mode.
-- **Optional self-hosting.** Run the Docker Compose stack on infrastructure you control. Keep ownership of your database and uploads without a cloud account. [Compose file](docker-compose.yml)
+| Feature | What you can do |
+| --- | --- |
+| **Pomodoro and stopwatch** | Tie focus sessions to tasks and review daily and weekly time totals. |
+| **Habit check-ins and streaks** | Track consecutive days and review consistency in the monthly heatmap. |
+| **Smart filters and themes** | Combine date, project, tag, status, and priority filters. Set independent palettes for light and dark mode. |
 
-### Local development
+## AI Agents and 42 Native MCP Tools
 
-Use Node.js 20.19+ (20.x) or 22.12+. Clone the repository and start Vite for the local web workspace.
-
-```sh
-git clone https://github.com/jzhoucdt/DailyOS.git
-cd DailyOS/frontend
-npm ci
-npm run dev -- --host localhost --port 5173 --strictPort
-```
-
-Open `http://localhost:5173`. The backend development and test setup requires Python 3.12+. [Contributing guide](CONTRIBUTING.md)
-
-## AI Agents and MCP
+<p align="center">
+  <img src="docs/assets/en/card-mcp.png" alt="An MCP agent checking the calendar, updating tasks, starting focus, and checking in on a habit" width="100%">
+</p>
 
 The authenticated Streamable HTTP endpoint at `/mcp/` exposes 42 native `daily_*` tools. Connect Claude, Cursor, Codex or ChatGPT through an MCP-capable client using OAuth 2.1 or a personal access token (PAT) where supported. Cloud-hosted connectors such as ChatGPT need a publicly reachable HTTPS endpoint.
 
-In **Cursor**, add this entry to `mcp.json` and use your server's URL. Create a PAT in **Settings → MCP access tokens**, grant `read` for queries, and add `write` to allow changes. Replace `YOUR_DAILYOS_PAT` in your local configuration.
+For a PAT, open **Settings → MCP access tokens** in Folven Day. Grant `read` for queries and add `write` for changes. In **Cursor**, add this entry to `mcp.json` and replace the example URL and token with your own.
 
 ```json
 {
   "mcpServers": {
-    "dailyos": {
-      "url": "https://dailyos.example.com/mcp/",
-      "headers": { "Authorization": "Bearer YOUR_DAILYOS_PAT" }
+    "folven-day": {
+      "url": "https://folven-day.example.com/mcp/",
+      "headers": { "Authorization": "Bearer YOUR_FOLVEN_DAY_PAT" }
     }
   }
 }
@@ -131,7 +129,7 @@ In **Windsurf**, use the same entry in `mcp_config.json` with `serverUrl` in pla
 
 ```mermaid
 flowchart LR
-  A["AI agent / MCP client"] -->|"Streamable HTTP with OAuth 2.1 or PAT"| B["行板 · Folven Day /mcp/"]
+  A["AI agent / MCP client"] -->|"Streamable HTTP with OAuth 2.1 or PAT"| B["Folven Day /mcp/"]
   B --> C["Sync API"]
   C --> P[("PostgreSQL")]
   C <--> D["Web"]
@@ -150,6 +148,27 @@ flowchart LR
 | **Total** | | **42** |
 
 Append `?modules=tasks,calendar` or `?toolsets=tasks,calendar` to limit the tools clients can discover and call. Include `views` to use `daily_get_today`. [Full tool list and MCP setup](docs/mcp-setup.md) · [AI agent guide](docs/AI_AGENT_GUIDE.md)
+
+## Download and Quick Start
+
+Get the Windows installer or Android APK from the latest release. [GitHub Releases](https://github.com/jzhoucdt/folven-day/releases/latest)
+
+- **Windows.** Double-click `FolvenDay-v1.0.0-windows-x64-setup.exe`. The NSIS installer runs in `currentUser` mode, so updates apply without a UAC prompt. Updates download silently in the background and apply with a one-click restart, subject to the self-hosted `min_server_version` gate.
+- **Android.** Install the signed `FolvenDay-v1.0.0-android.apk` and open the app to start in local mode.
+- **Optional self-hosting.** Run the Docker Compose stack on your own infrastructure. [Compose file](docker-compose.yml)
+
+### Local development
+
+Use Node.js 20.19+ (20.x) or 22.12+ to start the local web workspace.
+
+```sh
+git clone https://github.com/jzhoucdt/folven-day.git
+cd folven-day/frontend
+npm ci
+npm run dev -- --host localhost --port 5173 --strictPort
+```
+
+Open `http://localhost:5173`. Backend development and tests require Python 3.12+. [Contributing guide](CONTRIBUTING.md)
 
 ## Optional Self-Hosting and Upgrade Safety
 
@@ -170,7 +189,7 @@ When `latest.json` declares `min_server_version`, the Windows updater checks the
 <summary>One-click deployment prompt for an AI coding agent</summary>
 
 ```text
-Deploy 行板 · Folven Day from https://github.com/jzhoucdt/DailyOS.
+Deploy Folven Day from https://github.com/jzhoucdt/folven-day.
 Clone the repository, read docs/AI_AGENT_GUIDE.md, and check my Docker and network setup.
 Confirm where I want to access the app from and which SIGNUP_MODE to use. Generate separate
 secrets on the deployment host, start the Compose stack, and verify Web, MCP and CLI access.
@@ -189,6 +208,6 @@ Thanks to the LINUX DO community for trying the app and sharing feedback.
 
 ## License
 
-行板 · Folven Day is open source under [GNU AGPL-3.0](LICENSE).
+Folven Day is open source under [GNU AGPL-3.0](LICENSE).
 
-[Repository](https://github.com/jzhoucdt/DailyOS) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Repository](https://github.com/jzhoucdt/folven-day) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
