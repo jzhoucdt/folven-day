@@ -1,1 +1,2 @@
 APP_VERSION = "0.2.8"
+API_VERSION = "v1"

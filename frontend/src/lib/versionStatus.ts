@@ -50,15 +50,16 @@ export interface ServerInfo {
 }
 
 /**
- * Reads the server version from healthz, then auth/config. Never throws.
+ * Reads the server version from v1 health, healthz, then auth/config. Never throws.
  * Network errors / non-200 responses (request rejects) mean "unknown"; a JSON object without `version` means "legacy".
  */
 export async function fetchServerInfo(request: VersionRequest): Promise<ServerInfo> {
   let legacy = false;
-  for (const path of ['/api/v1/healthz', '/api/v1/auth/config']) {
+  for (const path of ['/api/v1/health', '/api/v1/healthz', '/api/v1/auth/config']) {
     try {
       const body = await request(path);
-      const version = normalizeVersion((body as { version?: unknown } | null)?.version);
+      const record = body as { version?: unknown; server_version?: unknown } | null;
+      const version = normalizeVersion(record?.server_version ?? record?.version);
       if (version) return { version, legacy: false };
       if (body && typeof body === 'object' && !Array.isArray(body)) legacy = true;
     } catch { /* unreachable or non-200: try the next endpoint */ }

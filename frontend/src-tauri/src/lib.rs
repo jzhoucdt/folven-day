@@ -52,7 +52,7 @@ fn set_desktop_locale(app: AppHandle, locale: String) -> Result<(), String> {
         tray.set_menu(Some(menu)).map_err(|error| error.to_string())?;
     }
     for (label, title) in [
-        (MAIN_LABEL, desktop_text(is_zh, "日序 · DailyOS", "DailyOS")),
+        (MAIN_LABEL, desktop_text(is_zh, "行板 · Folven Day", "Folven Day")),
         (WIDGET_LABEL, desktop_text(is_zh, "DailyOS 桌面小组件", "DailyOS Desktop Widget")),
         (REMINDER_LABEL, desktop_text(is_zh, "DailyOS 提醒", "DailyOS Reminders")),
     ] {
@@ -702,102 +702,109 @@ fn install_task_reminder_actions(app: &AppHandle) -> tauri_plugin_notification::
     })
 }
 
-fn configured_update_endpoint() -> Result<Option<Url>, String> {
-    let Ok(endpoint) = std::env::var("DAILYOS_UPDATER_ENDPOINT") else {
-        return Ok(None);
-    };
-    let parsed = Url::parse(&endpoint).map_err(|error| error.to_string())?;
-    if parsed.scheme() != "https" {
-        return Err("更新服务必须使用 HTTPS".to_string());
+const DEFAULT_UPDATE_ENDPOINTS: [&str; 2] = [
+    "https://dl.jzhou.zj.cn/dailyos/latest.json",
+    "https://github.com/jzhoucdt/DailyOS/releases/latest/download/latest.json",
+];
+
+fn configured_update_endpoints() -> Result<Vec<Url>, String> {
+    if let Ok(endpoint) = std::env::var("DAILYOS_UPDATER_ENDPOINT") {
+        if let Ok(parsed) = Url::parse(&endpoint) {
+            if parsed.scheme() == "https" {
+                return Ok(vec![parsed]);
+            }
+        }
     }
-    Ok(Some(parsed))
+    DEFAULT_UPDATE_ENDPOINTS.iter().map(|endpoint| Url::parse(endpoint).map_err(|error| error.to_string())).collect()
 }
 
 fn normalize_release(mut release: serde_json::Value) -> Result<serde_json::Value, String> {
-    let object = release
-        .as_object_mut()
-        .ok_or_else(|| "更新服务返回了无效的发布信息".to_string())?;
+    let object = release.as_object_mut().ok_or_else(|| "Update service returned invalid release metadata".to_string())?;
     if object.contains_key("platforms") {
+        if !object.contains_key("min_server_version") {
+            if let Some(value) = object.remove("minServerVersion") { object.insert("min_server_version".to_string(), value); }
+        }
         return Ok(release);
     }
-
-    let version = object
-        .remove("version")
-        .or_else(|| object.remove("version_name"))
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .ok_or_else(|| "更新信息缺少版本号".to_string())?;
-    let download_url = object
-        .remove("url")
-        .or_else(|| object.remove("download_url"))
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .ok_or_else(|| "更新信息缺少安装包地址".to_string())?;
-    let signature = object
-        .get("signature")
-        .and_then(|value| value.as_str())
-        .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| "更新信息缺少安装包签名".to_string())?
-        .to_owned();
-    let notes = object
-        .remove("notes")
-        .or_else(|| object.remove("changelog"))
-        .unwrap_or(serde_json::Value::Null);
-    let pub_date = object
-        .remove("pub_date")
-        .or_else(|| object.remove("created_at"))
-        .unwrap_or(serde_json::Value::Null);
-
-    Url::parse(&download_url)
-        .map_err(|error| error.to_string())?
-        .scheme()
-        .eq("https")
-        .then_some(())
-        .ok_or_else(|| "安装包地址必须使用 HTTPS".to_string())?;
-
-    Ok(serde_json::json!({
-        "version": version,
-        "url": download_url,
-        "signature": signature,
-        "notes": notes,
-        "pub_date": pub_date,
-    }))
+    let version = object.remove("version").or_else(|| object.remove("version_name")).and_then(|value| value.as_str().map(str::to_owned)).ok_or_else(|| "Update metadata is missing a version".to_string())?;
+    let download_url = object.remove("url").or_else(|| object.remove("download_url")).and_then(|value| value.as_str().map(str::to_owned)).ok_or_else(|| "Update metadata is missing a package URL".to_string())?;
+    let signature = object.get("signature").and_then(|value| value.as_str()).filter(|value| !value.trim().is_empty()).ok_or_else(|| "Update metadata is missing a package signature".to_string())?.to_owned();
+    let notes = object.remove("notes").or_else(|| object.remove("changelog")).unwrap_or(serde_json::Value::Null);
+    let pub_date = object.remove("pub_date").or_else(|| object.remove("created_at")).unwrap_or(serde_json::Value::Null);
+    let min_server_version = object.remove("min_server_version").or_else(|| object.remove("minServerVersion")).unwrap_or(serde_json::Value::Null);
+    Url::parse(&download_url).map_err(|error| error.to_string())?.scheme().eq("https").then_some(()).ok_or_else(|| "Update package URL must use HTTPS".to_string())?;
+    Ok(serde_json::json!({"version": version, "url": download_url, "signature": signature, "notes": notes, "pub_date": pub_date, "min_server_version": min_server_version}))
 }
 
-async fn fetch_update(app: &AppHandle) -> Result<Option<Update>, String> {
-    let Some(endpoint) = configured_update_endpoint()? else { return Ok(None); };
-    let response = reqwest::Client::new()
-        .get(endpoint.clone())
-        .send()
-        .await
-        .map_err(|error| format!("无法连接更新服务: {error}"))?;
-    if response.status() == reqwest::StatusCode::NO_CONTENT
-        || response.status() == reqwest::StatusCode::NOT_FOUND
-    {
-        return Ok(None);
+#[derive(Clone, Serialize)]
+struct DesktopUpdateMeta { version: String, notes: String, pub_date: String, min_server_version: Option<String>, endpoint: String }
+
+#[derive(Clone, Serialize)]
+struct DesktopUpdateReady { version: String, notes: String, pub_date: String, min_server_version: Option<String>, ready: bool }
+
+struct StagedUpdate { update: Update, bytes: Vec<u8>, meta: DesktopUpdateMeta }
+type PendingDesktopUpdate = Mutex<Option<StagedUpdate>>;
+
+fn release_metadata(raw: &serde_json::Value, update: &Update, endpoint: &Url) -> DesktopUpdateMeta {
+    let string_field = |names: &[&str]| names.iter().find_map(|name| raw.get(*name).and_then(|value| value.as_str()).map(str::to_owned));
+    DesktopUpdateMeta {
+        version: update.version.clone(),
+        notes: string_field(&["notes", "changelog"]).unwrap_or_default(),
+        pub_date: string_field(&["pub_date", "pubDate", "created_at"]).unwrap_or_default(),
+        min_server_version: string_field(&["min_server_version", "minServerVersion"]),
+        endpoint: endpoint.to_string(),
     }
-    let response = response
-        .error_for_status()
-        .map_err(|error| format!("更新服务请求失败: {error}"))?;
-    let release = response
-        .json::<serde_json::Value>()
-        .await
-        .map_err(|error| format!("无法读取更新信息: {error}"))?;
-    let manifest = normalize_release(release)?;
-    let updater = app
-        .updater_builder()
-        .endpoints(vec![endpoint])
-        .map_err(|error| error.to_string())?
-        .build()
-        .map_err(|error| error.to_string())?;
-    updater
-        .restore_update(manifest)
-        .map_err(|error| error.to_string())
+}
+
+async fn fetch_update(app: &AppHandle) -> Result<Option<(Update, DesktopUpdateMeta)>, String> {
+    let endpoints = configured_update_endpoints()?;
+    let client = reqwest::Client::new();
+    let mut last_error = None;
+    for endpoint in endpoints {
+        let response = match client.get(endpoint.clone()).send().await { Ok(response) => response, Err(error) => { last_error = Some(format!("Unable to connect to update service: {error}")); continue; } };
+        if response.status() == reqwest::StatusCode::NO_CONTENT || response.status() == reqwest::StatusCode::NOT_FOUND || !response.status().is_success() { last_error = Some(format!("Update service returned status {}", response.status())); continue; }
+        let release = match response.json::<serde_json::Value>().await { Ok(release) => release, Err(error) => { last_error = Some(format!("Unable to read update metadata: {error}")); continue; } };
+        let manifest = match normalize_release(release.clone()) { Ok(manifest) => manifest, Err(error) => { last_error = Some(error); continue; } };
+        let updater = match app.updater_builder().endpoints(vec![endpoint.clone()]) { Ok(builder) => match builder.build() { Ok(updater) => updater, Err(error) => { last_error = Some(error.to_string()); continue; } }, Err(error) => { last_error = Some(error.to_string()); continue; } };
+        match updater.restore_update(manifest) { Ok(Some(update)) => { let meta = release_metadata(&release, &update, &endpoint); return Ok(Some((update, meta))); }, Ok(None) => return Ok(None), Err(error) => last_error = Some(error.to_string()) }
+    }
+    match last_error { Some(error) => Err(error), None => Ok(None) }
+}
+
+#[tauri::command]
+async fn check_desktop_update(app: AppHandle) -> Result<Option<DesktopUpdateMeta>, String> {
+    // Development builds keep a placeholder public key. Treat updater restoration failures as
+    // an unavailable update so a background check never crashes or surfaces a native dialog.
+    match fetch_update(&app).await {
+        Ok(update) => Ok(update.map(|(_, meta)| meta)),
+        Err(_) => Ok(None),
+    }
+}
+
+#[tauri::command]
+async fn predownload_desktop_update(app: AppHandle) -> Result<DesktopUpdateReady, String> {
+    let (update, meta) = fetch_update(&app).await?.ok_or_else(|| "No desktop update is available".to_string())?;
+    let bytes = update.download(|_, _| {}, || {}).await.map_err(|error| format!("Unable to download update: {error}"))?;
+    let ready = DesktopUpdateReady { version: meta.version.clone(), notes: meta.notes.clone(), pub_date: meta.pub_date.clone(), min_server_version: meta.min_server_version.clone(), ready: true };
+    let pending = app.try_state::<PendingDesktopUpdate>().ok_or_else(|| "Pending update state is unavailable".to_string())?;
+    *pending.lock().map_err(|_| "Pending update state is unavailable".to_string())? = Some(StagedUpdate { update, bytes, meta });
+    Ok(ready)
+}
+
+#[tauri::command]
+fn install_predownloaded_update(app: AppHandle) -> Result<(), String> {
+    let pending = app.try_state::<PendingDesktopUpdate>().ok_or_else(|| "Pending update state is unavailable".to_string())?;
+    let staged = pending.lock().map_err(|_| "Pending update state is unavailable".to_string())?.take().ok_or_else(|| "No predownloaded update is ready".to_string())?;
+    let StagedUpdate { update, bytes, meta: _meta } = staged;
+    update.install(bytes).map_err(|error| format!("Unable to install update: {error}"))?;
+    app.restart();
 }
 
 #[tauri::command]
 async fn check_for_updates(app: AppHandle, silent: Option<bool>) -> Result<Option<String>, String> {
     let is_zh = desktop_is_zh(&app);
     let ok = desktop_text(is_zh, "确定", "OK").to_string();
-    let Some(update) = fetch_update(&app).await? else {
+    let Some((update, _meta)) = fetch_update(&app).await? else {
         if silent.unwrap_or_default() {
             return Ok(None);
         }
@@ -850,12 +857,14 @@ fn trusted_release_url(input: &str) -> Option<Url> {
     if host == "github.com" && url.query().is_some() {
         return None;
     }
-    if path.contains("%2f") || path.contains("%5c") {
+    if path.contains("%2f") || path.contains("%5c") || path.contains("%2e") {
         return None;
     }
     let trusted = match host.as_str() {
         "github.com" => path == "/jzhoucdt/dailyos/releases"
             || path.starts_with("/jzhoucdt/dailyos/releases/"),
+        "dl.jzhou.zj.cn" => path == "/dailyos/latest.json"
+            || (path.starts_with("/dailyos/") && !path.contains("..")),
         "objects.githubusercontent.com" | "release-assets.githubusercontent.com" => true,
         _ => false,
     };
@@ -945,15 +954,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "updates" => {
                 let handle = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(error) = check_for_updates(handle.clone(), None).await {
-                        eprintln!("DailyOS update check failed: {error}");
-                        let is_zh = desktop_is_zh(&handle);
-                        let _ = handle
-                            .dialog()
-                            .message(desktop_text(is_zh, "无法检查更新，请稍后重试。", "Could not check for updates. Try again later."))
-                            .title(desktop_text(is_zh, "检查更新失败", "Update Check Failed"))
-                            .buttons(MessageDialogButtons::OkCustom(desktop_text(is_zh, "确定", "OK").to_string()))
-                            .blocking_show();
+                    if let Err(error) = check_desktop_update(handle).await {
+                        eprintln!("Folven Day update check failed: {error}");
                     }
                 });
             }
@@ -1095,12 +1097,16 @@ pub fn run() {
             set_reminder_window_height,
             list_desktop_reminder_cards,
             reminder_card_action,
+            check_desktop_update,
+            predownload_desktop_update,
+            install_predownloaded_update,
             check_for_updates,
             open_trusted_release_url
         ])
         .setup(|app| {
             app.manage(Mutex::new(load_state(app.handle())));
             app.manage(Mutex::<ReminderStack>::default());
+            app.manage(PendingDesktopUpdate::new(None));
             app.manage(DesktopLocale(AtomicBool::new(false)));
             build_tray(app.handle())?;
             install_window_handlers(app.handle());
@@ -1287,7 +1293,7 @@ mod reminder_geometry_tests {
 
 #[cfg(test)]
 mod release_url_tests {
-    use super::trusted_release_url;
+    use super::{normalize_release, trusted_release_url};
 
     #[test]
     fn accepts_public_dailyos_release_hosts() {
@@ -1296,6 +1302,8 @@ mod release_url_tests {
             "https://github.com/jzhoucdt/DailyOS/releases/download/v1.0/DailyOS.msi",
             "https://objects.githubusercontent.com/releases/download/file?token=public",
             "https://release-assets.githubusercontent.com/releases/file?token=public",
+            "https://dl.jzhou.zj.cn/dailyos/latest.json",
+            "https://dl.jzhou.zj.cn/dailyos/windows/latest.json",
         ] {
             assert!(trusted_release_url(url).is_some(), "{url}");
         }
@@ -1313,9 +1321,29 @@ mod release_url_tests {
             "https://github.com/jzhoucdt/DailyOS/releases/../archive",
             "https://github.com/jzhoucdt/DailyOS/releases/tag%2fother",
             "https://untrusted.example/releases",
+            "https://dl.jzhou.zj.cn/other/latest.json",
+            "https://dl.jzhou.zj.cn/dailyos/%2e%2e/other.json",
+            "http://dl.jzhou.zj.cn/dailyos/latest.json",
         ] {
             assert!(trusted_release_url(url).is_none(), "{url}");
         }
+    }
+
+    #[test]
+    fn extracts_min_server_version_from_release_manifests() {
+        let tauri = serde_json::json!({
+            "version": "0.3.0",
+            "min_server_version": "0.2.9",
+            "platforms": { "windows-x86_64": { "url": "https://dl.jzhou.zj.cn/dailyos/app.exe", "signature": "sig" } }
+        });
+        assert_eq!(normalize_release(tauri).unwrap()["min_server_version"], "0.2.9");
+        let flat = serde_json::json!({
+            "version": "0.3.0",
+            "url": "https://dl.jzhou.zj.cn/dailyos/app.exe",
+            "signature": "sig",
+            "minServerVersion": "0.2.9"
+        });
+        assert_eq!(normalize_release(flat).unwrap()["min_server_version"], "0.2.9");
     }
 }
 
@@ -1332,5 +1360,16 @@ mod csp_config_tests {
         assert!(!script_src.contains("'unsafe-inline'"));
         assert!(script_src.contains("alicdn.com"));
         assert!(!csp.contains("https:;") && !csp.contains("http:;"));
+    }
+
+    #[test]
+    fn updater_configuration_uses_nsis_and_ordered_endpoints() {
+        let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["bundle"]["targets"], serde_json::json!(["nsis"]));
+        assert_eq!(config["bundle"]["windows"]["nsis"]["installMode"], "currentUser");
+        assert_eq!(config["plugins"]["updater"]["windows"]["installMode"], "passive");
+        let endpoints = config["plugins"]["updater"]["endpoints"].as_array().unwrap();
+        assert_eq!(endpoints[0], "https://dl.jzhou.zj.cn/dailyos/latest.json");
+        assert_eq!(endpoints[1], "https://github.com/jzhoucdt/DailyOS/releases/latest/download/latest.json");
     }
 }

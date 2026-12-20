@@ -46,15 +46,16 @@ describe('classifyVersions', () => {
 });
 
 describe('fetchServerVersion', () => {
-  it('prefers healthz and falls back to auth/config', async () => {
+  it('probes health, healthz, then auth/config', async () => {
     const calls: string[] = [];
     const version = await fetchServerVersion(async (path) => {
       calls.push(path);
+      if (path.endsWith('/health')) throw new Error('down');
       if (path.endsWith('healthz')) throw new Error('down');
       return { version: 'v0.1.11' };
     });
     expect(version).toBe('0.1.11');
-    expect(calls).toEqual(['/api/v1/healthz', '/api/v1/auth/config']);
+    expect(calls).toEqual(['/api/v1/health', '/api/v1/healthz', '/api/v1/auth/config']);
   });
   it('resolves null (never throws) when no endpoint reports a version', async () => {
     expect(await fetchServerVersion(async () => ({ status: 'ok' }))).toBeNull();
@@ -86,7 +87,7 @@ describe('legacy (pre-0.1.10) server', () => {
       return { auth_mode: 'local' };
     });
     expect(info).toEqual({ version: null, legacy: true });
-    expect(paths).toEqual(['/api/v1/healthz', '/api/v1/auth/config']);
+    expect(paths).toEqual(['/api/v1/health', '/api/v1/healthz', '/api/v1/auth/config']);
   });
   it('fetchServerInfo: network errors / non-200 (request rejects) are unknown, not legacy', async () => {
     expect(await fetchServerInfo(async () => { throw new Error('offline'); })).toEqual({ version: null, legacy: false });
@@ -96,6 +97,7 @@ describe('legacy (pre-0.1.10) server', () => {
   it('fetchServerInfo: a reported version always wins over legacy', async () => {
     const info = await fetchServerInfo(async (path) => {
       if (path.endsWith('healthz')) return { status: 'ok' };
+      if (path.endsWith('/health')) return { status: 'ok' };
       return { version: 'v0.1.11' };
     });
     expect(info).toEqual({ version: '0.1.11', legacy: false });
