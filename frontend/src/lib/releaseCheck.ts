@@ -24,6 +24,7 @@ export interface ReleaseCheckOptions {
 }
 
 export const RELEASE_CACHE_KEY = 'dailyos-latest-release-cache';
+export const AUTO_RELEASE_CHECK_KEY = 'dailyos-auto-release-check';
 export const RELEASE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const GITHUB_LATEST_API = 'https://api.github.com/repos/jzhoucdt/DailyOS/releases/latest';
 export const GITEE_LATEST_API = 'https://gitee.com/api/v5/repos/jzhoucdt/DailyOS/releases/latest';
@@ -31,6 +32,11 @@ export const GITHUB_RELEASES_PAGE = 'https://github.com/jzhoucdt/DailyOS/release
 export const GITEE_RELEASES_PAGE = 'https://gitee.com/jzhoucdt/DailyOS/releases';
 
 const DEFAULT_TIMEOUT_MS = 6000;
+
+/** Remote update checks are opt-in. Manual checks can still bypass this preference. */
+export function isAutomaticReleaseCheckEnabled(): boolean {
+  try { return globalThis.localStorage?.getItem(AUTO_RELEASE_CHECK_KEY) === 'true'; } catch { return false; }
+}
 
 interface CacheEntry {
   release: LatestRelease;

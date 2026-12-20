@@ -4,9 +4,13 @@ import hashlib
 import hmac
 import re
 import secrets
+import asyncio
+from contextlib import asynccontextmanager
+from typing import AsyncIterator
+from weakref import WeakKeyDictionary
 
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Project, User
@@ -15,6 +19,60 @@ from app.services.sync_engine import record_change
 ITERATIONS = 600_000
 DUMMY_HASH = f"pbkdf2_sha256${ITERATIONS}${'0' * 32}${'0' * 64}"
 DEFAULT_PROJECT_NAMES = ("课程", "自主学习", "科研", "家教·工作", "生活", "复盘")
+
+
+_sqlite_seat_locks: WeakKeyDictionary[object, asyncio.Lock] = WeakKeyDictionary()
+
+
+class SeatLimitReachedError(Exception):
+    """Raised when an account creation or activation would exceed the configured cap."""
+
+
+@asynccontextmanager
+async def seat_limit_guard(
+    session: AsyncSession, max_seats: int | None, *, sqlite_immediate: bool = False,
+) -> AsyncIterator[None]:
+    """Serialize SQLite seat checks through the transaction that creates the user."""
+    if max_seats is None:
+        yield
+        return
+
+    if session.get_bind().dialect.name == "postgresql":
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_key)"),
+            {"lock_key": 0x4441494C594F53},
+        )
+        yield
+        return
+
+    if session.get_bind().dialect.name != "sqlite":
+        yield
+        return
+
+    engine = session.get_bind()
+    lock = _sqlite_seat_locks.get(engine)
+    if lock is None:
+        lock = asyncio.Lock()
+        _sqlite_seat_locks[engine] = lock
+    async with lock:
+        # Reserve SQLite's writer slot before reading the seat count. This also
+        # serializes workers that use separate engines or processes.
+        if sqlite_immediate and not session.in_transaction():
+            await session.execute(text("BEGIN IMMEDIATE"))
+        else:
+            await session.execute(text("UPDATE users SET id = id WHERE 0"))
+        yield
+
+
+async def enforce_seat_limit(session: AsyncSession, max_seats: int | None) -> None:
+    """Check active seats under the transaction's serialization lock."""
+    if max_seats is None:
+        return
+    active_count = await session.scalar(
+        select(func.count(User.id)).where(User.is_active.is_(True))
+    )
+    if active_count >= max_seats:
+        raise SeatLimitReachedError("Seat limit reached")
 
 
 def _derive(password: str, salt: str) -> str:

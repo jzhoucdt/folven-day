@@ -6,7 +6,11 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(), start: vi.fn(), syncNow: vi.fn(),
   dbClose: vi.fn(), dbDelete: vi.fn(async () => undefined), dbOpen: vi.fn(async () => undefined),
   outboxEntries: [] as { entityType: string; entityId: string; status: string }[],
-  entityRows: new Map<string, { userId?: string }>(),
+  entityRows: new Map<string, { userId?: string; version?: number; id?: string }>(),
+  safetyBackup: vi.fn(async (options: { reason: string }) => ({
+    id: 'backup-owner-switch', createdAt: new Date().toISOString(), reason: options.reason,
+    entityCounts: {}, unsyncedCount: 1, entities: {}, outbox: [], syncMeta: [], ownerUserId: null,
+  })),
   appearanceReset: vi.fn(), customReset: vi.fn(), languageReset: vi.fn(),
 }));
 
@@ -25,12 +29,16 @@ vi.mock('./storage/db', () => ({
     close: mocks.dbClose,
     delete: mocks.dbDelete,
     open: mocks.dbOpen,
+    transaction: async (_mode: string, _tables: unknown[], callback: () => Promise<unknown>) => callback(),
+    entityTables: { tags: { toArray: async () => [...mocks.entityRows.values()] } },
     outbox: {
       where: () => ({ equals: () => ({ toArray: async () => mocks.outboxEntries }) }),
+      toArray: async () => mocks.outboxEntries,
     },
     entityTable: () => ({ get: async (id: string) => mocks.entityRows.get(id) }),
   },
 }));
+vi.mock('./storage/safetyBackup', () => ({ createLocalSafetyBackup: mocks.safetyBackup }));
 vi.mock('./storage/syncEngine', () => ({
   syncEngine: { stop: mocks.stop, start: mocks.start, syncNow: mocks.syncNow },
 }));
@@ -52,6 +60,7 @@ describe('session lifecycle', () => {
     mocks.dbOpen.mockClear();
     mocks.outboxEntries = [];
     mocks.entityRows.clear();
+    mocks.safetyBackup.mockClear();
     localStorage.clear();
     sessionStorage.clear();
     vi.stubGlobal('indexedDB', {});
@@ -113,14 +122,33 @@ describe('session lifecycle', () => {
     expect(lifecycle.hasRevocationNotice()).toBe(true);
   });
 
-  it('wipes the previous owner cache before accepting another account', async () => {
+  it('backs up local data before wiping on an owner switch and publishes an unsynced notice', async () => {
     const lifecycle = await import('./sessionLifecycle');
     localStorage.setItem(lifecycle.cacheOwnerKey, 'account-a');
+    mocks.entityRows.set('owned-a', { id: 'owned-a', userId: 'account-a', version: 2 });
+    mocks.outboxEntries = [{ entityType: 'tag', entityId: 'owned-a', status: 'conflict' }];
     mocks.userId = 'account-b';
     await lifecycle.ensureCacheOwner('account-b');
+    expect(mocks.safetyBackup).toHaveBeenCalledWith(expect.objectContaining({
+      reason: 'owner-switch', previousOwnerUserId: 'account-a', nextOwnerUserId: 'account-b',
+    }), expect.anything());
     expect(mocks.dbDelete).toHaveBeenCalledOnce();
     expect(localStorage.getItem(lifecycle.cacheOwnerKey)).toBe('account-b');
+    expect(lifecycle.getLastCacheSwitchNotice()).toMatchObject({
+      backupId: 'backup-owner-switch', previousOwnerUserId: 'account-a', nextOwnerUserId: 'account-b',
+      entityCount: 1, unsyncedCount: 1,
+    });
     expect(mocks.start).toHaveBeenCalled();
+  });
+
+  it('retains unowned or current-user rows when the stored cache owner is missing', async () => {
+    const lifecycle = await import('./sessionLifecycle');
+    mocks.entityRows.set('owned-a', { id: 'owned-a', userId: 'account-a', version: 0 });
+    mocks.userId = 'account-a';
+    await lifecycle.ensureCacheOwner('account-a');
+    expect(mocks.dbDelete).not.toHaveBeenCalled();
+    expect(localStorage.getItem(lifecycle.cacheOwnerKey)).toBe('account-a');
+    expect(mocks.safetyBackup).not.toHaveBeenCalled();
   });
 
   it('keeps a retained cache when the same user signs back in', async () => {

@@ -40,6 +40,7 @@ describe('AuthView single sign-on', () => {
       if (path.endsWith('/providers')) return { oidc: { enabled: mocks.enabled, display_name: 'Team Login' } };
       if (path.endsWith('/exchange')) return { access_token: 'a', refresh_token: 'r', user: { id: 'sso-user' } };
     });
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -49,6 +50,7 @@ describe('AuthView single sign-on', () => {
     await act(async () => root.unmount());
     container.remove();
     window.history.replaceState(null, '', '/');
+    vi.restoreAllMocks();
   });
 
   it('discovers providers and adds no sign-in control when OIDC is disabled', async () => {
@@ -56,6 +58,14 @@ describe('AuthView single sign-on', () => {
     expect(mocks.request).toHaveBeenCalledWith('/api/v1/auth/providers', expect.objectContaining({ auth: false }));
     expect(container.querySelector('a')).toBeNull();
     expect(container.textContent).not.toContain('Team Login');
+  });
+
+  it('does not probe auth config or OIDC providers for an unconfigured server on cold boot', async () => {
+    const runtime = await import('../../runtime');
+    vi.spyOn(runtime.apiClient, 'getConfiguredBaseUrl').mockReturnValue('');
+    await act(async () => root.render(<AuthView />));
+    expect(mocks.request).not.toHaveBeenCalled();
+    expect(container.querySelector<HTMLInputElement>('input[autocomplete=url]')?.value).toBe(window.location.origin);
   });
 
   it('shows the configured provider and forwards the invite entered in the signup form', async () => {

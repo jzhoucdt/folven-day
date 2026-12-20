@@ -31,7 +31,14 @@ from app.core.security import (
 from app.db.models import DeviceSession, InviteCode, McpToken, SmsOtpCode, User
 from app.db.session import get_session
 
-from app.services.accounts import authenticate_password, create_account, seed_projects
+from app.services.accounts import (
+    SeatLimitReachedError,
+    authenticate_password,
+    create_account,
+    enforce_seat_limit,
+    seed_projects,
+    seat_limit_guard,
+)
 from app.services.password_login import verify_login_password
 from app.services.sync_engine import acquire_user_sync_lock
 from app.ws.hub import hub
@@ -160,12 +167,16 @@ def _request_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
-async def _get_or_create_user(session: AsyncSession, phone: str, *, allow_create: bool) -> User:
+async def _get_or_create_user(
+    session: AsyncSession, phone: str, *, allow_create: bool, max_seats: int | None = None,
+) -> User:
     user = await session.scalar(select(User).where(User.phone_e164 == phone))
     if user is not None:
         return user
     if not allow_create:
         raise HTTPException(400, "Invalid verification code")
+
+    await enforce_seat_limit(session, max_seats)
 
     insert = postgres_insert if session.get_bind().dialect.name == "postgresql" else sqlite_insert
     user = await session.scalar(
@@ -417,11 +428,18 @@ async def verify_code(
     if consume_result.rowcount != 1:
         await session.rollback()
         raise HTTPException(status_code=400, detail="Invalid or expired verification code")
-    user = await _get_or_create_user(session, phone, allow_create=settings.signup_mode == "open")
-    # `_new_login_session` commits OTP consumption and session together.
-    return await _new_login_session(
-        request, session, user, payload.device_name, payload.platform, _request_ip(request), payload.client_id,
-    )
+    try:
+        async with seat_limit_guard(session, settings.max_seats):
+            user = await _get_or_create_user(
+                session, phone, allow_create=settings.signup_mode == "open", max_seats=settings.max_seats,
+            )
+            # `_new_login_session` commits OTP consumption and session together.
+            return await _new_login_session(
+                request, session, user, payload.device_name, payload.platform, _request_ip(request), payload.client_id,
+            )
+    except SeatLimitReachedError:
+        await session.rollback()
+        raise HTTPException(403, "Seat limit reached") from None
 
 
 @router.post("/login")
@@ -447,24 +465,30 @@ async def setup(
     payload: SetupRequest, request: Request, session: AsyncSession = Depends(get_session),
 ) -> dict:
     # Serialize the empty-table check with other setups and all user inserts, including the CLI.
-    if session.get_bind().dialect.name == "sqlite":
-        await session.execute(text("BEGIN IMMEDIATE"))
-    else:
-        await session.execute(text("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE"))
-    if not await _needs_setup(session):
-        raise HTTPException(403, "Initial setup already completed")
-
     try:
-        user = await create_account(
-            session, username=payload.username, email=payload.email, password=payload.password, is_admin=True,
-        )
+        async with seat_limit_guard(
+            session, request.app.state.settings.max_seats, sqlite_immediate=True,
+        ):
+            if session.get_bind().dialect.name == "sqlite" and not session.in_transaction():
+                await session.execute(text("BEGIN IMMEDIATE"))
+            elif session.get_bind().dialect.name != "sqlite":
+                await session.execute(text("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE"))
+            if not await _needs_setup(session):
+                raise HTTPException(403, "Initial setup already completed")
+            await enforce_seat_limit(session, request.app.state.settings.max_seats)
+            user = await create_account(
+                session, username=payload.username, email=payload.email, password=payload.password, is_admin=True,
+            )
+            # Commit the account, its default projects and the login session together.
+            return await _new_login_session(
+                request, session, user, payload.device_name, payload.platform, _request_ip(request), payload.client_id,
+            )
+    except SeatLimitReachedError:
+        await session.rollback()
+        raise HTTPException(403, "Seat limit reached") from None
     except ValueError as error:
+        await session.rollback()
         raise HTTPException(422, str(error)) from None
-
-    # Commit the account, its default projects and the login session together.
-    return await _new_login_session(
-        request, session, user, payload.device_name, payload.platform, _request_ip(request), payload.client_id,
-    )
 
 
 async def _consume_invite(session: AsyncSession, code: str) -> UUID:
@@ -507,16 +531,23 @@ async def signup(
         raise HTTPException(400, "An invite code is required")
     await _check_captcha(request, payload.captcha_verify_param)
     try:
-        async with session.begin():
+        async with seat_limit_guard(session, settings.max_seats, sqlite_immediate=True):
+            await enforce_seat_limit(session, settings.max_seats)
             invite_id = await _consume_invite(session, code) if settings.signup_mode == "invite" else None
             user = await create_account(
                 session, username=payload.username, email=payload.email, password=payload.password,
             )
             user.invited_by_code_id = invite_id
             response = AuthUserResponse.from_user(user)
+            await session.commit()
+    except SeatLimitReachedError:
+        await session.rollback()
+        raise HTTPException(403, "Seat limit reached") from None
     except ValueError as error:
+        await session.rollback()
         raise HTTPException(422, str(error)) from None
     except IntegrityError:
+        await session.rollback()
         raise HTTPException(409, "That username or email is already in use") from None
     return response
 

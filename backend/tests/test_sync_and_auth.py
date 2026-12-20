@@ -432,8 +432,9 @@ def test_sync_applies_offline_edits_after_creation_in_the_same_batch(tmp_path):
         assert retry.status_code == 200, retry.text
         retry_results = retry.json()["results"]
         assert retry_results[:-1] == results
-        assert retry_results[-1]["status"] == "applied"
-        assert retry_results[-1]["version"] == 4
+        assert retry_results[-1]["status"] == "conflict"
+        assert retry_results[-1]["reason"] == "version_mismatch"
+        assert retry_results[-1]["version"] == 3
         assert retry_results[-1]["entity"]["title"] == "Edited offline"
         assert retry_results[-1]["entity"]["start_at"] == start_at
 
@@ -527,9 +528,11 @@ def test_sync_push_pull_idempotency_conflict_and_tombstone(tmp_path):
             "payload": {"name": "过期客户端修改"},
         }
         stale_result = client.post("/api/v1/sync/push", json={"mutations": [conflict]}, headers=headers).json()["results"][0]
-        assert stale_result["status"] == "applied"
-        assert stale_result["version"] == 2
-        assert stale_result["entity"]["name"] == "过期客户端修改"
+        assert stale_result["status"] == "conflict"
+        assert stale_result["reason"] == "version_mismatch"
+        assert stale_result["version"] == 1
+        assert stale_result["entity"]["name"] == "首次离线项目"
+        assert client.post("/api/v1/sync/push", json={"mutations": [conflict]}, headers=headers).json()["results"][0] == stale_result
 
         deletion = {
             "client_mutation_id": str(uuid4()),
@@ -552,6 +555,8 @@ def test_sync_push_pull_idempotency_conflict_and_tombstone(tmp_path):
         tombstone = client.post("/api/v1/sync/push", json={"mutations": [restore_without_flag]}, headers=headers).json()["results"][0]
         assert tombstone["status"] == "conflict"
         assert tombstone["reason"] == "deleted"
+        assert tombstone["version"] == deleted["version"]
+        assert tombstone["entity"]["deleted_at"] == deleted["entity"]["deleted_at"]
 
         second_entity = {
             "client_mutation_id": str(uuid4()),
@@ -569,9 +574,9 @@ def test_sync_push_pull_idempotency_conflict_and_tombstone(tmp_path):
         delete_changes = [change for change in pull.json()["changes"] if change["op"] == "delete"]
         assert delete_changes
         assert isinstance(delete_changes[0].get("deleted_at"), str) and delete_changes[0]["deleted_at"]
-        assert pull.json()["has_more"] is True
+        assert pull.json()["has_more"] is False
         next_pull = client.get(f"/api/v1/sync/pull?since_seq={pull.json()['latest_seq']}", headers=headers)
-        assert len(next_pull.json()["changes"]) == 1
+        assert next_pull.json()["changes"] == []
         snapshot = client.get("/api/v1/sync/snapshot", headers=headers)
         assert snapshot.status_code == 200
         assert "project" in snapshot.json()["entities"]
@@ -582,6 +587,70 @@ def test_sync_push_pull_idempotency_conflict_and_tombstone(tmp_path):
         stale_pull = client.get("/api/v1/sync/pull?since_seq=2", headers=headers)
         assert stale_pull.status_code == 410
         assert stale_pull.json()["detail"] == "resync_required"
+
+
+def test_sync_rejects_stale_versions_for_upserts_and_deletes(tmp_path):
+    with _client(tmp_path) as client:
+        _, headers = _login(client)
+        push_url = "/api/v1/sync/push"
+        task_id = str(uuid4())
+        create = {
+            "client_mutation_id": str(uuid4()),
+            "entity_type": "task",
+            "entity_id": task_id,
+            "op": "upsert",
+            "base_version": 0,
+            "payload": {"title": "Version one"},
+        }
+        created = client.post(push_url, headers=headers, json={"mutations": [create]}).json()["results"][0]
+        update = {
+            **create,
+            "client_mutation_id": str(uuid4()),
+            "base_version": created["version"],
+            "payload": {"title": "Version two"},
+        }
+        current = client.post(push_url, headers=headers, json={"mutations": [update]}).json()["results"][0]
+        assert current["status"] == "applied"
+        assert current["version"] == 2
+        cursor = client.get("/api/v1/sync/pull", headers=headers).json()["latest_seq"]
+
+        for op in ("upsert", "delete"):
+            for stale_version in (None, 0, 1, 3):
+                mutation = {
+                    **create,
+                    "client_mutation_id": str(uuid4()),
+                    "op": op,
+                    "base_version": stale_version,
+                    "payload": {"title": "Stale overwrite"} if op == "upsert" else {},
+                }
+                response = client.post(push_url, headers=headers, json={"mutations": [mutation]})
+                assert response.status_code == 200, response.text
+                result = response.json()["results"][0]
+                assert result == {
+                    "client_mutation_id": mutation["client_mutation_id"],
+                    "status": "conflict",
+                    "reason": "version_mismatch",
+                    "version": current["version"],
+                    "entity": current["entity"],
+                }
+                replay = client.post(push_url, headers=headers, json={"mutations": [mutation]})
+                assert replay.json()["results"][0] == result
+
+        snapshot = client.get("/api/v1/sync/snapshot", headers=headers).json()
+        (stored,) = [row for row in snapshot["entities"]["task"] if row["id"] == task_id]
+        assert stored["title"] == "Version two"
+        assert stored["version"] == current["version"]
+        assert client.get("/api/v1/sync/pull", params={"since_seq": cursor}, headers=headers).json()["changes"] == []
+
+        matching = {
+            **update,
+            "client_mutation_id": str(uuid4()),
+            "base_version": current["version"],
+            "payload": {"title": "Version three"},
+        }
+        result = client.post(push_url, headers=headers, json={"mutations": [matching]}).json()["results"][0]
+        assert result["status"] == "applied"
+        assert result["version"] == current["version"] + 1
 
 
 def test_sync_tombstones_a_physically_missing_habit_with_active_history(tmp_path):
@@ -631,9 +700,10 @@ def test_sync_rejects_invalid_missing_and_deleted_habit_checkins_without_rolling
     with _client(tmp_path) as client:
         _, headers = _login(client)
 
-        def mutation(entity_type, entity_id, payload, op="upsert"):
+        def mutation(entity_type, entity_id, payload, op="upsert", base_version=None):
             return {"client_mutation_id": str(uuid4()), "entity_type": entity_type,
-                    "entity_id": str(entity_id), "op": op, "payload": payload}
+                    "entity_id": str(entity_id), "op": op, "payload": payload,
+                    "base_version": base_version}
 
         def push(*mutations):
             response = client.post("/api/v1/sync/push", json={"mutations": mutations}, headers=headers)
@@ -642,8 +712,9 @@ def test_sync_rejects_invalid_missing_and_deleted_habit_checkins_without_rolling
 
         deleted_id, active_id = uuid4(), uuid4()
         habit = {"name": "Walk", "frequency_json": {"type": "daily"}}
-        assert push(mutation("habit", deleted_id, habit))[0]["status"] == "applied"
-        assert push(mutation("habit", deleted_id, {}, op="delete"))[0]["status"] == "applied"
+        created, = push(mutation("habit", deleted_id, habit))
+        assert created["status"] == "applied"
+        assert push(mutation("habit", deleted_id, {}, op="delete", base_version=created["version"]))[0]["status"] == "applied"
 
         def checkin(parent):
             return mutation("habit_checkin", uuid4(), {"habit_id": str(parent),

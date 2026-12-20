@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers, UploadFile as MultipartUploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -34,7 +34,8 @@ from app.services.sync_engine import acquire_user_sync_lock, commit_entity
 router = APIRouter(prefix="/files", tags=["files"])
 _SAFE_FILENAME = re.compile(r"[^A-Za-z0-9._-]+")
 _CHUNK_SIZE = 1024 * 1024
-_AVATAR_BODY_MAX_BYTES = AVATAR_MAX_BYTES + 64 * 1024
+_UPLOAD_MULTIPART_OVERHEAD_BYTES = 64 * 1024
+_AVATAR_BODY_MAX_BYTES = AVATAR_MAX_BYTES + _UPLOAD_MULTIPART_OVERHEAD_BYTES
 _AVATAR_TOO_LARGE = "Avatar exceeds the 5 MiB size limit"
 
 
@@ -138,11 +139,21 @@ async def _save_upload(
     async for chunk in _chunks(file):
         digest.update(chunk)
         size += len(chunk)
+        max_upload_bytes = request.app.state.settings.max_upload_bytes
+        if max_upload_bytes is not None and size > max_upload_bytes:
+            raise HTTPException(413, "Upload exceeds the configured per-file size limit")
     await file.seek(0)
     original = Path(file.filename or "upload").name
     settings: Settings = request.app.state.settings
     # Keep accounting and persistence in the same per-user write transaction.
     await acquire_user_sync_lock(session, user.id)
+    max_user_storage_bytes = settings.max_user_storage_bytes
+    if max_user_storage_bytes is not None:
+        stored_bytes = await session.scalar(select(func.coalesce(func.sum(Attachment.size_bytes), 0)).where(
+            Attachment.user_id == user.id, Attachment.deleted_at.is_(None),
+        )) or 0
+        if stored_bytes + size > max_user_storage_bytes:
+            raise HTTPException(413, "User attachment storage limit exceeded")
     content_type = file.content_type or "application/octet-stream"
     file_id = uuid4()
     if avatar and settings.avatar_oss_enabled:
@@ -197,6 +208,14 @@ async def upload_file(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
+    max_upload_bytes = request.app.state.settings.max_upload_bytes
+    content_length = request.headers.get("content-length")
+    if max_upload_bytes is not None and content_length:
+        try:
+            if int(content_length) > max_upload_bytes + _UPLOAD_MULTIPART_OVERHEAD_BYTES:
+                raise HTTPException(413, "Upload exceeds the configured per-file size limit")
+        except ValueError:
+            raise HTTPException(400, "Invalid Content-Length") from None
     attachment = await _save_upload(request, file, user, session, task_id)
     try:
         await acquire_user_sync_lock(session, user.id)

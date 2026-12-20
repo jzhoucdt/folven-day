@@ -4,6 +4,7 @@ import type {
   SyncChange, SyncEntities, SyncEntityType, SyncPullResponse, VersionedEntity,
 } from '../types/domain';
 import { db, type DailyOSDB, type OutboxEntry } from './db';
+import { createLocalSafetyBackup } from './safetyBackup';
 import { decodeEntity, encodeEntity, wireEntityTypes } from './syncWire';
 import { WebSocketClient, type SyncSocketEvent } from './webSocketClient';
 import { isDemoMode } from '../demo/demoMode';
@@ -314,7 +315,6 @@ export class SyncEngine {
 
   private async flush(signal?: AbortSignal): Promise<void> {
     await this.purgeDirtyTags();
-    if (await this.purgeLegacyOutbox()) await this.pull(signal);
     for (;;) {
       // A successor needs the server version of its predecessor before its first send.
       const heads = new Map<string, OutboxEntry>();
@@ -387,16 +387,6 @@ export class SyncEngine {
             continue;
           } else if (result && (result.status === 'conflict' ||
               ['invalid_entity', 'invalid_op', 'not_found', 'mutation_id_conflict'].includes(result.status))) {
-            if (result.status === 'conflict' && ['focus_already_active', 'habit_already_checked_in'].includes(result.reason ?? '')) {
-              const table = this.db.entityTable(entry.entityType);
-              const local = await table.get(entry.entityId);
-              if (local?.version === 0) {
-                await table.delete(entry.entityId);
-                await this.db.outbox.where('[entityType+entityId]').equals([entry.entityType, entry.entityId]).delete();
-                this.syncNow();
-                continue;
-              }
-            }
             await this.db.outbox.update(entry.queueId!, {
               status: result.status === 'conflict' ? 'conflict' : 'failed',
               conflictVersion: result.version ?? (result.change && changeVersion(result.change)),
@@ -472,7 +462,6 @@ export class SyncEngine {
   private async prepareAtStartup(): Promise<void> {
     try {
       await this.purgeDirtyTags();
-      if (await this.purgeLegacyOutbox()) await this.pullDelta();
       if (this.lifecycle && (isDemoMode() || globalThis.navigator?.onLine !== false)) this.schedule(0);
     } catch (error) {
       this.onError?.(error);
@@ -482,23 +471,14 @@ export class SyncEngine {
 
   private async purgeDirtyTags(): Promise<void> {
     await this.db.transaction('rw', this.db.tags, this.db.outbox, this.db.syncMeta, async () => {
-      const entries = await this.db.outbox.filter(isDirtyTagUpsert).delete();
-      const tags = await this.db.tags.filter((tag) => !hasTagName(tag.name)).delete();
-      if (entries || tags) await this.db.syncMeta.put({ id: 'sync', lastSeq: 0 });
+      const entriesToRemove = await this.db.outbox.filter((entry) =>
+        entry.status === 'pending' && isDirtyTagUpsert(entry)).toArray();
+      const removableIds = new Set(entriesToRemove.map((entry) => entry.entityId));
+      await this.db.outbox.bulkDelete(entriesToRemove.map((entry) => entry.queueId!));
+      const tagsToRemove = await this.db.tags.filter((tag) => !hasTagName(tag.name) && removableIds.has(tag.id)).primaryKeys();
+      await this.db.tags.bulkDelete(tagsToRemove);
+      if (entriesToRemove.length > 0 || tagsToRemove.length > 0) await this.db.syncMeta.put({ id: 'sync', lastSeq: 0 });
     });
-  }
-
-  private async purgeLegacyOutbox(): Promise<boolean> {
-    let removed = false;
-    await this.db.transaction('rw', this.db.outbox, this.db.syncMeta, async () => {
-      const legacy = await this.db.outbox.filter((entry) => entry.status === 'conflict' || entry.status === 'failed').toArray();
-      if (legacy.length === 0) return;
-      removed = true;
-      await this.db.outbox.bulkDelete(legacy.map((entry) => entry.queueId!));
-      await this.db.syncMeta.put({ id: 'sync', lastSeq: 0 });
-      this.initialPull = true;
-    });
-    return removed;
   }
 
   private async pull(signal?: AbortSignal): Promise<void> {
@@ -547,29 +527,45 @@ export class SyncEngine {
   }
 
   private async commitChanges(page: SyncPullResponse, snapshot: boolean): Promise<void> {
+    if (snapshot) {
+      const [entityCounts, outboxCount] = await Promise.all([
+        Promise.all(Object.values(this.db.entityTables).map((table) => table.count())),
+        this.db.outbox.count(),
+      ]);
+      if (entityCounts.some((count) => count > 0) || outboxCount > 0) {
+        await createLocalSafetyBackup({ reason: 'pre-snapshot-reconcile', ownerUserId: this.api.getUserId() }, this.db);
+      }
+    }
     await this.db.transaction('rw', [this.db.syncMeta, this.db.outbox, ...Object.values(this.db.entityTables)], async () => {
       if (!snapshot && ((await this.db.syncMeta.get('sync'))?.lastSeq ?? 0) > page.lastSeq) return;
-      const pending = new Map<string, OutboxEntry>();
+      const protectedEntries = new Map<string, OutboxEntry[]>();
       await this.db.outbox.each((entry) => {
-        if (entry.status !== 'pending') return;
+        if (entry.status !== 'pending' && entry.status !== 'conflict' && entry.status !== 'failed') return;
         const key = entityKey(entry);
-        if (!pending.has(key)) pending.set(key, entry);
+        const entries = protectedEntries.get(key) ?? [];
+        entries.push(entry);
+        protectedEntries.set(key, entries);
       });
       if (snapshot) {
         for (const entityType of Object.keys(this.db.entityTables) as SyncEntityType[]) {
           const table = this.db.entityTable(entityType);
-          const keys = await table.toCollection().primaryKeys();
-          await table.bulkDelete(keys.filter((entityId) => !pending.has(entityKey({ entityType, entityId }))));
+          const rows = await table.toArray();
+          await table.bulkDelete(rows.filter((entity) =>
+            entity.version !== 0 && !protectedEntries.has(entityKey({ entityType, entityId: entity.id })))
+            .map((entity) => entity.id));
         }
       }
       for (const change of page.changes) {
         const key = entityKey(change);
-        const entry = pending.get(key);
-        if (entry) {
-          entry.remoteChange = latestChange(entry.remoteChange, change);
-          await this.db.outbox.update(entry.queueId!, { remoteChange: entry.remoteChange });
+        const entries = protectedEntries.get(key);
+        if (entries?.length) {
+          for (const entry of entries) {
+            const remoteChange = latestChange(entry.remoteChange, change);
+            await this.db.outbox.update(entry.queueId!, { remoteChange });
+          }
         } else {
-          await this.applyChange(change);
+          const local = await this.db.entityTable(change.entityType).get(change.entityId);
+          if (local?.version !== 0) await this.applyChange(change);
         }
       }
       await this.db.syncMeta.put({ id: 'sync', lastSeq: page.lastSeq });

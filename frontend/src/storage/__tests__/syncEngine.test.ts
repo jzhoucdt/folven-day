@@ -170,7 +170,7 @@ describe('SyncEngine', () => {
     }
   });
 
-  it('removes an optimistic focus session when another device already started one', async () => {
+  it('preserves a local focus session and its conflict when another device already started one', async () => {
     const clientMutationId = await engine.enqueueMutation({
       entityType: 'focusSession', entityId: 'focus-loser', op: 'upsert',
       payload: { userId: 'user-1', status: 'running', mode: 'stopwatch' },
@@ -182,8 +182,8 @@ describe('SyncEngine', () => {
       client_mutation_id: clientMutationId, status: 'conflict', reason: 'focus_already_active',
     }] }));
     await engine.pushOutbox();
-    expect(await db.focusSessions.get('focus-loser')).toBeUndefined();
-    expect(await db.outbox.count()).toBe(0);
+    expect(await db.focusSessions.get('focus-loser')).toMatchObject({ status: 'paused', version: 0 });
+    expect(await db.outbox.toArray()).toMatchObject([{ status: 'conflict' }, { status: 'pending' }]);
   });
 
   it('preserves conflicting local edits and acknowledges independent mutations in the same batch', async () => {
@@ -214,13 +214,18 @@ describe('SyncEngine', () => {
     ]);
   });
 
-  it('purges legacy conflicts before pushing and pulls from the beginning', async () => {
+  it('preserves existing conflicts and failed outbox entries across startup and sync cycles', async () => {
     await db.syncMeta.put({ id: 'sync', lastSeq: 82 });
     await db.tags.put(tagRecord('tag-legacy'));
     await db.outbox.add({
       clientMutationId: 'legacy-conflict', entityType: 'tag', entityId: 'tag-legacy', op: 'upsert',
       baseVersion: 2, payload: { name: 'stale local name' }, createdAt: new Date().toISOString(),
       status: 'conflict', retryCount: 0,
+    });
+    await db.outbox.add({
+      clientMutationId: 'legacy-failed', entityType: 'tag', entityId: 'tag-legacy', op: 'upsert',
+      baseVersion: 2, payload: { name: 'another local name' }, createdAt: new Date().toISOString(),
+      status: 'failed', retryCount: 2,
     });
     fetcher.mockResolvedValueOnce(Response.json({ lastSeq: 9, changes: [{
       entityType: 'tag', entityId: 'tag-legacy', op: 'upsert',
@@ -229,12 +234,72 @@ describe('SyncEngine', () => {
 
     await engine.pushOutbox();
 
-    expect(fetcher.mock.calls.map(([input]) => String(input))).toEqual([
-      `${baseUrl}/api/v1/sync/pull?since_seq=0`,
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await db.outbox.toArray()).toMatchObject([
+      { clientMutationId: 'legacy-conflict', status: 'conflict' },
+      { clientMutationId: 'legacy-failed', status: 'failed' },
     ]);
-    expect(await db.outbox.count()).toBe(0);
-    expect(await db.tags.get('tag-legacy')).toMatchObject({ version: 4, name: 'server name' });
-    expect(await db.syncMeta.get('sync')).toEqual({ id: 'sync', lastSeq: 9 });
+    expect(await db.tags.get('tag-legacy')).toMatchObject({ name: 'Planning' });
+  });
+
+  it('snapshots local data before reconciliation and protects all unresolved and version-zero rows', async () => {
+    const { getLatestLocalSafetyBackup } = await import('../safetyBackup');
+    for (const status of ['pending', 'conflict', 'failed'] as const) {
+      const entityId = `protected-${status}`;
+      await db.tags.put({ ...tagRecord(entityId), version: status === 'pending' ? 0 : 2, name: `local ${status}` });
+      await db.outbox.add({
+        clientMutationId: `mutation-${status}`, entityType: 'tag', entityId, op: 'upsert', baseVersion: 2,
+        payload: { name: `local ${status}` }, createdAt: new Date().toISOString(), status, retryCount: 0,
+      });
+    }
+    await db.tags.put({ ...tagRecord('version-zero-only'), version: 0, name: 'local only' });
+    await db.tags.put(tagRecord('stale-server-row'));
+    fetcher.mockResolvedValueOnce(Response.json({ latest_seq: 17, entities: { tags: [
+      { ...tagRecord('protected-pending'), version: 5, name: 'server pending' },
+      { ...tagRecord('protected-conflict'), version: 6, name: 'server conflict' },
+      { ...tagRecord('protected-failed'), version: 7, name: 'server failed' },
+      tagRecord('server-row'),
+    ] } }));
+
+    await engine.refreshSnapshot();
+
+    expect(await db.tags.get('stale-server-row')).toBeUndefined();
+    expect(await db.tags.get('version-zero-only')).toMatchObject({ name: 'local only', version: 0 });
+    expect(await db.tags.get('protected-pending')).toMatchObject({ name: 'local pending', version: 0 });
+    expect(await db.tags.get('protected-conflict')).toMatchObject({ name: 'local conflict', version: 2 });
+    expect(await db.tags.get('protected-failed')).toMatchObject({ name: 'local failed', version: 2 });
+    expect(await db.tags.get('server-row')).toMatchObject({ name: 'Planning' });
+    expect(await db.outbox.toArray()).toMatchObject([
+      { status: 'pending', remoteChange: { payload: { version: 5 } } },
+      { status: 'conflict', remoteChange: { payload: { version: 6 } } },
+      { status: 'failed', remoteChange: { payload: { version: 7 } } },
+    ]);
+    const backup = await getLatestLocalSafetyBackup();
+    expect(backup).toMatchObject({
+      reason: 'pre-snapshot-reconcile', entityCounts: { tag: 5 }, outbox: expect.any(Array),
+      entities: { tag: expect.arrayContaining([expect.objectContaining({ id: 'protected-pending', name: 'local pending' })]) },
+    });
+    await db.close();
+    await db.delete();
+    expect(await getLatestLocalSafetyBackup()).toMatchObject({ id: backup?.id, reason: 'pre-snapshot-reconcile' });
+    await db.open();
+  });
+
+  it('stores a version-mismatch server entity on a conflict without replacing local edits', async () => {
+    const clientMutationId = await engine.enqueueMutation({
+      entityType: 'tag', entityId: 'tag-conflict', op: 'upsert', payload: { ...tagFields, name: 'local edit' },
+    });
+    const remote = { ...tagRecord('tag-conflict'), version: 8, name: 'server state' };
+    fetcher.mockResolvedValueOnce(Response.json({ results: [{
+      client_mutation_id: clientMutationId, status: 'conflict', reason: 'version_mismatch', version: 8, entity: remote,
+    }] }));
+
+    await engine.pushOutbox();
+
+    expect(await db.tags.get('tag-conflict')).toMatchObject({ name: 'local edit', version: 0 });
+    expect(await db.outbox.where('clientMutationId').equals(clientMutationId).first()).toMatchObject({
+      status: 'conflict', conflictVersion: 8, remoteChange: { entityId: 'tag-conflict', payload: remote },
+    });
   });
 
   it('converges a merged tag UUID and rewrites task references from the server entity', async () => {

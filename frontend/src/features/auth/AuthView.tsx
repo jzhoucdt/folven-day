@@ -111,6 +111,7 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
   const [captchaReset, setCaptchaReset] = useState(0);
   const [feedback, setFeedback] = useState<{ error: boolean; message: MessageKey }>();
   const configRequest = useRef<AbortController | undefined>(undefined);
+  const serverEdited = useRef(false);
   const sms = config?.auth_mode === 'sms';
   const setup = config?.needs_setup === true && !isDemoMode();
   const signupMode = config?.signup_mode ?? (config?.allow_signup ? 'open' : 'closed');
@@ -145,9 +146,10 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
   }
 
   useEffect(() => {
-    if (server) void connect(server).catch(() => undefined);
+    const configuredServer = apiClient.getConfiguredBaseUrl();
+    if (configuredServer && navigator.onLine !== false) void connect(configuredServer).catch(() => undefined);
     return () => configRequest.current?.abort();
-    // Check the saved address at mount. Address edits are checked on blur or submit.
+    // Only connect to a stored server at startup. Address edits are checked on blur or submit.
   }, []);
 
   async function authenticate(action: 'send' | 'login' | 'signup', token?: string) {
@@ -275,6 +277,7 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
             <span>{t('auth.serverAddress')}</span>
             <input className={input} inputMode="url" autoComplete="url" spellCheck={false} autoCapitalize="none"
               placeholder="https://dailyos.example.com" value={server} disabled={busy || aliyun.opening} onChange={(event) => {
+                serverEdited.current = true;
                 configRequest.current?.abort();
                 setServer(event.target.value);
                 setConfig(undefined);
@@ -285,7 +288,7 @@ export function AuthView({ oidcError, oidcPending = false }: { oidcError?: Messa
                 setPassword('');
                 setFeedback(undefined);
               }} onBlur={() => {
-                if (!config && server.trim()) void connect(server).catch((error: unknown) => {
+                if (serverEdited.current && !config && server.trim()) void connect(server).catch((error: unknown) => {
                   if (!(error instanceof DOMException && error.name === 'AbortError')) setFeedback({ error: true, message: authErrorKey(error) });
                 });
               }} />

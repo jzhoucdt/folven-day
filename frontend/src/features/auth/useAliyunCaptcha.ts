@@ -92,7 +92,9 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
     return request;
   }, []);
 
-  useEffect(() => { void ensureConfig(); }, [ensureConfig]);
+  useEffect(() => {
+    if (active) void ensureConfig();
+  }, [active, ensureConfig]);
 
   // Preload SDK quietly in the background when enabled so clicking feels instant.
   useEffect(() => {

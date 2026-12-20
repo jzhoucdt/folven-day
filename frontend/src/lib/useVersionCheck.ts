@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { APP_VERSION } from './appUpdater';
 import { apiClient } from './apiClient';
+import { isDemoMode } from '../demo/demoMode';
 import { runVersionCheck, type VersionCheckResult } from './versionCheck';
 
 const request = (path: string) => apiClient.request<unknown>(path, { auth: false, cache: 'no-store' });
@@ -10,7 +11,11 @@ const sessionChecks: Partial<Record<'full' | 'server', Promise<VersionCheckResul
 /** Automatic checks share one promise per session (and the 24h localStorage cache); `force` bypasses both. */
 export function checkVersions(force = false, serverOnly = false): Promise<VersionCheckResult> {
   const mode = serverOnly ? 'server' : 'full';
-  if (force || !sessionChecks[mode]) sessionChecks[mode] = runVersionCheck({ client: APP_VERSION, request, force, serverOnly });
+  if (force || !sessionChecks[mode]) {
+    const hasServerConnection = Boolean(apiClient.getConfiguredBaseUrl() || apiClient.getAccessToken());
+    const serverCheckAllowed = force || (!isDemoMode() && navigator.onLine !== false && hasServerConnection);
+    sessionChecks[mode] = runVersionCheck({ client: APP_VERSION, request, force, serverOnly, serverCheckAllowed });
+  }
   return sessionChecks[mode]!;
 }
 

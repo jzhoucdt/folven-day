@@ -1,5 +1,6 @@
 import { apiClient } from './lib/apiClient';
 import { db } from './storage/db';
+import { createLocalSafetyBackup } from './storage/safetyBackup';
 import { syncEngine } from './storage/syncEngine';
 import { useAppearanceStore } from './theme/appearanceStore';
 import { emptyCustomTheme, useCustomThemeStore } from './theme/customThemeStore';
@@ -9,9 +10,25 @@ export const cacheOwnerKey = 'dailyos-cache-owner-user-id';
 const revocationChannelName = 'dailyos-session-lifecycle';
 const revocationStorageKey = 'dailyos-session-revocation-event';
 export const SESSION_REVOKED_NOTICE = 'session-revoked';
+export const cacheSwitchNoticeKey = 'dailyos-cache-switch-notice';
+export interface CacheSwitchNotice {
+  backupId: string;
+  previousOwnerUserId: string | null;
+  nextOwnerUserId: string;
+  entityCount: number;
+  unsyncedCount: number;
+  createdAt: string;
+}
 type RevocationListener = () => void;
 const revocationListeners = new Set<RevocationListener>();
+const cacheSwitchListeners = new Set<() => void>();
 let revocationNotice = false;
+let cacheSwitchNotice: CacheSwitchNotice | null = (() => {
+  try {
+    const stored = localStorage.getItem(cacheSwitchNoticeKey);
+    return stored ? JSON.parse(stored) as CacheSwitchNotice : null;
+  } catch { return null; }
+})();
 let cleanupFlight: Promise<void> | undefined;
 let ownerValidationFlight: { userId: string; promise: Promise<void> } | undefined;
 
@@ -29,6 +46,25 @@ function clearRevocationNotice(): void {
 function publishRevocation(): void {
   revocationNotice = true;
   for (const listener of revocationListeners) listener();
+}
+
+export function getLastCacheSwitchNotice(): CacheSwitchNotice | null { return cacheSwitchNotice; }
+
+export function subscribeCacheSwitchNotice(listener: () => void): () => void {
+  cacheSwitchListeners.add(listener);
+  return () => { cacheSwitchListeners.delete(listener); };
+}
+
+export function clearCacheSwitchNotice(): void {
+  cacheSwitchNotice = null;
+  try { localStorage.removeItem(cacheSwitchNoticeKey); } catch { /* Storage may be disabled. */ }
+  for (const listener of cacheSwitchListeners) listener();
+}
+
+function publishCacheSwitchNotice(notice: CacheSwitchNotice): void {
+  cacheSwitchNotice = notice;
+  try { localStorage.setItem(cacheSwitchNoticeKey, JSON.stringify(notice)); } catch { /* The in-memory notice remains available. */ }
+  for (const listener of cacheSwitchListeners) listener();
 }
 
 function broadcastLogout(clearCache: boolean, ownerId?: string): void {
@@ -180,8 +216,41 @@ export async function ensureCacheOwner(userId: string): Promise<void> {
 async function validateCacheOwner(userId: string): Promise<void> {
   const storedOwner = (() => { try { return localStorage.getItem(cacheOwnerKey); } catch { return null; } })();
   if (storedOwner !== userId) {
-    await wipeStorage();
-    resetMemoryStores();
+    const cache = await db.transaction('r', [...Object.values(db.entityTables), db.outbox], async () => {
+      const entityRows = await Promise.all(Object.values(db.entityTables).map((table) => table.toArray()));
+      const outbox = await db.outbox.toArray();
+      const entities = entityRows.flat();
+      const entityCount = entities.length;
+      const ownerIds = new Set(entities.flatMap((entity) =>
+        'userId' in entity && typeof entity.userId === 'string' ? [entity.userId] : []));
+      const hasDifferentOwnedRows = [...ownerIds].some((ownerId) => ownerId !== userId);
+      const hasData = entityCount > 0 || outbox.length > 0;
+      const ownerSwitch = hasDifferentOwnedRows || (storedOwner !== null && storedOwner !== userId && hasData);
+      const unsyncedCount = outbox.filter((entry) =>
+        entry.status === 'pending' || entry.status === 'conflict' || entry.status === 'failed').length +
+        entities.filter((entity) => entity.version === 0).length;
+      return { entityCount, hasData, ownerSwitch, unsyncedCount };
+    });
+    if (cache.ownerSwitch && cache.hasData) {
+      const backup = await createLocalSafetyBackup({
+        reason: 'owner-switch',
+        ownerUserId: storedOwner,
+        previousOwnerUserId: storedOwner,
+        nextOwnerUserId: userId,
+      }, db);
+      if (cache.unsyncedCount > 0) {
+        publishCacheSwitchNotice({
+          backupId: backup.id,
+          previousOwnerUserId: storedOwner,
+          nextOwnerUserId: userId,
+          entityCount: cache.entityCount,
+          unsyncedCount: cache.unsyncedCount,
+          createdAt: backup.createdAt,
+        });
+      }
+      await wipeStorage();
+      resetMemoryStores();
+    }
     try { localStorage.setItem(cacheOwnerKey, userId); } catch { /* Row-level ownership still protects retained data. */ }
   }
   if (apiClient.getUserId() !== userId) return;

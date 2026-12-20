@@ -317,6 +317,13 @@ def test_closed_signup_rejects_new_oidc_user(client_factory):
         assert _rows(client, UserIdentity) == []
 
 
+def test_oidc_auto_provisioning_respects_seat_limit(client_factory):
+    with client_factory(max_seats=1) as (client, provider, _):
+        assert _finish(client, provider) == {"oidc_error": "seat_limit_reached"}
+        assert len(_rows(client, User)) == 1
+        assert _rows(client, UserIdentity) == []
+
+
 def test_configured_redirect_and_public_client(client_factory):
     redirect_uri = f"{ORIGIN}/configured-callback"
     with client_factory(oidc_redirect_uri=redirect_uri, oidc_client_secret="") as (client, provider, _):

@@ -17,7 +17,13 @@ from app.api.v1.auth import _consume_invite, _needs_setup, _new_login_session, _
 from app.core.config import Settings
 from app.db.models import OIDCExchangeCode, User, UserIdentity
 from app.db.session import get_session
-from app.services.accounts import _hash_password, seed_projects
+from app.services.accounts import (
+    SeatLimitReachedError,
+    _hash_password,
+    enforce_seat_limit,
+    seed_projects,
+    seat_limit_guard,
+)
 
 from app.services.oidc_service import (
     OIDC_STATE_COOKIE,
@@ -59,6 +65,10 @@ def _exchange_hash(code: str, browser_secret: str) -> str:
 async def _new_oidc_user(
     db: AsyncSession, settings: Settings, email: str | None, invite: str | None,
 ) -> User:
+    try:
+        await enforce_seat_limit(db, settings.max_seats)
+    except SeatLimitReachedError as exc:
+        raise OIDCError("seat_limit_reached") from exc
     if settings.signup_mode == "closed":
         raise OIDCError("signup_closed")
     if settings.auth_mode == "password" and await _needs_setup(db):
@@ -119,14 +129,15 @@ async def _issue_exchange(
             async with db.begin():
                 if db.get_bind().dialect.name == "sqlite":
                     await db.execute(text("BEGIN IMMEDIATE"))
-                user = await _resolve_user(db, settings, claims, invite)
-                now = datetime.now(UTC)
-                await db.execute(delete(OIDCExchangeCode).where(OIDCExchangeCode.expires_at <= now))
-                db.add(OIDCExchangeCode(
-                    code_hash=_exchange_hash(code, browser_secret),
-                    user_id=user.id,
-                    expires_at=now + timedelta(seconds=EXCHANGE_TTL),
-                ))
+                async with seat_limit_guard(db, settings.max_seats):
+                    user = await _resolve_user(db, settings, claims, invite)
+                    now = datetime.now(UTC)
+                    await db.execute(delete(OIDCExchangeCode).where(OIDCExchangeCode.expires_at <= now))
+                    db.add(OIDCExchangeCode(
+                        code_hash=_exchange_hash(code, browser_secret),
+                        user_id=user.id,
+                        expires_at=now + timedelta(seconds=EXCHANGE_TTL),
+                    ))
             return code, browser_secret
         except IntegrityError as exc:
             # A concurrent callback can create the same identity or verified email.

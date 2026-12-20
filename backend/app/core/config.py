@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import (
+    AliasChoices,
     BeforeValidator,
     Field,
     SecretStr,
@@ -50,6 +51,22 @@ class Settings(DatabaseSettings, CorsSettings):
     auth_mode: Literal["password", "sms"] = "password"
     signup_mode: SignupMode = "closed"
     allow_signup: bool = False
+
+    max_seats: int | None = Field(
+        default=None,
+        ge=0,
+        validation_alias=AliasChoices("MAX_SEATS", "SEAT_LIMIT", "max_seats"),
+    )
+    max_upload_bytes: int | None = Field(
+        default=None,
+        ge=0,
+        validation_alias=AliasChoices("MAX_UPLOAD_BYTES", "max_upload_bytes"),
+    )
+    max_user_storage_bytes: int | None = Field(
+        default=None,
+        ge=0,
+        validation_alias=AliasChoices("MAX_USER_STORAGE_BYTES", "max_user_storage_bytes"),
+    )
 
     oidc_issuer_url: str = ""
     oidc_client_id: str = ""
@@ -101,6 +118,11 @@ class Settings(DatabaseSettings, CorsSettings):
     @classmethod
     def normalize_signup_mode(cls, value: object) -> object:
         return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("max_seats", "max_upload_bytes", "max_user_storage_bytes", mode="before")
+    @classmethod
+    def normalize_optional_limits(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")
     def apply_legacy_signup_setting(self) -> Self:

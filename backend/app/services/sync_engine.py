@@ -447,6 +447,7 @@ async def apply_mutation(
                 "status": "conflict",
                 "reason": "deleted",
                 "version": entity.version,
+                "entity": serialize_entity(entity),
             }
             session.add(
                 models.ProcessedMutation(
@@ -460,6 +461,19 @@ async def apply_mutation(
             return result
         if base_version in (None, 0) and batch_created_ids is not None and entity_id in batch_created_ids:
             base_version = entity.version
+        if base_version != entity.version:
+            result = {
+                "client_mutation_id": str(mutation_id),
+                "status": "conflict",
+                "reason": "version_mismatch",
+                "version": entity.version,
+                "entity": serialize_entity(entity),
+            }
+            session.add(models.ProcessedMutation(
+                user_id=user_id, client_mutation_id=mutation_id, seq=0, result_json=result,
+            ))
+            await session.flush()
+            return result
     elif base_version not in (None, 0):
         result = {"client_mutation_id": str(mutation_id), "status": "conflict", "reason": "missing"}
         session.add(

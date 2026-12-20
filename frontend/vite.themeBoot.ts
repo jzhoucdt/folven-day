@@ -34,8 +34,7 @@ export function inlineThemeBoot(): Plugin {
       handler: (html) => {
         if (!demo) return html.replace('<!-- dailyos-theme-boot -->', themeBoot);
         const localThemeBoot = themeBoot.replace(/'dailyos-(appearance|theme-vars)'/g, "'dailyos-demo:dailyos-$1'");
-        return html.replace('<!-- dailyos-theme-boot -->', localThemeBoot)
-          .replace(/^\s*<link (?:rel="preconnect" href="https:\/\/fonts\.(?:googleapis|gstatic)\.com"|id="dailyos-fonts")[^>]*>\r?\n/gm, '');
+        return html.replace('<!-- dailyos-theme-boot -->', localThemeBoot);
       },
     },
   };

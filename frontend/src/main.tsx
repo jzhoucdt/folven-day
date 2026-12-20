@@ -13,14 +13,6 @@ const root = document.getElementById('root');
 if (!root) throw new Error('DailyOS root element is missing');
 const stopI18n = initializeI18n();
 
-if (!document.getElementById('dailyos-fonts')) {
-  const fonts = document.createElement('link');
-  fonts.id = 'dailyos-fonts';
-  fonts.rel = 'stylesheet';
-  fonts.href = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap';
-  document.head.append(fonts);
-}
-
 createRoot(root).render(
   <StrictMode>
     <App />

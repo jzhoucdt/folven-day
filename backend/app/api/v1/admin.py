@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal, NotRequired, TypedDict
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import (
     AfterValidator,
     AwareDatetime,
@@ -22,6 +22,7 @@ from app.api.v1.announcements import AnnouncementLevel, AnnouncementResponse, Ut
 from app.core.security import as_utc
 from app.db.models import InviteCode, SystemAnnouncement, User
 from app.db.session import get_session
+from app.services.accounts import SeatLimitReachedError, enforce_seat_limit, seat_limit_guard
 from app.services.sync_engine import acquire_user_sync_lock
 
 INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -220,7 +221,7 @@ async def list_users(db: DbSession) -> list[AdminUserResponse]:
 
 @router.patch("/users/{user_id}")
 async def update_user(
-    user_id: UUID, payload: UserUpdate, current_user: AdminUser, db: DbSession,
+    user_id: UUID, payload: UserUpdate, request: Request, current_user: AdminUser, db: DbSession,
 ) -> AdminUserResponse:
     if user_id == current_user.id and payload.get("is_active") is False:
         raise HTTPException(400, "Cannot disable your own account")
@@ -237,6 +238,7 @@ async def update_user(
     if row is None:
         raise HTTPException(404, "User not found")
     user, invite_code = row
+    reactivating = user.is_active is False and payload.get("is_active") is True
     removes_admin = payload.get("is_admin") is False or payload.get("is_active") is False
     if user.is_admin and user.is_active and removes_admin:
         other_admin = await db.scalar(
@@ -247,9 +249,18 @@ async def update_user(
         if other_admin is None:
             raise HTTPException(400, "Cannot remove or disable the last active administrator")
 
-    for key, value in payload.items():
-        setattr(user, key, value)
-    await db.commit()
+    try:
+        async with seat_limit_guard(
+            db, request.app.state.settings.max_seats if reactivating else None,
+        ):
+            if reactivating:
+                await enforce_seat_limit(db, request.app.state.settings.max_seats)
+            for key, value in payload.items():
+                setattr(user, key, value)
+            await db.commit()
+    except SeatLimitReachedError:
+        await db.rollback()
+        raise HTTPException(403, "Seat limit reached") from None
     return _user_response(user, invite_code)
 
 
