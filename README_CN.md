@@ -61,8 +61,7 @@
   </tr>
 </table>
 
-<details>
-<summary>更多全屏与移动端截图</summary>
+### 移动端工作台
 
 <p align="center">
   <a href="docs/assets/screenshot-mobile-tasks-light.png"><img src="docs/assets/screenshot-mobile-tasks-light.png" alt="移动端任务" width="24%"></a>
@@ -70,6 +69,9 @@
   <a href="docs/assets/screenshot-mobile-focus-light.png"><img src="docs/assets/screenshot-mobile-focus-light.png" alt="移动端专注计时" width="24%"></a>
   <a href="docs/assets/screenshot-mobile-habits-light.png"><img src="docs/assets/screenshot-mobile-habits-light.png" alt="移动端习惯打卡" width="24%"></a>
 </p>
+
+<details>
+<summary>更多全屏截图（月历 · 筛选器 · 统计 · 外观设置）</summary>
 
 - 月历（[亮色](docs/assets/screenshot-calendar-month-light.png) · [暗色](docs/assets/screenshot-calendar-month-dark.png)）
 - 筛选器（[亮色](docs/assets/screenshot-filters-light.png) · [暗色](docs/assets/screenshot-filters-dark.png)）
