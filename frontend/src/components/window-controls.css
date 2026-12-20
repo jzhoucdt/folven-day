@@ -1,3 +1,14 @@
+.window-titlebar-chrome {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  height: 30px;
+  background: var(--canvas);
+  border-bottom: none;
+  user-select: none;
+  z-index: 40;
+}
+
 .window-titlebar-drag-region {
   flex: 1;
   min-width: 0;
@@ -7,14 +18,14 @@
 .window-controls {
   display: flex;
   flex: none;
-  align-items: flex-start;
-  margin-right: -12px;
+  align-items: stretch;
+  margin-right: 0;
 }
 
 .window-controls button {
   display: grid;
-  width: 46px;
-  height: 32px;
+  width: 44px;
+  height: 30px;
   place-items: center;
   color: var(--text-primary);
   transition: background-color 120ms ease, color 120ms ease;

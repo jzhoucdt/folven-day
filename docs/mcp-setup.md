@@ -25,15 +25,33 @@ claude mcp add --transport http dailyos https://dailyos.example.com/mcp/
 
 **Antigravity.** Open the Agent panel's **MCP Servers** menu, select **Manage MCP Servers**, and open the raw config. Add `dailyos` under `mcpServers` with `serverUrl` set to the HTTPS endpoint. Follow the authorization prompt when offered or set `headers.Authorization` to the PAT Bearer header. [Antigravity MCP docs](https://antigravity.google/docs/mcp)
 
-**Cursor.** Add this entry to `~/.cursor/mcp.json` or `.cursor/mcp.json` in the project and connect in **Settings → Tools & MCP**. For a PAT, add `headers.Authorization` to the `dailyos` entry and keep the credential in your local config or environment.
+**Cursor.** Add this entry to `~/.cursor/mcp.json` or `.cursor/mcp.json` in the project and connect in **Settings → Tools & MCP**. For OAuth, omit `headers`; for a PAT generated in **Settings → MCP access tokens**, add `headers.Authorization` and keep the credential in your local config or environment.
 
 ```json
 {
   "mcpServers": {
-    "dailyos": { "url": "https://dailyos.example.com/mcp/" }
+    "folven-day": {
+      "url": "https://folven-day.example.com/mcp/",
+      "headers": { "Authorization": "Bearer YOUR_FOLVEN_DAY_PAT" }
+    }
   }
 }
 ```
+
+**Windsurf.** Add the same entry to `mcp_config.json`, using `serverUrl` instead of `url`.
+
+```json
+{
+  "mcpServers": {
+    "folven-day": {
+      "serverUrl": "https://folven-day.example.com/mcp/",
+      "headers": { "Authorization": "Bearer YOUR_FOLVEN_DAY_PAT" }
+    }
+  }
+}
+```
+
+**Claude Desktop.** Open **Settings → Connectors**, add your public HTTPS `/mcp/` URL as a custom connector, and sign in via OAuth 2.1.
 
 ## The 42 DailyOS tools
 

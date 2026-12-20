@@ -52,7 +52,14 @@ function configuredApps(value: string | undefined): SuiteApp[] {
 const extraApps = configuredApps(import.meta.env.VITE_SUITE_EXTRA_APPS_JSON);
 const icon = (app: string) => `${import.meta.env.BASE_URL}icons/folven-${app}-ceramic.svg`;
 
-export function SuiteSwitcher({ connected, onOpenSync }: { connected: boolean; onOpenSync: () => void }) {
+type SuiteSwitcherVariant = 'default' | 'rail' | 'inline';
+
+export function SuiteSwitcher({ connected, onOpenSync, variant = 'default', onNavigate }: {
+  connected: boolean;
+  onOpenSync: () => void;
+  variant?: SuiteSwitcherVariant;
+  onNavigate?: () => void;
+}) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -105,8 +112,37 @@ export function SuiteSwitcher({ connected, onOpenSync }: { connected: boolean; o
     entries[next]?.focus();
   }
 
+  const menuContent = <>
+    <p>{t('suite.title')}</p>
+    <div id={menuId} role="menu" aria-label={t('suite.title')} ref={menu} className="suite-switcher-menu">
+      {apps.map((app) => {
+        const content = <>
+          {app.icon ? <img src={app.icon} alt="" width="30" height="30" /> : <span className="suite-switcher-initial" aria-hidden="true">{Array.from(app.name)[0]}</span>}
+          <span className="suite-switcher-copy"><strong>{app.name}</strong>
+            {app.description && <span className={app.externalAction ? 'suite-switcher-action' : undefined}>{app.description}</span>}
+          </span>
+          {app.current && <Check size={13} aria-label={t('suite.current')} />}
+        </>;
+        return app.href
+          ? <a key={app.id} role="menuitem" href={app.href} className="suite-switcher-item"
+            aria-label={app.externalAction ? `${app.name} ${app.description}` : undefined}
+            target={app.externalAction ? '_blank' : undefined} rel={app.externalAction ? 'noopener noreferrer' : undefined}
+            onClick={() => { close(); onNavigate?.(); }}>{content}</a>
+          : <button key={app.id} type="button" role="menuitem" aria-current={app.current ? 'page' : undefined}
+            aria-label={app.action ? `${app.name} ${app.description}` : undefined}
+            className="suite-switcher-item" onClick={() => { close(); app.action?.(); onNavigate?.(); }}>{content}</button>;
+      })}
+    </div>
+  </>;
+
+  if (variant === 'inline') {
+    return <section className="suite-switcher suite-switcher-inline" aria-label={t('suite.title')}>
+      {menuContent}
+    </section>;
+  }
+
   return (
-    <div className="suite-switcher" ref={root} onKeyDown={navigate} onBlur={(event) => {
+    <div className={`suite-switcher${variant === 'rail' ? ' suite-switcher-rail-trigger' : ''}`} ref={root} onKeyDown={navigate} onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false);
     }}>
       <button type="button" className="suite-switcher-trigger" ref={trigger} aria-label={t('suite.dayName')}
@@ -114,31 +150,11 @@ export function SuiteSwitcher({ connected, onOpenSync }: { connected: boolean; o
         onClick={() => setOpen((value) => !value)} onKeyDown={(event) => {
           if (!open && event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); }
         }}>
-        <img src={icon('day')} alt="" width="28" height="28" />
-        <span className="suite-switcher-trigger-name">{t('suite.dayName')}</span>
-        <ChevronDown size={12} aria-hidden="true" />
+        <img src={icon('day')} alt="" width={variant === 'rail' ? '30' : '28'} height={variant === 'rail' ? '30' : '28'} />
+        {variant !== 'rail' && <><span className="suite-switcher-trigger-name">{t('suite.dayName')}</span><ChevronDown size={12} aria-hidden="true" /></>}
       </button>
-      {open && <div className={`suite-switcher-popover${columns === 2 ? ' suite-switcher-popover-grid' : ''}`}>
-        <p>{t('suite.title')}</p>
-        <div id={menuId} role="menu" aria-label={t('suite.title')} ref={menu} className="suite-switcher-menu">
-          {apps.map((app) => {
-            const content = <>
-              {app.icon ? <img src={app.icon} alt="" width="30" height="30" /> : <span className="suite-switcher-initial" aria-hidden="true">{Array.from(app.name)[0]}</span>}
-              <span className="suite-switcher-copy"><strong>{app.name}</strong>
-                {app.description && <span className={app.externalAction ? 'suite-switcher-action' : undefined}>{app.description}</span>}
-              </span>
-              {app.current && <Check size={13} aria-label={t('suite.current')} />}
-            </>;
-            return app.href
-              ? <a key={app.id} role="menuitem" href={app.href} className="suite-switcher-item"
-                aria-label={app.externalAction ? `${app.name} ${app.description}` : undefined}
-                target={app.externalAction ? '_blank' : undefined} rel={app.externalAction ? 'noopener noreferrer' : undefined}
-                onClick={app.externalAction ? close : () => setOpen(false)}>{content}</a>
-              : <button key={app.id} type="button" role="menuitem" aria-current={app.current ? 'page' : undefined}
-                aria-label={app.action ? `${app.name} ${app.description}` : undefined}
-                className="suite-switcher-item" onClick={() => { close(); app.action?.(); }}>{content}</button>;
-          })}
-        </div>
+      {open && <div className={`suite-switcher-popover${variant === 'rail' ? ' suite-switcher-popover-rail' : ''}${columns === 2 ? ' suite-switcher-popover-grid' : ''}`}>
+        {menuContent}
       </div>}
     </div>
   );

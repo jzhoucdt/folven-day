@@ -50,6 +50,10 @@ describe('WindowControls', () => {
     setTauriDesktopWindow(desktopWindow);
 
     const { container, unmount } = render(<WindowControls />);
+    const chrome = container.querySelector('.window-titlebar-chrome');
+    expect(chrome).not.toBeNull();
+    expect(chrome?.querySelector('span[data-tauri-drag-region]')).not.toBeNull();
+    expect(chrome?.querySelectorAll('.window-controls button')).toHaveLength(3);
     expect(container.querySelector('[data-tauri-drag-region]')?.tagName).toBe('SPAN');
     expect(container.querySelector('[data-tauri-drag-region] button')).toBeNull();
     expect(screen.getByRole('group', { name: '窗口控制' })).toBeDefined();
