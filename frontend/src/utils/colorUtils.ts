@@ -79,20 +79,43 @@ export interface BlockSurfaceColors {
   tertiary: string;
 }
 
+/**
+ * Lifts chroma on a muted source hue before it is tinted, so pastel fills read as luminous
+ * mineral paper rather than grey. Hue and lightness are preserved; only saturation moves.
+ */
+function enrichSource(h: number, s: number, l: number, gain: number, lift: number): { r: number; g: number; b: number } {
+  return hslToRgb(h, Math.min(0.62, s * gain + lift), l);
+}
+
+/**
+ * Dark-mode-only hue correction. Yellow-greens around 76deg (e.g. #88916F) turn into swamp
+ * olive once darkened, because the green channel barely leads red. A smooth gaussian pull
+ * rotates that narrow band toward a clean moss green and fades to zero outside it, so every
+ * other hue is untouched and there is no discontinuity at the band edges.
+ */
+function darkHue(h: number): number {
+  const pull = 0.6 * Math.exp(-(((h - 0.21) / 0.05) ** 2));
+  return (h + pull * (0.3 - h) + 1) % 1;
+}
+
 export function getBlockTextColors(hex: string | null | undefined, opacity: number, isDark: boolean): BlockSurfaceColors {
   const color = resolveEventColor(hex);
   const clamped = Math.max(0.15, Math.min(1, opacity));
   const { r, g, b } = hexToRgb(color);
-  const { h, s } = rgbToHsl(r, g, b);
+  const { h, s, l } = rgbToHsl(r, g, b);
 
   if (isDark) {
-    const mixRatio = 0.28 + clamped * 0.22;
-    const bgR = Math.round(r * mixRatio + 20 * (1 - mixRatio));
-    const bgG = Math.round(g * mixRatio + 22 * (1 - mixRatio));
-    const bgB = Math.round(b * mixRatio + 27 * (1 - mixRatio));
+    // Rotate murky yellow-greens toward clean moss, then enrich: warm hues stay amber-bronze, never mud.
+    const dh = darkHue(h);
+    const source = enrichSource(dh, s, l, 1.5, 0.08);
+    const mixRatio = 0.3 + clamped * 0.24;
+    const bgR = Math.round(source.r * mixRatio + 26 * (1 - mixRatio));
+    const bgG = Math.round(source.g * mixRatio + 25 * (1 - mixRatio));
+    const bgB = Math.round(source.b * mixRatio + 23 * (1 - mixRatio));
     const surfaceAlpha = Math.min(0.96, 0.58 + clamped * 0.36);
-    const accentRgb = hslToRgb(h, Math.min(0.82, Math.max(0.45, s)), 0.68);
-    const titleRgb = hslToRgb(h, Math.min(0.35, s * 0.5), 0.94);
+    // No saturation floor: s * 1.8 preserves mineral calm on muted Morandi hues.
+    const accentRgb = hslToRgb(dh, Math.min(0.78, s * 1.8), 0.7);
+    const titleRgb = hslToRgb(dh, Math.min(0.35, s * 0.5), 0.94);
     return {
       background: `rgba(${bgR}, ${bgG}, ${bgB}, ${surfaceAlpha.toFixed(2)})`,
       border: `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, 0.26)`,
@@ -103,13 +126,17 @@ export function getBlockTextColors(hex: string | null | undefined, opacity: numb
     };
   }
 
+  // Enriched source blended into warm-paper white: airy pastel with real chroma, zero grey-brown.
+  const source = enrichSource(h, s, l, 1.5, 0.06);
   const tintStrength = 0.16 + clamped * 0.22;
-  const fillR = Math.round(r * tintStrength + 255 * (1 - tintStrength));
-  const fillG = Math.round(g * tintStrength + 255 * (1 - tintStrength));
-  const fillB = Math.round(b * tintStrength + 255 * (1 - tintStrength));
+  const fillR = Math.round(source.r * tintStrength + 254 * (1 - tintStrength));
+  const fillG = Math.round(source.g * tintStrength + 252 * (1 - tintStrength));
+  const fillB = Math.round(source.b * tintStrength + 248 * (1 - tintStrength));
   const surfaceAlpha = Math.min(0.98, 0.56 + clamped * 0.42);
-  const accentRgb = hslToRgb(h, Math.min(0.84, Math.max(0.42, s)), 0.58);
-  const inkRgb = hslToRgb(h, Math.min(0.68, Math.max(0.32, s * 0.85)), 0.25);
+  // No saturation floor: s * 1.5 gives a crisp mineral accent bar in the same tonal family as the fill.
+  const accentRgb = hslToRgb(h, Math.min(0.84, s * 1.5), 0.58);
+  // Lower ink saturation floor (0.20) keeps Chinese text clean on near-grey muted cards.
+  const inkRgb = hslToRgb(h, Math.min(0.68, Math.max(0.2, s * 0.85)), 0.25);
   return {
     background: `rgba(${fillR}, ${fillG}, ${fillB}, ${surfaceAlpha.toFixed(2)})`,
     border: `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, 0.24)`,
