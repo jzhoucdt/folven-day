@@ -1,35 +1,86 @@
-# 行板 · Folven Day · v1.0.0
+<p align="center">
+  <img src="docs/assets/hero-banner.png" alt="行板 · Folven Day" width="100%">
+</p>
 
-**0 登录 · 0 部署 · 下载双击即用（本地优先）**
+<p align="center">
+  <b>0 登录 · 0 部署 · 下载双击即用的本地优先日程、待办、专注与习惯工作台 — 原生内置 42 个 MCP 工具（Windows / Android / Web）</b>
+</p>
 
-打开应用即可在本机离线安排日程。需要同步或接入 **42 个原生 `daily_*` MCP 工具**时，可选择**自托管或 Folven Cloud**。
+<p align="center">
+  <a href="https://github.com/jzhoucdt/DailyOS/stargazers"><img src="https://img.shields.io/github/stars/jzhoucdt/DailyOS?style=flat-square&logo=github&color=18181B" alt="GitHub 星标"></a>
+  <a href="https://github.com/jzhoucdt/DailyOS/releases/latest"><img src="https://img.shields.io/github/v/release/jzhoucdt/DailyOS?style=flat-square&color=18181B" alt="最新版本"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2E3440?style=flat-square" alt="AGPL-3.0 许可证"></a>
+  <a href="#下载与快速开始"><img src="https://img.shields.io/badge/本地优先-0%20登录双击即用-788DAB?style=flat-square" alt="本地优先，0 登录双击即用"></a>
+  <a href="#ai-智能体与-mcp"><img src="https://img.shields.io/badge/MCP-42%20tools-6E9D9B?style=flat-square" alt="42 个 MCP 工具"></a>
+  <a href="#下载与快速开始"><img src="https://img.shields.io/badge/Windows%20%7C%20Android%20%7C%20Web-ready-809987?style=flat-square" alt="支持 Windows、Android 与 Web"></a>
+</p>
 
-[English](README.md) | **简体中文**
-
-[![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/jzhoucdt/DailyOS)](https://github.com/jzhoucdt/DailyOS/releases)
-
-## 理念与功能
-
-- **从第一天就本地优先。** 打开应用即可创建第一条任务，无需注册账号或部署服务。
-- **经校准的矿物色日历。** 支持年、月、多周、周、日、日程和时间线视图，可拖拽任务安排时间块。
-- **任务、专注、习惯与筛选器。** 用清单、标签、优先级和子任务整理待办，用番茄钟或正计时记录专注，随手打卡。按日期、优先级、状态、清单和标签组合筛选。
-- **三种同步模式。** 可将数据保留在本机，也可接入自托管服务或登录 Folven Cloud 跨设备同步。
-- **面向 AI 智能体的 MCP。** 兼容的 Claude、Cursor、Codex 和 ChatGPT 客户端可接入 42 个原生 `daily_*` 工具。
-- **向后兼容。** 分阶段演进 API、本地 IndexedDB 迁移前自动快照备份、旧客户端契约回归测试，并为桌面更新内置 `min_server_version` 防断连门槛。 [兼容性契约](AGENTS.md)
+<p align="center">
+  <strong><a href="#下载与快速开始">下载安装</a></strong> · <a href="#界面展示">界面展示</a> · <a href="#ai-智能体与-mcp">42 个 MCP 工具</a> · <a href="#可选自托管与升级保护">自托管部署</a> · <a href="./README.md">English</a>
+</p>
 
 ## 界面展示
 
-| 日历 · 亮色 | 日历 · 暗色 |
-| --- | --- |
-| ![亮色日历](docs/screenshots/calendar-light.png) | ![暗色日历](docs/screenshots/calendar-dark.png) |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-calendar-week-dark.png">
+    <img src="docs/assets/screenshot-calendar-week-light.png" alt="行板 · 校准矿物色周视图日历" width="100%">
+  </picture>
+</p>
 
-![欢迎页中的本地使用入口](docs/screenshots/today-local.png)
+<details>
+  <summary>对比白瓷亮色与黑曜暗色</summary>
+  <br>
+  <table>
+    <tr>
+      <th width="50%">白瓷亮色</th>
+      <th width="50%">黑曜暗色</th>
+    </tr>
+    <tr>
+      <td width="50%"><a href="docs/assets/screenshot-calendar-week-light.png"><img src="docs/assets/screenshot-calendar-week-light.png" alt="白瓷亮色周视图日历" width="100%"></a></td>
+      <td width="50%"><a href="docs/assets/screenshot-calendar-week-dark.png"><img src="docs/assets/screenshot-calendar-week-dark.png" alt="黑曜暗色周视图日历" width="100%"></a></td>
+    </tr>
+  </table>
+</details>
+
+<table>
+  <tr>
+    <th width="33.3%">任务清单 · Tasks</th>
+    <th width="33.3%">习惯打卡 · Habits</th>
+    <th width="33.3%">沉浸专注 · Focus</th>
+  </tr>
+  <tr>
+    <td width="33.3%"><a href="docs/assets/screenshot-tasks-light.png"><img src="docs/assets/screenshot-tasks-light.png" alt="今日任务、智能筛选器与清单" width="100%"></a></td>
+    <td width="33.3%"><a href="docs/assets/screenshot-habits-light.png"><img src="docs/assets/screenshot-habits-light.png" alt="习惯打卡与月度记录" width="100%"></a></td>
+    <td width="33.3%"><a href="docs/assets/screenshot-focus-light.png"><img src="docs/assets/screenshot-focus-light.png" alt="运行中的番茄钟与专注记录" width="100%"></a></td>
+  </tr>
+</table>
+
+### 移动端工作台
+
+<p align="center">
+  <a href="docs/assets/screenshot-mobile-tasks-light.png"><img src="docs/assets/screenshot-mobile-tasks-light.png" alt="移动端任务" width="24%"></a>
+  <a href="docs/assets/screenshot-mobile-calendar-light.png"><img src="docs/assets/screenshot-mobile-calendar-light.png" alt="移动端日历" width="24%"></a>
+  <a href="docs/assets/screenshot-mobile-focus-light.png"><img src="docs/assets/screenshot-mobile-focus-light.png" alt="移动端专注计时" width="24%"></a>
+  <a href="docs/assets/screenshot-mobile-habits-light.png"><img src="docs/assets/screenshot-mobile-habits-light.png" alt="移动端习惯打卡" width="24%"></a>
+</p>
+
+## 理念与功能
+
+| 亮点 | 功能 |
+| --- | --- |
+| **本地优先，0 登录** | 打开应用即可在本机离线创建第一条任务，无需注册账号或部署服务。 |
+| **经校准的矿物色日历** | 支持年、月、多周、周、日、日程和时间线视图，可拖拽任务安排时间块。 |
+| **任务、专注、习惯与筛选器** | 用清单、标签、优先级和子任务整理待办，用番茄钟或正计时记录专注，随手打卡。按日期、优先级、状态、清单和标签组合筛选。 |
+| **三种同步模式** | 可将数据保留在本机，也可接入自托管服务或登录 Folven Cloud 跨设备同步。 |
+| **42 个原生 MCP 工具** | 兼容的 Claude、Cursor、Codex 和 ChatGPT 客户端可通过自托管服务或 Folven Cloud 接入 `daily_*` 工具。 |
+| **向后兼容** | 分阶段演进 API，在本地 IndexedDB 迁移前自动备份快照，运行旧客户端契约回归测试，并为桌面更新内置 `min_server_version` 防断连门槛。 [兼容性契约](AGENTS.md) |
 
 ## 下载与快速开始
 
-在 [GitHub Releases](https://github.com/jzhoucdt/DailyOS/releases) 下载最新版本：
+下载最新版本。 [GitHub Releases](https://github.com/jzhoucdt/DailyOS/releases)
 
-- **Windows 桌面端。** 双击单个 NSIS `.exe` 安装包（`FolvenDay-v1.0.0-windows-x64-setup.exe`）。采用 `currentUser` 按当前用户安装，升级无需 UAC 弹窗；更新器在后台静默预下载，就绪后支持一键重启更新，并通过 `min_server_version` 保护自托管用户的同步。
+- **Windows 桌面端。** 双击单个 NSIS `.exe` 安装包（`FolvenDay-v1.0.0-windows-x64-setup.exe`）。采用 `currentUser` 按当前用户安装，升级无需 UAC 弹窗。更新器在后台静默预下载，就绪后支持一键重启更新，并通过 `min_server_version` 保护自托管用户的同步。
 - **Android。** 安装单个签名发布包（`FolvenDay-v1.0.0-android.apk`），打开应用即可直接进入本地模式。
 - **可选自托管。** 使用 Docker Compose 部署到自己管理的设备，数据库和上传文件完全归你掌控，不强制绑定云服务。 [Compose 配置](docker-compose.yml)
 
@@ -48,20 +99,71 @@ npm run dev -- --host localhost --port 5173 --strictPort
 
 ## AI 智能体与 MCP
 
-服务端通过经过身份验证的 Streamable HTTP 端点 `/mcp/` 提供 42 个原生 `daily_*` 工具，覆盖任务、日历、清单、视图偏好、专注和习惯。使用支持 MCP 的 Claude、Cursor、Codex 或 ChatGPT 客户端连接，通过 OAuth 2.1 或客户端支持的个人访问令牌认证。ChatGPT 等云端连接器需要公网可达的 HTTPS 地址。 [MCP 接入](docs/mcp-setup.md) · [AI 智能体指南](docs/AI_AGENT_GUIDE.md)
+服务端通过经过身份验证的 Streamable HTTP 端点 `/mcp/` 提供 42 个原生 `daily_*` 工具。使用支持 MCP 的 Claude、Cursor、Codex 或 ChatGPT 客户端连接，通过 OAuth 2.1 或客户端支持的个人访问令牌（PAT）认证。ChatGPT 等云端连接器需要公网可达的 HTTPS 地址。
 
-## 自托管与升级保护
+在 **Cursor** 的 `mcp.json` 中加入下方配置，将示例地址换成你的服务端地址。在**设置 → MCP 访问令牌**生成令牌，查询授予 `read` 权限，修改还需 `write` 权限。用该令牌替换本地配置中的 `YOUR_DAILYOS_PAT`。
 
-在仓库根目录将 `.env.example` 复制为 `.env`，为 `POSTGRES_PASSWORD` 和 `JWT_SECRET` 分别生成独立的随机密钥。启动服务后创建第一个管理员账号。
+```json
+{
+  "mcpServers": {
+    "dailyos": {
+      "url": "https://dailyos.example.com/mcp/",
+      "headers": { "Authorization": "Bearer YOUR_DAILYOS_PAT" }
+    }
+  }
+}
+```
+
+在 **Windsurf** 的 `mcp_config.json` 中沿用上述配置，将 `url` 改为 `serverUrl`。在 **Claude Desktop** 中，将 HTTPS 地址添加为自定义连接器，再通过 OAuth 登录。
+
+```mermaid
+flowchart LR
+  A["AI 智能体 / MCP 客户端"] -->|"Streamable HTTP，OAuth 2.1 或 PAT"| B["行板 · Folven Day /mcp/"]
+  B --> C["同步 API"]
+  C --> P[("PostgreSQL")]
+  C <--> D["Web"]
+  C <--> E["Windows（Tauri）"]
+  C <--> F["Android"]
+```
+
+| 模块 | 能力 | 工具数 |
+| --- | --- | ---: |
+| `tasks` | 任务、批量操作、子任务与评论 | 16 |
+| `calendar` | 日历周视图与日程分析 | 2 |
+| `focus` | 专注时段与统计 | 5 |
+| `habits` | 习惯、打卡与统计 | 7 |
+| `projects` | 清单与标签 | 7 |
+| `views` | 今日任务、逾期任务、执行汇总和视图偏好 | 5 |
+| **合计** | | **42** |
+
+在服务地址末尾加上 `?modules=tasks,calendar` 或 `?toolsets=tasks,calendar`，即可限定客户端能发现和调用的工具。若要使用 `daily_get_today`，请在列表中加上 `views`。 [完整工具列表与客户端配置](docs/mcp-setup.md) · [AI 智能体部署指南](docs/AI_AGENT_GUIDE.md)
+
+## 可选自托管与升级保护
+
+安装 Docker 和 Compose v2。在仓库根目录将 `.env.example` 复制为 `.env`，为 `POSTGRES_PASSWORD` 和 `JWT_SECRET` 分别生成独立的随机密钥并写入 `.env`，再启动服务并创建第一个管理员账号。 [自托管指南](docs/self-hosting.md)
 
 ```sh
+cp .env.example .env
+# 先在 .env 中设置两个密钥，再启动 Compose。
 docker compose up -d --build --wait
 docker compose exec api python -m app.cli create-user --username admin --admin
 ```
 
-打开 `http://localhost:8080` 登录。在应用设置中选择自托管并填写服务端地址，即可配置同步。 [自托管指南](docs/self-hosting.md)
+按提示设置管理员密码后，打开 `http://localhost:8080` 登录。在应用设置中选择**自托管**并填写服务端地址，即可配置同步。
 
-当 `latest.json` 声明 `min_server_version` 时，Windows 更新器在重启更新前会自动核对已连接的自托管服务端版本（`/api/v1/health`、`/api/v1/healthz` 或 `/api/v1/auth/config`）。若服务端版本低于门槛，更新器将阻止自动重启并提示先升级服务端，避免同步中断。
+当 `latest.json` 声明 `min_server_version` 时，Windows 更新器通过 `/api/v1/health`、`/api/v1/healthz` 或 `/api/v1/auth/config` 读取已连接的自托管服务端版本，并按语义版本比较。若服务端版本低于门槛，更新器将阻止重启更新并提示先升级服务端，避免同步中断。
+
+<details>
+<summary>发给 AI 编程智能体的一键部署提示词</summary>
+
+```text
+请从 https://github.com/jzhoucdt/DailyOS 部署行板 · Folven Day。
+克隆仓库，阅读 docs/AI_AGENT_GUIDE.md，并检查 Docker 和网络环境。
+与我确认访问方式和 SIGNUP_MODE 注册策略，在部署主机上分别生成随机密钥，启动 Compose，
+再验证 Web、MCP 和 CLI 均可用。
+```
+
+</details>
 
 ## 社区致谢
 
