@@ -70,52 +70,34 @@
 .calendar-event-surface {
   box-sizing: border-box;
   border: 1px solid var(--event-border);
-  border-radius: 7px;
+  border-left: 3px solid var(--event-bar);
+  border-radius: 8px;
   background-color: var(--event-bg);
   color: var(--event-title);
 }
 
-.calendar-event-card::before,
-.calendar-all-day-chip::before,
-.calendar-event-inline::before {
-  content: '';
-  position: absolute;
-  top: 5px;
-  bottom: 5px;
-  left: 5px;
-  width: 3px;
-  border-radius: 99px;
-  background-color: var(--event-bar);
-  pointer-events: none;
-}
-
 .calendar-all-day-chip {
   position: relative;
-  border-radius: 6px;
-  padding: 4px 8px 4px 14px;
+  border-radius: 8px;
+  padding: 4px 8px 4px 6px;
   font-size: 12.5px;
   font-weight: 500;
   line-height: 1.35;
 }
 
-.calendar-all-day-chip::before {
-  top: 4px;
-  bottom: 4px;
-}
-
 .calendar-event-inline {
-  padding-left: 15px;
+  padding-left: 6px;
   text-align: left;
 }
 
 .calendar-event-card {
   --event-control-space: 19px;
-  padding: 6px 8px 6px 15px;
+  padding: 6px 8px 6px 6px;
 }
 
 .calendar-event-card--compact {
   --event-control-space: 17px;
-  padding: 3px 5px 3px 13px;
+  padding: 3px 5px 3px 5px;
 }
 
 .calendar-event-card--dragging {

@@ -44,27 +44,19 @@ function hslToRgb(h: number, s: number, l: number): { r: number; g: number; b: n
   return { r: Math.round((rgb[0]! + offset) * 255), g: Math.round((rgb[1]! + offset) * 255), b: Math.round((rgb[2]! + offset) * 255) };
 }
 
-const rgbHex = ({ r, g, b }: { r: number; g: number; b: number }) =>
-  `#${[r, g, b].map((value) => value.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
-const blend = (foreground: number, background: number, ratio: number) => Math.round(foreground * ratio + background * (1 - ratio));
-const rgba = (hex: string, alpha: number) => {
-  const { r, g, b } = hexToRgb(hex);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-};
-
 export const morandiColors = {
-  mistBlue: '#6B8FB8',
-  sageGreen: '#6FA68C',
-  dustyViolet: '#9587B8',
-  warmApricot: '#DDA368',
-  dustyRose: '#D17E7A',
-  slateTeal: '#639FA8',
+  mistBlue: '#788DAB',
+  sageGreen: '#809987',
+  dustyViolet: '#9A88A4',
+  warmApricot: '#B49B70',
+  dustyRose: '#B78B78',
+  slateTeal: '#6E9D9B',
   stone: '#8A94A6',
 } as const;
 
 export const NEUTRAL_TASK_COLOR = morandiColors.stone;
 export const DEFAULT_CALENDAR_OPACITY = 0.68;
-export const TAG_FALLBACK_PALETTE = Object.values(morandiColors);
+export const TAG_FALLBACK_PALETTE = ['#809987', '#B78B78', '#788DAB', '#B49B70', '#9A88A4', '#6E9D9B', '#AF777D', '#88916F'];
 
 export function resolveEventColor(value: string | null | undefined): string {
   const hex = value?.trim().toUpperCase();
@@ -87,49 +79,43 @@ export interface BlockSurfaceColors {
   tertiary: string;
 }
 
-const anchors: Record<string, { light: string; lightBar: string; dark: string; darkBar: string }> = {
-  '#6B8FB8': { light: '#E5EEF7', lightBar: '#5680B0', dark: '#1C2B3D', darkBar: '#7CA8DB' },
-  '#6FA68C': { light: '#E5F2EC', lightBar: '#549476', dark: '#193027', darkBar: '#7AC4A1' },
-  '#9587B8': { light: '#EEEAF6', lightBar: '#8170AB', dark: '#27223B', darkBar: '#B2A2DA' },
-  '#DDA368': { light: '#FBEFE2', lightBar: '#CE8D4A', dark: '#35271A', darkBar: '#E9B174' },
-  '#D17E7A': { light: '#F8E8E7', lightBar: '#C36A66', dark: '#362022', darkBar: '#E28E8A' },
-  '#639FA8': { light: '#E3F1F3', lightBar: '#4D8E98', dark: '#182E33', darkBar: '#74C1CC' },
-  '#8A94A6': { light: '#F2F4F7', lightBar: '#7E8899', dark: '#1E2026', darkBar: '#8A94A6' },
-};
-
-const lightCanvas = { r: 255, g: 255, b: 255 };
-const darkBase = { r: 20, g: 22, b: 27 };
-
-function blendSurface(surface: { r: number; g: number; b: number }, canvas: { r: number; g: number; b: number }, ratio: number) {
-  return rgbHex({
-    r: Math.max(0, Math.min(255, blend(surface.r, canvas.r, ratio))),
-    g: Math.max(0, Math.min(255, blend(surface.g, canvas.g, ratio))),
-    b: Math.max(0, Math.min(255, blend(surface.b, canvas.b, ratio))),
-  });
-}
-
 export function getBlockTextColors(hex: string | null | undefined, opacity: number, isDark: boolean): BlockSurfaceColors {
   const color = resolveEventColor(hex);
   const clamped = Math.max(0.15, Math.min(1, opacity));
-  const anchor = anchors[color];
-  const canvas = isDark ? darkBase : lightCanvas;
-  const neutral = isDark
-    ? { primary: '#F3F4F6', secondary: '#A1A6B3', tertiary: '#8E94A2' }
-    : { primary: '#18181B', secondary: '#52525B', tertiary: '#6B7280' };
-  const delta = clamped - DEFAULT_CALENDAR_OPACITY;
-  const tintStrength = 1 + delta * (delta < 0 ? 1.2 : 0.95);
-  let background: string;
-  let accent: string;
-  if (anchor) {
-    const fill = anchor[isDark ? 'dark' : 'light'];
-    background = delta === 0 ? fill : blendSurface(hexToRgb(fill), canvas, tintStrength);
-    accent = anchor[isDark ? 'darkBar' : 'lightBar'];
-  } else {
-    const rgb = hexToRgb(color);
-    const { h, s, l } = rgbToHsl(rgb.r, rgb.g, rgb.b);
-    const tint = isDark ? hslToRgb(h, Math.min(0.75, s), Math.max(0.30, l)) : rgb;
-    background = blendSurface(tint, canvas, (isDark ? 0.32 : 0.21) * tintStrength);
-    accent = rgbHex(hslToRgb(h, Math.min(0.75, s), isDark ? 0.66 : 0.50));
+  const { r, g, b } = hexToRgb(color);
+  const { h, s } = rgbToHsl(r, g, b);
+
+  if (isDark) {
+    const mixRatio = 0.28 + clamped * 0.22;
+    const bgR = Math.round(r * mixRatio + 20 * (1 - mixRatio));
+    const bgG = Math.round(g * mixRatio + 22 * (1 - mixRatio));
+    const bgB = Math.round(b * mixRatio + 27 * (1 - mixRatio));
+    const surfaceAlpha = Math.min(0.96, 0.58 + clamped * 0.36);
+    const accentRgb = hslToRgb(h, Math.min(0.82, Math.max(0.45, s)), 0.68);
+    const titleRgb = hslToRgb(h, Math.min(0.35, s * 0.5), 0.94);
+    return {
+      background: `rgba(${bgR}, ${bgG}, ${bgB}, ${surfaceAlpha.toFixed(2)})`,
+      border: `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, 0.26)`,
+      accent: `rgb(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b})`,
+      primary: `rgb(${titleRgb.r}, ${titleRgb.g}, ${titleRgb.b})`,
+      secondary: `rgba(${titleRgb.r}, ${titleRgb.g}, ${titleRgb.b}, 0.76)`,
+      tertiary: `rgba(${titleRgb.r}, ${titleRgb.g}, ${titleRgb.b}, 0.54)`,
+    };
   }
-  return { background, border: rgba(isDark ? accent : color, isDark ? 0.28 : 0.22), accent, ...neutral };
+
+  const tintStrength = 0.16 + clamped * 0.22;
+  const fillR = Math.round(r * tintStrength + 255 * (1 - tintStrength));
+  const fillG = Math.round(g * tintStrength + 255 * (1 - tintStrength));
+  const fillB = Math.round(b * tintStrength + 255 * (1 - tintStrength));
+  const surfaceAlpha = Math.min(0.98, 0.56 + clamped * 0.42);
+  const accentRgb = hslToRgb(h, Math.min(0.84, Math.max(0.42, s)), 0.58);
+  const inkRgb = hslToRgb(h, Math.min(0.68, Math.max(0.32, s * 0.85)), 0.25);
+  return {
+    background: `rgba(${fillR}, ${fillG}, ${fillB}, ${surfaceAlpha.toFixed(2)})`,
+    border: `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, 0.24)`,
+    accent: `rgb(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b})`,
+    primary: `rgb(${inkRgb.r}, ${inkRgb.g}, ${inkRgb.b})`,
+    secondary: `rgba(${inkRgb.r}, ${inkRgb.g}, ${inkRgb.b}, 0.74)`,
+    tertiary: `rgba(${inkRgb.r}, ${inkRgb.g}, ${inkRgb.b}, 0.54)`,
+  };
 }

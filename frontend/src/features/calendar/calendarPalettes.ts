@@ -23,7 +23,7 @@ export const CALENDAR_COLOR_THEMES: CalendarColorTheme[] = [
     id: 'morandi',
     get name() { return t('calendar.paletteMorandi'); },
     preview: TAG_FALLBACK_PALETTE,
-    tagColors: tagColors(mistBlue, dustyViolet, sageGreen, dustyRose, warmApricot, '#C48A9B', slateTeal),
+    tagColors: tagColors(mistBlue, dustyViolet, sageGreen, dustyRose, warmApricot, '#AF777D', slateTeal),
   },
   {
     id: 'airy',

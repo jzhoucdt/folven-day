@@ -32,16 +32,16 @@ const projects: readonly {
   { key: 'product', name: ['Product & Engineering', '产品与工程'], color: morandiColors.mistBlue, parent: 'work' },
   { key: 'workflows', name: ['AI & MCP Workflows', 'AI 与 MCP 工作流'], color: morandiColors.slateTeal, parent: 'work' },
   { key: 'personal', name: ['Personal Growth', '个人成长'], color: morandiColors.dustyRose },
-  { key: 'reading', name: ['Reading List', '阅读清单'], color: morandiColors.dustyViolet },
+  { key: 'reading', name: ['Reading List', '阅读清单'], color: '#88916F' },
 ];
 
 const tags: readonly { key: TagKey; name: Localized; color: string }[] = [
-  { key: 'deep-work', name: ['deep-work', '深度工作'], color: morandiColors.sageGreen },
-  { key: 'mcp', name: ['mcp', 'mcp'], color: morandiColors.slateTeal },
-  { key: 'ai-scheduled', name: ['ai-scheduled', 'ai-scheduled'], color: morandiColors.mistBlue },
-  { key: 'design', name: ['design', '设计'], color: morandiColors.dustyViolet },
-  { key: 'wellbeing', name: ['wellbeing', '健康'], color: morandiColors.warmApricot },
-  { key: 'reading', name: ['reading', '阅读'], color: morandiColors.dustyRose },
+  { key: 'deep-work', name: ['deep-work', '深度工作'], color: '#809987' },
+  { key: 'mcp', name: ['mcp', 'mcp'], color: '#788DAB' },
+  { key: 'ai-scheduled', name: ['ai-scheduled', 'ai-scheduled'], color: '#788DAB' },
+  { key: 'design', name: ['design', '设计'], color: '#B49B70' },
+  { key: 'wellbeing', name: ['wellbeing', '健康'], color: '#6E9D9B' },
+  { key: 'reading', name: ['reading', '阅读'], color: '#88916F' },
 ];
 
 const tasks: readonly SeedTask[] = [

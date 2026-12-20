@@ -1302,7 +1302,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                   ? 'text-10 px-1 py-0.5'
                                   : 'text-11 px-1.5 py-0.5'
                               }`}
-                              style={calendarEventStyle(colors)}
+                              style={{ ...calendarEventStyle(colors), ...(ev.completed ? { opacity: 0.48, filter: 'saturate(0.35)' } : {}) }}
                             >
                               {ev.completed && <Check aria-label={t('tasks.completed')} className="inline-block h-2 w-2 mr-0.5" />}
                               <span className={ev.completed ? 'opacity-60' : ''}>{ev.title}</span>
@@ -1420,7 +1420,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                         type="button"
                         onClick={() => onOpenTask(block.task.id)}
                         className="calendar-event-surface calendar-all-day-chip calendar-event-title block w-full text-left"
-                        style={calendarEventStyle(colors)}
+                        style={{ ...calendarEventStyle(colors), ...(completed ? { opacity: 0.48, filter: 'saturate(0.35)' } : {}) }}
                       >
                         {completed && <Check className="inline-block mr-0.5 h-2.5 w-2.5" aria-label={t('tasks.completed')} />}
                         {block.task.title}
@@ -1659,6 +1659,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                 width: `calc(${widthPct}% - ${gutter * 2}px)`,
                                 ...(tb.continuesAfter ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : {}),
                                 ...(tb.continuesBefore ? { borderTopLeftRadius: 0, borderTopRightRadius: 0 } : {}),
+                                ...(completed ? { opacity: 0.48, filter: 'saturate(0.35)' } : {}),
+                                ...(isBeingDragged ? { opacity: 1, filter: 'none' } : {}),
                               }}
                             >
                               {tb.continuesBefore && (
