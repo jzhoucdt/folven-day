@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { Ban, Plus, Settings2 } from 'lucide-react';
 import type { ListId } from '../types';
 import { useBackdropDismiss } from '../lib/useBackdropDismiss';
@@ -25,6 +25,7 @@ interface Props {
   onSelectList: (id: ListId) => void;
   onAddTag: () => void;
   onAddProject: () => void;
+  suiteSwitcher?: ReactNode;
 }
 
 const row = (active: boolean) => `w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-14-5 active:scale-[0.99] transition-colors ${active ? 'bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_15%,transparent)] text-[color:var(--accent)] font-medium' : 'text-[color:var(--text-primary)]'}`;
@@ -40,7 +41,7 @@ function SectionTitle({ title, onAdd, label }: { title: string; onAdd?: () => vo
   );
 }
 
-export function MobileNavDrawer({ open, onClose, userName, avatarUrl, avatarCustom, onOpenSettings, smartItems, tags, projects, abandonedCount, activeList, activeTagLabel, onSelectList, onAddTag, onAddProject }: Props) {
+export function MobileNavDrawer({ open, onClose, userName, avatarUrl, avatarCustom, onOpenSettings, smartItems, tags, projects, abandonedCount, activeList, activeTagLabel, onSelectList, onAddTag, onAddProject, suiteSwitcher }: Props) {
   const { t } = useI18n();
   useCloseTopOverlay(open, onClose);
   const backdrop = useBackdropDismiss(open, onClose);
@@ -86,6 +87,7 @@ export function MobileNavDrawer({ open, onClose, userName, avatarUrl, avatarCust
             <span className="flex items-center gap-3 min-w-0"><Ban className="w-[calc(18*var(--u))] h-[calc(18*var(--u))] shrink-0" /><span>{t('views.nav.abandoned')}</span></span>
             <span className={count}>{abandonedCount}</span>
           </button>
+          {suiteSwitcher && <div className="mt-4 border-t border-[color:var(--border-hairline)] px-1 pt-4">{suiteSwitcher}</div>}
         </nav>
       </aside>
     </div>

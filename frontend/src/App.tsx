@@ -469,7 +469,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const openMore = () => { if (!mobileMoreOpen) pushMobileHistory({ page: 'more' }); };
   const isMoreTabActive = mobileMoreOpen || !mobileItems.some((item) => item.id === activeTab);
   const mobileView = (
-    <div className="flex-1 w-full flex flex-col min-h-0 relative overflow-hidden bg-[color:var(--canvas)]">
+    <div className="flex-1 w-full flex flex-col min-h-0 relative overflow-hidden bg-[color:var(--canvas)] pt-[env(safe-area-inset-top)]">
       <main id="workspace" tabIndex={-1} className="flex flex-1 min-h-0 min-w-0 overflow-hidden">
         {mobileMoreOpen ? (
           <div className="flex-1 overflow-y-auto px-4 pt-3 pb-24 space-y-5 animate-fade-in">
@@ -504,6 +504,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                 </button>
               ))}
             </div>
+            <SuiteSwitcher variant="inline" connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />
           </div>
         ) : workspaceView}
       </main>
@@ -530,8 +531,10 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const desktopView = (
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* 1. Left Slim Icon Rail */}
-          <aside className="w-[62px] min-w-[62px] max-w-[62px] shrink-0 bg-[color:var(--sidebar)] border-r border-[color:var(--border-hairline)] flex flex-col items-center py-[18px] justify-between select-none">
-            <div className="flex flex-col items-center gap-[18px] w-full">
+          <aside className="w-[62px] min-w-[62px] max-w-[62px] shrink-0 bg-[color:var(--sidebar)] border-r border-[color:var(--border-hairline)] flex flex-col items-center pt-[14px] pb-[18px] justify-between select-none relative z-30">
+            <div className="flex flex-col items-center gap-[14px] w-full">
+              <SuiteSwitcher variant="rail" connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />
+              <div aria-hidden="true" className="w-6 h-px bg-[color:var(--border-hairline)]" />
               {/* Main Navigation Icons */}
               <nav aria-label={t('app.nav.main')} className="flex flex-col items-center gap-[8px] w-full">
                 {railNav.map((item) => {
@@ -914,10 +917,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     <div className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
       <a href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById('workspace')?.focus(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-white focus:p-2 focus:text-[color:var(--text-primary)]">{t('app.nav.skip')}</a>
-      <div className={`suite-switcher-rail ${isMobile ? 'suite-switcher-mobile' : 'suite-switcher-desktop'}`}>
-        <SuiteSwitcher connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />
-        <WindowControls />
-      </div>
+      {!isMobile && <WindowControls />}
       {announcements.length > 0 && <div className="shrink-0 px-3 pt-2"><AnnouncementBanner announcements={announcements} /></div>}
       {isMobile ? mobileView : desktopView}
       {authServer !== null && <AuthView serverUrl={authServer} onClose={closeAuth} onAuthenticated={closeAuth} />}
@@ -935,7 +935,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         projects={customLists.map((list) => ({ id: list.id, name: list.name, color: list.color, count: openTasks.filter((task) => task.listId === list.id).length }))}
         abandonedCount={abandonedCount} activeList={activeList} activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined}
         onSelectList={(id) => { setActiveList(id); setActiveTab('tasks'); }}
-        onAddTag={() => setTagDialogOpen(true)} onAddProject={() => setProjectDialog({})} />}
+        onAddTag={() => setTagDialogOpen(true)} onAddProject={() => setProjectDialog({})}
+        suiteSwitcher={<SuiteSwitcher variant="inline" connected={connected && !inDemoShell} onOpenSync={openSyncSettings} onNavigate={() => setMobileDrawerOpen(false)} />} />}
       <AddTagDialog open={tagDialogOpen} onClose={() => setTagDialogOpen(false)}
         onSave={async (name, color) => { const id = await data.upsertTag(name, color); void id; }} />
       <AddTagDialog open={Boolean(editingTag)} onClose={() => setEditingTagId(null)}

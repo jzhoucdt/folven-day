@@ -63,3 +63,39 @@ it('opens sync settings from the offline Folven ID entry', () => {
     cleanup();
   }
 });
+
+describe('SuiteSwitcher variants', () => {
+  beforeEach(() => {
+    useI18nStore.getState().setLanguage('zh-CN');
+    vi.stubEnv('VITE_SUITE_CANVAS_URL', '');
+    vi.stubEnv('VITE_SUITE_CANVAS_PROTOCOL', '');
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllEnvs();
+  });
+
+  it('renders a compact rail trigger and opens its right-side popover with all actions', () => {
+    const onOpenSync = vi.fn();
+    const { container } = render(<SuiteSwitcher variant="rail" connected={false} onOpenSync={onOpenSync} />);
+    const trigger = screen.getByRole('button', { name: '行板' });
+    expect(trigger.querySelector('img')?.getAttribute('width')).toBe('30');
+    expect(trigger.querySelector('span')).toBeNull();
+    expect(trigger.querySelector('svg')).toBeNull();
+
+    fireEvent.click(trigger);
+    expect(container.querySelector('.suite-switcher-popover-rail')).not.toBeNull();
+    expect(screen.getByRole('menuitem', { name: /Folven Canvas/ }).getAttribute('href')).toBe('https://www.znovel.xyz/zh/inkos/');
+    fireEvent.click(screen.getByRole('menuitem', { name: /Folven ID/ }));
+    expect(onOpenSync).toHaveBeenCalledOnce();
+  });
+
+  it('renders suite entries inline and calls onNavigate when an item is activated', () => {
+    const onNavigate = vi.fn();
+    render(<SuiteSwitcher variant="inline" connected={false} onOpenSync={vi.fn()} onNavigate={onNavigate} />);
+    expect(screen.getByRole('menuitem', { name: /Folven Canvas/ })).toBeDefined();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Folven ID/ }));
+    expect(onNavigate).toHaveBeenCalledOnce();
+  });
+});

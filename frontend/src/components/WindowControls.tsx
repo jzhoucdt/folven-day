@@ -45,7 +45,7 @@ export function WindowControls() {
   const close = t('window.close');
 
   return (
-    <>
+    <div className="window-titlebar-chrome">
       <span className="window-titlebar-drag-region" data-tauri-drag-region aria-hidden="true" />
       <div className="window-controls" role="group" aria-label={t('window.controls')}>
         <button type="button" title={minimize} aria-label={minimize} onClick={() => run(desktopWindow.minimize())}>
@@ -60,6 +60,6 @@ export function WindowControls() {
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m1.5 1.5 9 9m0-9-9 9" /></svg>
         </button>
       </div>
-    </>
+    </div>
   );
 }
