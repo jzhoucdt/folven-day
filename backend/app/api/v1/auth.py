@@ -16,7 +16,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import APP_VERSION
+from app import API_VERSION, APP_VERSION
 from app.api.deps import get_current_user
 from app.api.v1.announcements import AnnouncementResponse, get_active_announcements
 from app.core.config import SignupMode
@@ -123,6 +123,8 @@ class AuthConfigResponse(BaseModel):
     region: str
     site_key: str
     version: str
+    server_version: str = APP_VERSION
+    api_version: str = API_VERSION
     signup_mode: SignupMode
     announcements: list[AnnouncementResponse]
     needs_setup: bool
@@ -268,6 +270,8 @@ async def auth_config(request: Request, session: AsyncSession = Depends(get_sess
     return AuthConfigResponse(
         **await captcha_config(request),
         version=APP_VERSION,
+        server_version=APP_VERSION,
+        api_version=API_VERSION,
         signup_mode=request.app.state.settings.signup_mode,
         announcements=await get_active_announcements(session),
         needs_setup=await _needs_setup(session),

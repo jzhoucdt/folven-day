@@ -5,7 +5,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app import APP_VERSION
+from app import API_VERSION, APP_VERSION
 from app.api.caldav import router as caldav_router
 from app.api.v1.admin import router as admin_router
 from app.api.v1.announcements import router as announcements_router
@@ -69,7 +69,12 @@ for router in (
 
 @api_v1_router.get("/healthz", tags=["health"])
 async def healthz() -> dict[str, str]:
-    return {"status": "ok", "version": APP_VERSION}
+    return {"status": "ok", "version": APP_VERSION, "server_version": APP_VERSION, "api_version": API_VERSION}
+
+
+@api_v1_router.get("/health", tags=["health"])
+async def health() -> dict[str, str]:
+    return {"status": "ok", "version": APP_VERSION, "server_version": APP_VERSION, "api_version": API_VERSION}
 
 
 @health_router.get("/healthz", include_in_schema=False)

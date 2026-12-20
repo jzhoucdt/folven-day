@@ -79,6 +79,17 @@ export const showMainWindow = (): Promise<void | undefined> => invoke<void>('sho
 export const setDesktopLocale = (locale: ResolvedLocale): Promise<void | undefined> =>
   invoke<void>('set_desktop_locale', { locale });
 export const checkForUpdates = (silent = false): Promise<string | null | undefined> => invoke('check_for_updates', { silent });
+export interface DesktopUpdateMeta {
+  version: string;
+  notes: string;
+  pub_date: string;
+  min_server_version?: string | null;
+  endpoint?: string | null;
+}
+export interface DesktopUpdateReady extends DesktopUpdateMeta { ready: boolean }
+export const checkDesktopUpdate = (): Promise<DesktopUpdateMeta | null | undefined> => invoke('check_desktop_update');
+export const predownloadDesktopUpdate = (): Promise<DesktopUpdateReady | undefined> => invoke('predownload_desktop_update');
+export const installPredownloadedUpdate = (): Promise<void | undefined> => invoke('install_predownloaded_update');
 export async function openTrustedReleaseUrl(url: string): Promise<void> {
   const runtime = tauriInternals();
   if (typeof runtime?.invoke !== 'function') throw new Error('Tauri IPC is unavailable');

@@ -64,11 +64,73 @@ jobs:
       - run: rustup update stable
       - run: npm ci
       - run: npm ci --prefix src-tauri
-      - run: npm --prefix src-tauri exec -- tauri build
-      - name: Collect Windows installers
+      - name: Build NSIS desktop installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          MIN_SERVER_VERSION: ${{ vars.MIN_SERVER_VERSION }}
+        shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path desktop-artifacts
-          Copy-Item src-tauri/target/release/bundle/nsis/*.exe desktop-artifacts -ErrorAction Stop
+          $signingKey = $env:TAURI_SIGNING_PRIVATE_KEY
+          if ([string]::IsNullOrWhiteSpace($signingKey)) {
+            npm --prefix src-tauri exec -- tauri build --bundles nsis
+            exit $LASTEXITCODE
+          }
+          $config = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $config.bundle.targets = @('nsis')
+          $config.bundle.createUpdaterArtifacts = $true
+          if (-not [string]::IsNullOrWhiteSpace($env:TAURI_UPDATER_PUBKEY)) {
+            $config.plugins.updater.pubkey = $env:TAURI_UPDATER_PUBKEY
+          }
+          $config | ConvertTo-Json -Depth 100 | Set-Content "$env:RUNNER_TEMP\tauri-release-config.json"
+          npm --prefix src-tauri exec -- tauri build --bundles nsis --config "$env:RUNNER_TEMP\tauri-release-config.json"
+      - name: Collect Windows installers
+        env:
+          MIN_SERVER_VERSION: ${{ vars.MIN_SERVER_VERSION }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path desktop-artifacts -Force | Out-Null
+          $installer = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'NSIS installer was not produced' }
+          Copy-Item $installer.FullName "desktop-artifacts/FolvenDay-$env:GITHUB_REF_NAME-windows-x64-setup.exe" -ErrorAction Stop
+          $signature = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*.exe.sig' | Select-Object -First 1
+          if ($signature) { Copy-Item $signature.FullName ("desktop-artifacts/FolvenDay-{0}-windows-x64-setup.exe.sig" -f $env:GITHUB_REF_NAME) }
+          $manifest = Get-ChildItem src-tauri/target/release/bundle -Filter 'latest.json' -Recurse | Select-Object -First 1
+          if (-not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY) -and -not $signature) {
+            throw 'A signed updater build must produce the installer signature (.exe.sig)'
+          }
+          $cdnUrl = "https://dl.jzhou.zj.cn/dailyos/FolvenDay-$env:GITHUB_REF_NAME-windows-x64-setup.exe"
+          if ($manifest) {
+            $json = Get-Content $manifest.FullName -Raw | ConvertFrom-Json
+            if ($json.platforms) {
+              foreach ($platform in $json.platforms.PSObject.Properties) {
+                if ($platform.Value.url) { $platform.Value.url = $cdnUrl }
+              }
+            } elseif ($json.url) {
+              $json.url = $cdnUrl
+            }
+            if (-not [string]::IsNullOrWhiteSpace($env:MIN_SERVER_VERSION)) { $json | Add-Member -NotePropertyName min_server_version -NotePropertyValue $env:MIN_SERVER_VERSION -Force }
+            $json | ConvertTo-Json -Depth 100 | Set-Content 'desktop-artifacts/latest.json'
+          } elseif ($signature) {
+            $version = $env:GITHUB_REF_NAME.TrimStart('v')
+            $payload = [ordered]@{
+              version = $version
+              notes = "Folven Day $env:GITHUB_REF_NAME"
+              pub_date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+              platforms = [ordered]@{
+                'windows-x86_64' = [ordered]@{
+                  signature = (Get-Content $signature.FullName -Raw).Trim()
+                  url = $cdnUrl
+                }
+              }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($env:MIN_SERVER_VERSION)) {
+              $payload['min_server_version'] = $env:MIN_SERVER_VERSION
+            }
+            $payload | ConvertTo-Json -Depth 10 | Set-Content 'desktop-artifacts/latest.json'
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: dailyos-desktop
@@ -105,14 +167,38 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
-      - name: Build the debug APK
+      - name: Require Android release signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then echo "Missing required Android release signing secret: $name" >&2; exit 1; fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Build release APK
         working-directory: frontend/android
-        run: bash ./gradlew --no-daemon assembleDebug
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk "dailyos-android-${GITHUB_REF_NAME}-debug.apk"
+        run: bash ./gradlew --no-daemon assembleRelease
+      - name: Verify signed APK
+        run: |
+          set -euo pipefail
+          apk="android/app/build/outputs/apk/release/app-release.apk"
+          test -f "$apk" || { echo "Signed release APK was not produced" >&2; exit 1; }
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$SDK_ROOT/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" verify "$apk"
+      - run: cp android/app/build/outputs/apk/release/app-release.apk "FolvenDay-${GITHUB_REF_NAME}-android.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: dailyos-android
-          path: frontend/dailyos-android-*-debug.apk
+          path: frontend/FolvenDay-*-android.apk
           if-no-files-found: error
 
   draft-release:

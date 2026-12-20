@@ -15,6 +15,7 @@ export interface ReleaseInfo {
   download_url: string;
   sha256?: string;
   force?: boolean;
+  min_server_version?: string;
 }
 
 const dismissedKey = 'dailyos-update-dismissed';
@@ -24,6 +25,7 @@ const trustedReleasePaths: ReadonlyMap<string, readonly string[]> = new Map([
   ['github.com', ['/jzhoucdt/dailyos/releases']],
   ['objects.githubusercontent.com', []],
   ['release-assets.githubusercontent.com', []],
+  ['dl.jzhou.zj.cn', ['/dailyos']],
 ]);
 
 function parseTrustedReleaseUrl(value: string): URL | null {
@@ -69,7 +71,7 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
-function parseReleaseInfo(value: unknown, platform: UpdatePlatform): ReleaseInfo | null {
+export function parseReleaseInfo(value: unknown, platform: UpdatePlatform): ReleaseInfo | null {
   if (!value || typeof value !== 'object') return null;
   const release = value as Record<string, unknown>;
   const version = typeof release.version_name === 'string' && release.version_name
@@ -80,6 +82,8 @@ function parseReleaseInfo(value: unknown, platform: UpdatePlatform): ReleaseInfo
   const notes = typeof release.changelog === 'string' ? release.changelog : release.notes;
   const publishedAt = typeof release.created_at === 'string' ? release.created_at : release.published_at;
   const force = typeof release.is_mandatory === 'boolean' ? release.is_mandatory : release.force;
+  const minServerVersion = typeof release.min_server_version === 'string' ? release.min_server_version
+    : typeof release.minServerVersion === 'string' ? release.minServerVersion : undefined;
   return {
     platform: typeof release.platform === 'string' ? release.platform : platform,
     version,
@@ -88,6 +92,7 @@ function parseReleaseInfo(value: unknown, platform: UpdatePlatform): ReleaseInfo
     download_url: release.download_url,
     ...(typeof release.sha256 === 'string' ? { sha256: release.sha256 } : {}),
     ...(typeof force === 'boolean' ? { force } : {}),
+    ...(minServerVersion ? { min_server_version: minServerVersion } : {}),
   };
 }
 

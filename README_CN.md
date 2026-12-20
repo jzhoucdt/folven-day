@@ -1,221 +1,79 @@
-<p align='center'>
-  <img src='docs/assets/hero-banner.png' alt='DailyOS · 日序' width='100%'>
-</p>
+# 行板 · Folven Day · v1.0.0
 
-<p align='center'>
-  <b>开源自托管的全平台日程、待办、习惯与专注工作台 — 原生内置 42 个 MCP 工具（Web / Windows / Android）</b>
-</p>
+**0 登录 · 0 部署 · 下载双击即用（本地优先）**
 
-<p align='center'>
-  <a href='https://github.com/jzhoucdt/DailyOS'><img src='https://img.shields.io/github/stars/jzhoucdt/DailyOS?style=flat-square&logo=github' alt='GitHub stars'></a>
-  <a href='./LICENSE'><img src='https://img.shields.io/badge/license-AGPL--3.0-blue?style=flat-square' alt='License: AGPL-3.0'></a>
-  <a href='#docker-自托管部署'><img src='https://img.shields.io/badge/%E8%87%AA%E6%89%98%E7%AE%A1-100%25-5A4FD8?style=flat-square' alt='自托管'></a>
-  <a href='./docs/mcp-setup.md'><img src='https://img.shields.io/badge/MCP-42%20tools-5B86FF?style=flat-square' alt='MCP 42 tools'></a>
-</p>
+打开应用即可在本机离线安排日程。需要同步或接入 **42 个原生 `daily_*` MCP 工具**时，可选择**自托管或 Folven Cloud**。
 
-<p align='center'>
-  <a href='https://dailyos-demo.pages.dev/zh/'><strong>在线体验</strong></a> · <a href='#docker-自托管部署'>快速部署</a> · <a href='#ai-agent-与-mcp'>MCP 接入</a> · <a href='./README.md'>English</a>
-</p>
+[English](README.md) | **简体中文**
 
-## 为什么做 DailyOS？
+[![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/jzhoucdt/DailyOS)](https://github.com/jzhoucdt/DailyOS/releases)
 
-我们把日序做成开源、可自托管的工具，让自己的日程和数据始终由自己掌控。Web、Windows 和 Android 都能离线使用，联网时实时同步。日序从第一天起就为 AI 智能体而设计，内置 42 个 MCP 工具，让它能读取日程、整理待办，并把任务排进日历的时间块。
+## 理念与功能
 
-## AI Agent 与 MCP
+- **从第一天就本地优先。** 打开应用即可创建第一条任务，无需注册账号或部署服务。
+- **经校准的矿物色日历。** 支持年、月、多周、周、日、日程和时间线视图，可拖拽任务安排时间块。
+- **任务、专注、习惯与筛选器。** 用清单、标签、优先级和子任务整理待办，用番茄钟或正计时记录专注，随手打卡。按日期、优先级、状态、清单和标签组合筛选。
+- **三种同步模式。** 可将数据保留在本机，也可接入自托管服务或登录 Folven Cloud 跨设备同步。
+- **面向 AI 智能体的 MCP。** 兼容的 Claude、Cursor、Codex 和 ChatGPT 客户端可接入 42 个原生 `daily_*` 工具。
+- **向后兼容。** 分阶段演进 API、本地 IndexedDB 迁移前自动快照备份、旧客户端契约回归测试，并为桌面更新内置 `min_server_version` 防断连门槛。 [兼容性契约](AGENTS.md)
 
-对 AI 说一句「把周四下午的实验挪到周六早 8:30，再加一个周四晚 9 点的复盘」，它会依次调用 `daily_list_tasks`、`daily_update_task` 和 `daily_create_task` 完成。
+## 界面展示
 
-把下面的 Streamable HTTP 配置加入 Cursor 的 `mcp.json`。将示例域名换成你的 DailyOS 服务地址，再用「设置 → MCP 访问令牌」中生成的个人访问令牌替换 `YOUR_DAILYOS_PAT`。查询需要 `read` 权限，修改还需要 `write` 权限。
-
-```json
-{
-  "mcpServers": {
-    "dailyos": {
-      "url": "https://dailyos.example.com/mcp/",
-      "headers": { "Authorization": "Bearer YOUR_DAILYOS_PAT" }
-    }
-  }
-}
-```
-
-在 **Windsurf** 的 `mcp_config.json` 中使用相同配置，将 `url` 改为 `serverUrl`。在 **Claude Desktop** 中，将 HTTPS 地址添加为自定义连接器，再通过 OAuth 登录 DailyOS。
-
-```mermaid
-flowchart LR
-  A["AI 智能体 / MCP 客户端"] -->|"Streamable HTTP，OAuth 2.1 或 PAT"| B["DailyOS /mcp/"]
-  B --> C[("同步 API + PostgreSQL")]
-  C <--> D["Web"]
-  C <--> E["Windows (Tauri)"]
-  C <--> F["Android"]
-```
-
-| 分类 | 工具数 |
+| 日历 · 亮色 | 日历 · 暗色 |
 | --- | --- |
-| 任务与评论 | 13 |
-| 日历与汇总 | 5 |
-| 清单、标签、视图偏好 | 9 |
-| 专注 | 5 |
-| 习惯 | 6 |
+| ![亮色日历](docs/screenshots/calendar-light.png) | ![暗色日历](docs/screenshots/calendar-dark.png) |
 
-智能体可以用 `daily_update_habit` 修改习惯，用 `daily_create_subtask`、`daily_update_subtask` 和 `daily_delete_subtask` 管理子任务。通过 `daily_update_view_preferences` 保存时区和活跃时段后，日程分析会在该时段内查找空闲时间。
+![欢迎页中的本地使用入口](docs/screenshots/today-local.png)
 
-在服务地址后加上 `?modules=tasks,calendar` 或 `?toolsets=tasks,calendar`，即可限定客户端能发现和调用的工具。若要使用 `daily_get_today`，请在列表中加上 `views`。
+## 下载与快速开始
 
-参阅[完整工具列表与客户端配置](docs/mcp-setup.md)和 [AI 智能体部署指南（英文）](docs/AI_AGENT_GUIDE.md)。
+在 [GitHub Releases](https://github.com/jzhoucdt/DailyOS/releases) 下载最新版本：
 
-## 截图
+- **Windows 桌面端。** 双击单个 NSIS `.exe` 安装包（`FolvenDay-v1.0.0-windows-x64-setup.exe`）。采用 `currentUser` 按当前用户安装，升级无需 UAC 弹窗；更新器在后台静默预下载，就绪后支持一键重启更新，并通过 `min_server_version` 保护自托管用户的同步。
+- **Android。** 安装单个签名发布包（`FolvenDay-v1.0.0-android.apk`），打开应用即可直接进入本地模式。
+- **可选自托管。** 使用 Docker Compose 部署到自己管理的设备，数据库和上传文件完全归你掌控，不强制绑定云服务。 [Compose 配置](docker-compose.yml)
 
-图片会跟随 GitHub 的亮色或暗色主题。
+### 本地开发
 
-<table>
-  <tr>
-    <td width='50%'>
-      <picture>
-        <source media='(prefers-color-scheme: dark)' srcset='docs/assets/screenshot-calendar-week-dark.png'>
-        <img src='docs/assets/screenshot-calendar-week-light.png' alt='日序周视图' width='100%'>
-      </picture>
-      <sub><b>日历周视图</b></sub>
-    </td>
-    <td width='50%'>
-      <picture>
-        <source media='(prefers-color-scheme: dark)' srcset='docs/assets/screenshot-tasks-dark.png'>
-        <img src='docs/assets/screenshot-tasks-light.png' alt='任务'>
-      </picture>
-      <sub><b>任务</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td width='50%'>
-      <picture>
-        <source media='(prefers-color-scheme: dark)' srcset='docs/assets/screenshot-habits-dark.png'>
-        <img src='docs/assets/screenshot-habits-light.png' alt='习惯'>
-      </picture>
-      <sub><b>习惯</b></sub>
-    </td>
-    <td width='50%'>
-      <picture>
-        <source media='(prefers-color-scheme: dark)' srcset='docs/assets/screenshot-focus-dark.png'>
-        <img src='docs/assets/screenshot-focus-light.png' alt='专注'>
-      </picture>
-      <sub><b>专注</b></sub>
-    </td>
-  </tr>
-</table>
-
-<details>
-<summary>更多截图</summary>
-
-**移动端**
-
-<p align='center'>
-  <img src='docs/assets/screenshot-mobile-tasks-light.png' alt='移动端任务' width='24%'>
-  <img src='docs/assets/screenshot-mobile-calendar-light.png' alt='移动端日历' width='24%'>
-  <img src='docs/assets/screenshot-mobile-focus-light.png' alt='移动端专注' width='24%'>
-  <img src='docs/assets/screenshot-mobile-habits-light.png' alt='移动端习惯' width='24%'>
-</p>
-
-- 月历（[亮色](docs/assets/screenshot-calendar-month-light.png) · [暗色](docs/assets/screenshot-calendar-month-dark.png)）
-- 筛选器（[亮色](docs/assets/screenshot-filters-light.png) · [暗色](docs/assets/screenshot-filters-dark.png)）
-- 统计（[亮色](docs/assets/screenshot-stats-light.png) · [暗色](docs/assets/screenshot-stats-dark.png)）
-- 外观设置（[亮色](docs/assets/screenshot-settings-appearance-light.png) · [暗色](docs/assets/screenshot-settings-appearance-dark.png)）
-- 自定义配色（[亮色](docs/assets/screenshot-theme-sky-light.png) · [暗色](docs/assets/screenshot-theme-sky-dark.png)）
-- [移动端一览](docs/assets/screenshot-mobile-light.png)
-- [亮色与暗色对比](docs/assets/showcase-light-dark.png)
-
-</details>
-
-## 亮点
-
-| | |
-| --- | --- |
-| **日历** | 年 / 月 / 多周 / 周 / 日 / 日程 / 时间线视图，支持拖拽时间块。 |
-| **任务** | 智能清单、清单、标签、优先级与子任务。 |
-| **专注** | 番茄钟与正计时，与任务关联。 |
-| **习惯** | 每日打卡、连续天数与月度统计。 |
-| **筛选器** | 按日期、优先级、状态、清单和标签自由组合。 |
-| **自定义配色** | 主色预设、亮暗独立配色、JSON 导入导出。 |
-| **三端同步** | 离线优先，Web、Windows（Tauri）、Android 共用同步 API。 |
-| **MCP · AI 生态** | 42 个 `daily_*` 工具，支持 OAuth 2.1 与个人访问令牌。 |
-
-## 三端同步，离线优先
-
-Web、Windows（Tauri）与 Android 都保留本地副本，离线可用，联网后立即追平。数据只存放在你自己的设备和服务器上。
-
-## 自定义配色
-
-选择主色预设，或分别调整亮色与暗色配色，并可用 JSON 导入导出。
-
-## Docker 自托管部署
-
-### 一键部署：直接把这段 Prompt 发给你的 AI（豆包 / WorkBuddy / Cursor / Claude Code / Codex / Trae）
-
-```text
-请帮我部署开源 AI 原生日程工作台 DailyOS（仓库：https://github.com/jzhoucdt/DailyOS ；如遇到 GitHub 网络不可达，请改拉国内镜像：https://gitee.com/jzhoucdt/DailyOS ）。
-请先克隆仓库并阅读 `docs/AI_AGENT_GUIDE.md`，按指南先帮我自动探测本机 Docker 与网络环境、向我确认访问方式和是否开放多人注册（ALLOW_SIGNUP），再自动生成高强度随机密钥、完成部署并验收网页、MCP 与 CLI 可用！
-```
-
-### 一键配置 CLI 与 Agent Skill（发给本地终端 AI：Claude Code / Codex / 豆包 CLI / Cursor）
-
-```text
-请帮我安装并配置开源项目 DailyOS 的官方命令行工具 `dailyos` CLI 与 Agent Skill（仓库：https://github.com/jzhoucdt/DailyOS ；如 GitHub 不可达请用国内镜像 https://gitee.com/jzhoucdt/DailyOS ）。
-请先阅读仓库里的 `skills/dailyos-cli/SKILL.md` 和 `cli/README.md`：
-1. 在本机安装 `dailyos` CLI（`pip install ./cli` 或 `uv tool install ./cli`）；
-2. 向我询问我的 DailyOS 服务器地址和在「设置 → MCP 访问令牌」里生成的 `dos_pat_...` 令牌，执行 `dailyos login` 完成配置并用 `dailyos status` 与 `dailyos tasks list --today --json` 验收连通；
-3. 把 `skills/dailyos-cli/SKILL.md` 安装到你自己的技能/规则目录中，方便你以后随时直接用 `dailyos` CLI 帮我查日程、建任务、打卡和启动专注！
-```
-
-### 手动部署
-
-安装 Docker 和 Compose v2。复制 `.env.example` 后，为 `POSTGRES_PASSWORD` 和 `JWT_SECRET` 各生成一个随机值并写入 `.env`，再运行最后一条命令。
+安装 Node.js 20.19+（20.x）或 22.12+。克隆仓库，启动 Vite 即可开发本地 Web 工作区。
 
 ```sh
 git clone https://github.com/jzhoucdt/DailyOS.git
-cd DailyOS
-cp .env.example .env  # 先编辑 .env，再启动 Compose。
-docker compose up -d --build --wait
+cd DailyOS/frontend
+npm ci
+npm run dev -- --host localhost --port 5173 --strictPort
 ```
 
-运行 `docker compose exec api python -m app.cli create-user --username admin --admin` 创建第一个账号。按提示设置密码后，打开 `http://localhost:8080` 登录。
+打开 `http://localhost:5173`。后端开发与测试需要 Python 3.12+。 [贡献指南](CONTRIBUTING.md)
 
-<details>
-<summary>生成 .env 所需的随机值</summary>
+## AI 智能体与 MCP
 
-运行两次 `openssl rand -hex 32`，两项各用一个值。使用 Windows PowerShell 时，改为运行两次以下命令。
+服务端通过经过身份验证的 Streamable HTTP 端点 `/mcp/` 提供 42 个原生 `daily_*` 工具，覆盖任务、日历、清单、视图偏好、专注和习惯。使用支持 MCP 的 Claude、Cursor、Codex 或 ChatGPT 客户端连接，通过 OAuth 2.1 或客户端支持的个人访问令牌认证。ChatGPT 等云端连接器需要公网可达的 HTTPS 地址。 [MCP 接入](docs/mcp-setup.md) · [AI 智能体指南](docs/AI_AGENT_GUIDE.md)
 
-```powershell
-& { $bytes = New-Object byte[] 32; $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create(); try { $rng.GetBytes($bytes); [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant() } finally { $rng.Dispose() } }
-```
+## 自托管与升级保护
 
-</details>
-
-<details>
-<summary>局域网访问、HTTPS 与进阶部署</summary>
-
-在可信局域网内，将 `.env` 中的 `DAILYOS_BIND` 设为主机的局域网 IP，重新运行 `docker compose up -d --wait`。Android 应用支持直连 `http://<局域网 IP>:<端口>`，例如 `http://192.168.1.50:8080`，也可简写为 `192.168.1.50:8080`。
-
-HTTP 不加密，建议优先使用 HTTPS。局域网服务器启用 HTTPS 时，请明确填写 `https://`。Android 应用信任用户安装的证书；使用自签名证书时，请先在手机上验证并安装证书或其签发 CA。若在 `.env` 中自定义 `CORS_ORIGINS`，请保留 Android WebView 的来源 `https://localhost`。
-
-远程访问时，在 Web 服务前配置 HTTPS 反向代理，保留公网 `Host` 并设置 `X-Forwarded-Proto: https`，再把 HTTPS 地址填入 Windows 或 Android 的服务器地址。隧道与托管 PostgreSQL 的配置见[自托管指南](docs/self-hosting.md)，远程 MCP 路由见 [AI 智能体部署指南（英文）](docs/AI_AGENT_GUIDE.md)。
-
-</details>
-
-## 开发
-
-需要 Python 3.12+ 与 Node 20.19+（或 22.12+）。
+在仓库根目录将 `.env.example` 复制为 `.env`，为 `POSTGRES_PASSWORD` 和 `JWT_SECRET` 分别生成独立的随机密钥。启动服务后创建第一个管理员账号。
 
 ```sh
-# backend/
-python -m pip install -e '.[dev]'
-python -m pytest
-
-# frontend/
-npm ci
-npm run lint
-npm test
+docker compose up -d --build --wait
+docker compose exec api python -m app.cli create-user --username admin --admin
 ```
 
-[GNU AGPL-3.0](LICENSE) · [第三方开源声明](THIRD_PARTY_NOTICES.md) · [参与贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [更新日志](CHANGELOG.md)
+打开 `http://localhost:8080` 登录。在应用设置中选择自托管并填写服务端地址，即可配置同步。 [自托管指南](docs/self-hosting.md)
 
-## 赞助与致谢
+当 `latest.json` 声明 `min_server_version` 时，Windows 更新器在重启更新前会自动核对已连接的自托管服务端版本（`/api/v1/health`、`/api/v1/healthz` 或 `/api/v1/auth/config`）。若服务端版本低于门槛，更新器将阻止自动重启并提示先升级服务端，避免同步中断。
 
-本产品由折跃（南京）科技有限公司、杰鸣（杭州）科技有限公司提供技术与资金支持。
+## 社区致谢
+
+感谢 LINUX DO 社区的试用与反馈。
+
+<p align="center">
+    <a href="https://linux.do" alt="LINUX DO">
+        <img src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?logo=data:image/svg%2bxml;base64,DQo8c3ZnIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiPjxwYXRoIGQ9Ik00Ni44Mi0uMDU1aDYuMjVxMjMuOTY5IDIuMDYyIDM4IDIxLjQyNmM1LjI1OCA3LjY3NiA4LjIxNSAxNi4xNTYgOC44NzUgMjUuNDV2Ni4yNXEtMi4wNjQgMjMuOTY4LTIxLjQzIDM4LTExLjUxMiA3Ljg4NS0yNS40NDUgOC44NzRoLTYuMjVxLTIzLjk3LTIuMDY0LTM4LjAwNC0yMS40M1EuOTcxIDY3LjA1Ni0uMDU0IDUzLjE4di02LjQ3M0MxLjM2MiAzMC43ODEgOC41MDMgMTguMTQ4IDIxLjM3IDguODE3IDI5LjA0NyAzLjU2MiAzNy41MjcuNjA0IDQ2LjgyMS0uMDU2IiBzdHlsZT0ic3Ryb2tlOm5vbmU7ZmlsbC1ydWxlOmV2ZW5vZGQ7ZmlsbDojZWNlY2VjO2ZpbGwtb3BhY2l0eToxIi8+PHBhdGggZD0iTTQ3LjI2NiAyLjk1N3EyMi41My0uNjUgMzcuNzc3IDE1LjczOGE0OS43IDQ5LjcgMCAwIDEgNi44NjcgMTAuMTU3cS00MS45NjQuMjIyLTgzLjkzIDAgOS43NS0xOC42MTYgMzAuMDI0LTI0LjM4N2E2MSA2MSAwIDAgMSA5LjI2Mi0xLjUwOCIgc3R5bGU9InN0cm9rZTpub25lO2ZpbGwtcnVsZTpldmVub2RkO2ZpbGw6IzE5MTkxOTtmaWxsLW9wYWNpdHk6MSIvPjxwYXRoIGQ9Ik03Ljk4IDcwLjkyNmMyNy45NzctLjAzNSA1NS45NTQgMCA4My45My4xMTNRODMuNDI2IDg3LjQ3MyA2Ni4xMyA5NC4wODZxLTE4LjgxIDYuNTQ0LTM2LjgzMi0xLjg5OC0xNC4yMDMtNy4wOS0yMS4zMTctMjEuMjYyIiBzdHlsZT0ic3Ryb2tlOm5vbmU7ZmlsbC1ydWxlOmV2ZW5vZGQ7ZmlsbDojZjlhZjAwO2ZpbGwtb3BhY2l0eToxIi8+PC9zdmc+" /></a>
+</p>
+
+## 许可证
+
+行板 · Folven Day 按 [GNU AGPL-3.0](LICENSE) 开源。
+
+[项目仓库](https://github.com/jzhoucdt/DailyOS) · [参与贡献](CONTRIBUTING.md) · [安全披露](SECURITY.md) · [更新日志](CHANGELOG.md) · [第三方开源声明](THIRD_PARTY_NOTICES.md)

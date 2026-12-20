@@ -183,7 +183,7 @@ function profileRoute(state: DemoState, method: string, body: JsonRecord): Respo
 
 function authRoute(state: DemoState, path: string, method: string, body: JsonRecord): Response {
   if (method === 'GET' && ['/config', '/captcha/config'].includes(path)) {
-    return json({ auth_mode: 'password', allow_signup: false, signup_mode: 'closed', needs_setup: false, announcements: [], provider: 'none', site_key: '', version: APP_VERSION });
+    return json({ auth_mode: 'password', allow_signup: false, signup_mode: 'closed', needs_setup: false, announcements: [], provider: 'none', site_key: '', version: APP_VERSION, server_version: APP_VERSION, api_version: 'v1' });
   }
   if (method === 'POST' && ['/login', '/verify-code', '/refresh'].includes(path)) {
     const profile = state.entities.userProfile[0];
@@ -327,7 +327,8 @@ export const demoFetch: typeof globalThis.fetch = async (input, init) => {
   if (method === 'GET' && path === '/api/v1/sync/snapshot') return snapshot(state);
   if (method === 'GET' && path === '/api/v1/sync/pull') return pull(state, url);
   if (method === 'POST' && path === '/api/v1/sync/push') return push(state, body);
-  if (method === 'GET' && ['/healthz', '/api/v1/healthz'].includes(path)) return json({ status: 'ok', version: APP_VERSION });
+  if (method === 'GET' && path === '/healthz') return json({ status: 'ok', version: APP_VERSION });
+  if (method === 'GET' && ['/api/v1/healthz', '/api/v1/health'].includes(path)) return json({ status: 'ok', version: APP_VERSION, server_version: APP_VERSION, api_version: 'v1' });
   if (method === 'GET' && path === '/api/v1/releases/latest') return empty();
   if (method === 'GET' && path === '/api/v1/announcements/active') return json([]);
   if (path === '/api/v1/preferences' && ['GET', 'PATCH'].includes(method)) return preferencesRoute(state, method, body);
