@@ -81,7 +81,7 @@
       "pubkey": "REPLACE_WITH_TAURI_ED25519_PUBLIC_KEY",
       "endpoints": [
         "https://dl.jzhou.zj.cn/dailyos/latest.json",
-        "https://github.com/jzhoucdt/DailyOS/releases/latest/download/latest.json"
+        "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

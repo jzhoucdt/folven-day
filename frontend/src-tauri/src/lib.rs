@@ -704,7 +704,7 @@ fn install_task_reminder_actions(app: &AppHandle) -> tauri_plugin_notification::
 
 const DEFAULT_UPDATE_ENDPOINTS: [&str; 2] = [
     "https://dl.jzhou.zj.cn/dailyos/latest.json",
-    "https://github.com/jzhoucdt/DailyOS/releases/latest/download/latest.json",
+    "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json",
 ];
 
 fn configured_update_endpoints() -> Result<Vec<Url>, String> {
@@ -861,7 +861,9 @@ fn trusted_release_url(input: &str) -> Option<Url> {
         return None;
     }
     let trusted = match host.as_str() {
-        "github.com" => path == "/jzhoucdt/dailyos/releases"
+        "github.com" => path == "/jzhoucdt/folven-day/releases"
+            || path.starts_with("/jzhoucdt/folven-day/releases/")
+            || path == "/jzhoucdt/dailyos/releases"
             || path.starts_with("/jzhoucdt/dailyos/releases/"),
         "dl.jzhou.zj.cn" => path == "/dailyos/latest.json"
             || (path.starts_with("/dailyos/") && !path.contains("..")),
@@ -1298,6 +1300,8 @@ mod release_url_tests {
     #[test]
     fn accepts_public_dailyos_release_hosts() {
         for url in [
+            "https://github.com/jzhoucdt/folven-day/releases/latest",
+            "https://github.com/jzhoucdt/folven-day/releases/download/v1.0.0/FolvenDay-v1.0.0-windows-x64-setup.exe",
             "https://github.com/jzhoucdt/DailyOS/releases/latest",
             "https://github.com/jzhoucdt/DailyOS/releases/download/v1.0/DailyOS.msi",
             "https://objects.githubusercontent.com/releases/download/file?token=public",
@@ -1312,6 +1316,7 @@ mod release_url_tests {
     #[test]
     fn rejects_untrusted_release_urls() {
         for url in [
+            "https://github.com/other/folven-day/releases",
             "https://github.com/other/DailyOS/releases",
             "https://github.com/jzhoucdt/other/releases",
             "https://github.com.untrusted.example/jzhoucdt/DailyOS/releases",
@@ -1370,6 +1375,6 @@ mod csp_config_tests {
         assert_eq!(config["plugins"]["updater"]["windows"]["installMode"], "passive");
         let endpoints = config["plugins"]["updater"]["endpoints"].as_array().unwrap();
         assert_eq!(endpoints[0], "https://dl.jzhou.zj.cn/dailyos/latest.json");
-        assert_eq!(endpoints[1], "https://github.com/jzhoucdt/DailyOS/releases/latest/download/latest.json");
+        assert_eq!(endpoints[1], "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json");
     }
 }
