@@ -328,3 +328,9 @@ input[type="range"].morandi-slider::-webkit-slider-thumb:hover {
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* Fallback backdrop and stacking for <dialog> when showModal() is unavailable. */
+dialog.compat-dialog-fallback {
+  z-index: 60;
+  box-shadow: 0 0 0 100vmax rgba(15, 16, 18, 0.4), 0 20px 25px -5px rgba(0, 0, 0, 0.15);
+}

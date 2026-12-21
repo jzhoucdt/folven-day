@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
+import { openCompatDialog } from '../../../lib/domCompat';
 import { completeLogout, flushPendingOutbox, getLocalTaskCount, getPendingOutboxCount } from '../../../sessionLifecycle';
 import { messageFor } from '../common';
 import { dangerButton, primaryButton, quietButton } from '../styles';
@@ -14,15 +15,15 @@ export function SafeOfflineModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const detaching = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (typeof element.showModal === 'function') {
-      element.showModal();
-      return () => { if (element.open) element.close(); };
-    }
-    element.open = true;
+    return openCompatDialog(element, {
+      onEscape: () => { if (!detaching.current) onCloseRef.current(); },
+    });
   }, []);
 
   useEffect(() => {

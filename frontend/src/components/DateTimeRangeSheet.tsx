@@ -11,6 +11,7 @@ import { joinReminderOffsets, splitReminderOffsets } from '../features/tasks/rem
 import { useSheetFocus } from './sheetFocus';
 import { useBackdropDismiss } from '../lib/useBackdropDismiss';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
+import { useInertFallback } from '../lib/domCompat';
 
 const UI_SCALE = 1.1;
 
@@ -91,6 +92,7 @@ function RangePanel({ value, onChange, onDismiss, title }: Omit<Props, 'open'>) 
   const reduced = useReducedMotion();
   const present = useIsPresent();
   const backdrop = useBackdropDismiss(present, onDismiss);
+  const container = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLElement>(null);
   const [draft, setDraft] = useState<DateTimeRangeValue>(() => (value.date ? value : { ...value, date: dateKey(new Date()) }));
   const [month, setMonth] = useState(() => {
@@ -101,6 +103,7 @@ function RangePanel({ value, onChange, onDismiss, title }: Omit<Props, 'open'>) 
   const [expanded, setExpanded] = useState<'reminder' | 'repeat'>();
   useSheetFocus(dialog, present, onDismiss);
   useCloseTopOverlay(present, onDismiss);
+  useInertFallback(container, !present);
 
   function commit(next: DateTimeRangeValue) {
     onChange(next);
@@ -129,7 +132,7 @@ function RangePanel({ value, onChange, onDismiss, title }: Omit<Props, 'open'>) 
 
   const desktop = window.matchMedia?.('(min-width: 768px)').matches ?? false;
   const hidden = desktop ? { opacity: 0, y: 12, scale: .97 } : { y: '100%' };
-  return <div className={`fixed inset-0 z-[60] pointer-events-none ${desktop ? 'flex items-center justify-center p-4' : ''}`} inert={!present}>
+  return <div ref={container} className={`fixed inset-0 z-[60] pointer-events-none ${desktop ? 'flex items-center justify-center p-4' : ''}`} inert={!present} aria-hidden={!present}>
     <motion.button type="button" tabIndex={-1} className="absolute inset-0 pointer-events-auto bg-[color:color-mix(in_srgb,var(--text-primary)_35%,transparent)] backdrop-blur-sm"
       aria-label={t('tasks.closeDatePicker')} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       transition={{ duration: reduced ? 0 : .18 }} {...backdrop} />

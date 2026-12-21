@@ -3,6 +3,7 @@ import { isDemoMode } from '../../demo/demoMode';
 import { useI18n, type MessageKey } from '../../i18n';
 import { ApiError } from '../../lib/apiClient';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
+import { openCompatDialog } from '../../lib/domCompat';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient } from '../../runtime';
 import { useAliyunCaptcha } from './useAliyunCaptcha';
@@ -124,6 +125,8 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const [captchaReset, setCaptchaReset] = useState(0);
   const [feedback, setFeedback] = useState<{ error: boolean; message: MessageKey }>();
   const dialog = useRef<HTMLDialogElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const configRequest = useRef<AbortController | undefined>(undefined);
   const formRequest = useRef<AbortController | undefined>(undefined);
   const sms = config?.auth_mode === 'sms';
@@ -140,11 +143,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (typeof element.showModal === 'function') {
-      element.showModal();
-      return () => element.close();
-    }
-    element.open = true;
+    return openCompatDialog(element, { onEscape: () => onCloseRef.current?.() });
   }, [modal]);
 
   useEffect(() => {
