@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from threading import Barrier
 from uuid import UUID, uuid4, uuid5
 
@@ -14,6 +14,7 @@ from app.db.models import Base, DeviceSession, Habit
 from app.db.session import create_db_engine
 from app.main import create_app
 from app.services.accounts import create_account
+from app.services.sync_engine import habit_checkin_id
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 
@@ -1066,3 +1067,180 @@ def test_concurrent_rest_and_sync_focus_and_habit_uniqueness(tmp_path):
         assert rejected["reason"] == "habit_already_checked_in"
         assert applied["status"] == "applied"
         assert push(duplicate)[0] == rejected
+
+
+def test_habit_checkin_isolates_cross_tenant_deterministic_id_collision(tmp_path):
+    with _client(tmp_path, allow_signup=True) as client:
+        _, headers_a = _login(client)
+        signup_b = client.post(
+            "/api/v1/auth/signup",
+            json={"username": "victim", "password": "test-password"},
+        )
+        assert signup_b.status_code == 201, signup_b.text
+        user_b_id = signup_b.json()["id"]
+        _, headers_b = _login(client, identifier="victim")
+
+        habit_a = client.post("/api/v1/habits", headers=headers_a, json={"name": "Attacker Habit"}).json()
+        habit_b = client.post("/api/v1/habits", headers=headers_b, json={"name": "Victim Habit"}).json()
+        habit_b_id = UUID(habit_b["id"])
+        target_date = date(2026, 12, 15)
+        colliding_id = str(habit_checkin_id(habit_b_id, target_date))
+
+        # User A pre-seeds the deterministic ID belonging to User B's habit and date.
+        preseed = client.post(
+            "/api/v1/sync/push",
+            headers=headers_a,
+            json={
+                "mutations": [
+                    {
+                        "client_mutation_id": str(uuid4()),
+                        "entity_type": "habit_checkin",
+                        "entity_id": colliding_id,
+                        "op": "upsert",
+                        "base_version": 0,
+                        "payload": {
+                            "habit_id": habit_a["id"],
+                            "checkin_date": target_date.isoformat(),
+                            "timezone": "UTC",
+                            "count": 1,
+                            "note": "attacker-note",
+                        },
+                    }
+                ]
+            },
+        )
+        assert preseed.status_code == 200, preseed.text
+        assert preseed.json()["results"][0]["status"] == "applied"
+
+        # User B checks in via REST; must succeed with own tenant and fallback UUID.
+        canary_note = "canary-private-checkin-note-2026"
+        checkin_resp = client.post(
+            f"/api/v1/habits/{habit_b_id}/checkins",
+            headers=headers_b,
+            json={"date": target_date.isoformat(), "count": 3, "note": canary_note, "timezone": "UTC"},
+        )
+        assert checkin_resp.status_code == 201, checkin_resp.text
+        body = checkin_resp.json()
+        assert body["user_id"] == user_b_id
+        assert body["habit_id"] == str(habit_b_id)
+        assert body["id"] != colliding_id
+        assert body["count"] == 3
+        assert body["note"] == canary_note
+
+        # User A's sync snapshot must never contain User B's canary note.
+        snapshot_a = client.get("/api/v1/sync/snapshot", headers=headers_a).json()["entities"]
+        assert canary_note not in str(snapshot_a)
+        assert [(row["id"], row["habit_id"], row["note"]) for row in snapshot_a["habit_checkin"]] == [
+            (colliding_id, habit_a["id"], "attacker-note"),
+        ]
+
+        # Uncontested single-user soft-delete + re-checkin still reuses deterministic ID.
+        uncontested_date = date(2026, 12, 16)
+        expected_id = str(habit_checkin_id(habit_b_id, uncontested_date))
+        first = client.post(
+            f"/api/v1/habits/{habit_b_id}/checkins",
+            headers=headers_b,
+            json={"date": uncontested_date.isoformat(), "count": 1, "timezone": "UTC"},
+        )
+        assert first.status_code == 201
+        assert first.json()["id"] == expected_id
+        delete_resp = client.post(
+            "/api/v1/sync/push",
+            headers=headers_b,
+            json={
+                "mutations": [
+                    {
+                        "client_mutation_id": str(uuid4()),
+                        "entity_type": "habit_checkin",
+                        "entity_id": expected_id,
+                        "op": "delete",
+                        "base_version": first.json()["version"],
+                        "payload": {},
+                    }
+                ]
+            },
+        )
+        assert delete_resp.status_code == 200
+        assert delete_resp.json()["results"][0]["status"] == "applied"
+        restored = client.post(
+            f"/api/v1/habits/{habit_b_id}/checkins",
+            headers=headers_b,
+            json={"date": uncontested_date.isoformat(), "count": 2, "note": "restored", "timezone": "UTC"},
+        )
+        assert restored.status_code == 201
+        assert restored.json()["id"] == expected_id
+        assert restored.json()["count"] == 2
+        assert restored.json()["note"] == "restored"
+
+
+def test_sync_push_rejects_cross_tenant_entity_id_collision(tmp_path):
+    with _client(tmp_path, allow_signup=True) as client:
+        _, headers_a = _login(client)
+        signup_b = client.post(
+            "/api/v1/auth/signup",
+            json={"username": "tenantb", "password": "test-password"},
+        )
+        assert signup_b.status_code == 201, signup_b.text
+        _, headers_b = _login(client, identifier="tenantb")
+
+        habit_a = client.post("/api/v1/habits", headers=headers_a, json={"name": "Habit A"}).json()
+        habit_b = client.post("/api/v1/habits", headers=headers_b, json={"name": "Habit B"}).json()
+        checkin_b = client.post(
+            f"/api/v1/habits/{habit_b['id']}/checkins",
+            headers=headers_b,
+            json={"date": "2026-12-18", "count": 2, "note": "tenant-b-secret", "timezone": "UTC"},
+        ).json()
+        task_b = client.post("/api/v1/tasks", headers=headers_b, json={"title": "Tenant B Task"}).json()
+
+        colliding_checkin = {
+            "client_mutation_id": str(uuid4()),
+            "entity_type": "habit_checkin",
+            "entity_id": checkin_b["id"],
+            "op": "upsert",
+            "base_version": 0,
+            "payload": {
+                "habit_id": habit_a["id"],
+                "checkin_date": "2026-12-18",
+                "timezone": "UTC",
+                "count": 9,
+                "note": "squatted",
+            },
+        }
+        colliding_task = {
+            "client_mutation_id": str(uuid4()),
+            "entity_type": "task",
+            "entity_id": task_b["id"],
+            "op": "upsert",
+            "base_version": 0,
+            "payload": {"title": "Squatted Task"},
+        }
+        valid_task = {
+            "client_mutation_id": str(uuid4()),
+            "entity_type": "task",
+            "entity_id": str(uuid4()),
+            "op": "upsert",
+            "base_version": 0,
+            "payload": {"title": "Tenant A Valid Task"},
+        }
+        push_resp = client.post(
+            "/api/v1/sync/push",
+            headers=headers_a,
+            json={"mutations": [colliding_checkin, colliding_task, valid_task]},
+        )
+        assert push_resp.status_code == 200, push_resp.text
+        results = push_resp.json()["results"]
+        assert [result["status"] for result in results] == ["rejected", "rejected", "applied"]
+
+        # Retrying rejected mutations returns the same recorded rejection idempotently.
+        retry = client.post(
+            "/api/v1/sync/push",
+            headers=headers_a,
+            json={"mutations": [colliding_checkin, colliding_task]},
+        )
+        assert retry.status_code == 200
+        assert retry.json()["results"] == results[:2]
+
+        # Tenant B's entities remain completely unmodified.
+        snapshot_b = client.get("/api/v1/sync/snapshot", headers=headers_b).json()["entities"]
+        assert [row["note"] for row in snapshot_b["habit_checkin"]] == ["tenant-b-secret"]
+        assert [row["title"] for row in snapshot_b["task"]] == ["Tenant B Task"]

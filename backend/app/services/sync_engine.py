@@ -2,7 +2,7 @@ import logging
 from datetime import date, datetime, time, timezone
 from hashlib import sha256
 from typing import Any, Literal, get_args
-from uuid import UUID, uuid5
+from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select, text
@@ -100,6 +100,35 @@ def habit_checkin_id(habit_id: UUID, checkin_date: date) -> UUID:
     digest[6] = (digest[6] & 0x0F) | 0x80
     digest[8] = (digest[8] & 0x3F) | 0x80
     return UUID(bytes=bytes(digest))
+
+
+async def find_or_prepare_habit_checkin(
+    session: AsyncSession, user_id: UUID, habit_id: UUID, checkin_date: date,
+) -> models.HabitCheckin:
+    checkin_id = habit_checkin_id(habit_id, checkin_date)
+    row = await session.scalar(
+        select(models.HabitCheckin).where(
+            models.HabitCheckin.id == checkin_id,
+            models.HabitCheckin.user_id == user_id,
+            models.HabitCheckin.habit_id == habit_id,
+            models.HabitCheckin.checkin_date == checkin_date,
+        )
+    )
+    if row is not None:
+        row.deleted_at = None
+        row.version = (row.version or 0) + 1
+        return row
+    occupied = await session.scalar(
+        select(models.HabitCheckin.id).where(models.HabitCheckin.id == checkin_id)
+    )
+    row = models.HabitCheckin(
+        id=uuid4() if occupied is not None else checkin_id,
+        user_id=user_id,
+        habit_id=habit_id,
+        checkin_date=checkin_date,
+    )
+    session.add(row)
+    return row
 
 
 def _parse_value(column: Any, value: Any) -> Any:
@@ -483,6 +512,12 @@ async def apply_mutation(
         )
         await session.flush()
         return result
+    else:
+        occupied_id = await session.scalar(
+            select(entity_model.id).where(entity_model.id == entity_id)
+        )
+        if occupied_id is not None:
+            return await reject("Entity ID is already in use")
 
     conflict_reason = None
     if op == "upsert" and entity_model is models.FocusSession:
