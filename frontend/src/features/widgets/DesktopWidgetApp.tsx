@@ -95,7 +95,7 @@ export default function DesktopWidgetApp() {
   const checkOff = async (task: Task) => {
     try {
       await toggleCompletion(task);
-      if (task.status !== 'completed') void sendNativeToast('DailyOS', t('views.widget.completedTask', { title: task.title }));
+      if (task.status !== 'completed') void sendNativeToast(t('suite.dayName'), t('views.widget.completedTask', { title: task.title }));
       setError('');
     } catch {
       setError(t('views.widget.updateFailed'));
