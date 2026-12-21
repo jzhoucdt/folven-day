@@ -199,9 +199,9 @@ docker compose exec api python -m app.cli create-user --username admin --admin
 面向深度阅读和学习的 [**素幅 · Folven Canvas**](https://github.com/jzhoucdt/folven-canvas) 也默认在本地运行，目前处于公开测试（Public Beta）。<br>
 它支持可扩展的 PDF 页边、高刷新率手写和 18 个空间 MCP 工具。
 
-## 社区致谢
+## 社区与致谢
 
-谢谢 LINUX DO 的朋友们愿意试用行板，也愿意告诉我们哪里还不好用。
+谢谢 LINUX DO 的朋友们愿意试用行板，也愿意告诉我们哪里还不好用。也感谢维护 Web、后端、桌面、Android 与命令行工具链的开源作者们，完整依赖清单与许可文本见 [第三方开源声明](THIRD_PARTY_NOTICES.md)。
 
 <p align="center">
     <a href="https://linux.do">

@@ -203,9 +203,9 @@ Open `http://localhost:8080` to sign in. In any desktop or mobile client, select
 Canvas brings the same local-first approach to deep reading and study, with expandable PDF margins, high-refresh handwriting, and 18 spatial MCP tools.<br>
 Try the public beta of [**Folven Canvas**](https://github.com/jzhoucdt/folven-canvas).
 
-## Community
+## Community and Acknowledgements
 
-Thank you to the LINUX DO community for trying Folven Day and taking the time to tell us how it fits into your day.
+Thank you to the LINUX DO community for trying Folven Day and taking the time to tell us how it fits into your day. And thank you to the open-source maintainers whose work across web, backend, desktop, Android, and CLI tooling makes this project possible — see [Third-party notices](THIRD_PARTY_NOTICES.md) for the full list and license texts.
 
 <p align="center">
     <a href="https://linux.do">
