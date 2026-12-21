@@ -525,7 +525,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       </LazyViewBoundary>}
       {activeTab === 'stats' && <LazyViewBoundary resetKey={activeTab} onRetry={StatsView.reset}>
         <StatsView tasks={liveTasks} habits={habits} focusLogs={toFocusLogs(focus.sessions, records)}
-          customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile}
+          customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile} syncMode={syncMode} onNavigate={setActiveTab}
           savedCanvas={preferences.statsCanvas} onSaveCanvas={(canvas) => { void updatePreferences({ statsCanvas: canvas }).catch(report); }} />
       </LazyViewBoundary>}
       {activeTab === 'settings' && <div className={`min-w-0 min-h-0 flex-1 h-full overflow-y-auto ${isMobile ? 'pb-[4.4rem]' : ''}`}>
