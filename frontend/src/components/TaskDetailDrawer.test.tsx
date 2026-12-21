@@ -159,12 +159,28 @@ describe('docked task detail panel', () => {
     expect(container.querySelector('.task-workspace')?.classList.contains('task-workspace-docked')).toBe(false);
   });
 
+  async function waitForAsideToCollapse() {
+    const deadline = Date.now() + 3000;
+    while (aside() !== null && Date.now() < deadline) {
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    }
+  }
+
   it('keeps the last task visible while the panel animates out, then collapses the column', async () => {
     await render(makeTask('a', '任务 A'));
-    await render(null);
-    expect(aside()).not.toBeNull();
-    expect(titleValue()).toBe('任务 A');
-    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    await vi.waitFor(() => {
+      expect(animatedPanel()?.style.opacity).toBe('1');
+    }, { timeout: 3000 });
+    const frozenNow = performance.now();
+    const nowSpy = vi.spyOn(performance, 'now').mockReturnValue(frozenNow);
+    try {
+      await render(null);
+      expect(aside()).not.toBeNull();
+      expect(titleValue()).toBe('任务 A');
+    } finally {
+      nowSpy.mockRestore();
+    }
+    await waitForAsideToCollapse();
     expect(aside()).toBeNull();
     expect(container.querySelector('.task-workspace')?.classList.contains('task-workspace-docked')).toBe(false);
   });
@@ -172,7 +188,7 @@ describe('docked task detail panel', () => {
   it('reopens the column with the newly selected task after it collapsed', async () => {
     await render(makeTask('a', '任务 A'));
     await render(null);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    await waitForAsideToCollapse();
     expect(aside()).toBeNull();
     await render(makeTask('b', '任务 B'));
     expect(aside()).not.toBeNull();
