@@ -189,9 +189,15 @@ async def revoke_feed_token(
 async def read_feed(token: str, db: AsyncSession = Depends(get_session)):
     if FEED_TOKEN_PATTERN.fullmatch(token) is None:
         raise HTTPException(404, "Calendar feed not found")
-    user_id = await db.scalar(select(CalendarFeedToken.user_id).where(
-        CalendarFeedToken.token_hash == _hash_token(token), CalendarFeedToken.revoked_at.is_(None),
-    ))
+    user_id = await db.scalar(
+        select(CalendarFeedToken.user_id)
+        .join(User, CalendarFeedToken.user_id == User.id)
+        .where(
+            CalendarFeedToken.token_hash == _hash_token(token),
+            CalendarFeedToken.revoked_at.is_(None),
+            User.is_active.is_(True),
+        )
+    )
     if user_id is None:
         raise HTTPException(404, "Calendar feed not found")
     return await _calendar_response(db, user_id, {"Cache-Control": "no-cache"})
