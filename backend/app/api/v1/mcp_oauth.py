@@ -260,7 +260,7 @@ async def authorize_post(request: Request):
     scopes = SCOPES
     async with factory() as session:
         if credential.startswith("dos_pat_"):
-            pat = await verify_pat(credential, session)
+            pat = await verify_pat(credential, session, active_only=False)
             if pat is not None:
                 if not await session.scalar(select(User.is_active).where(User.id == pat.user_id)):
                     raise HTTPException(403, "Account is disabled")
