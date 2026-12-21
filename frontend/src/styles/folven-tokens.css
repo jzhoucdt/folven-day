@@ -58,7 +58,7 @@
   --fv-r-lg: 16px;
   --fv-r-xl: 20px;
   --fv-r-pill: 9999px;
-  --fv-font-sans: "Inter Variable", "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --fv-font-sans: "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", sans-serif;
   --fv-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
   --fv-leading-tight: 1.25;
   --fv-leading-control: 1.4;
@@ -125,6 +125,10 @@
   --fv-shadow-lg: 0 18px 52px rgba(0, 0, 0, 0.48);
   --fv-shadow-ceramic: 0 14px 30px rgba(0, 0, 0, 0.45);
   --fv-shadow-ceramic-sm: 0 5px 14px rgba(0, 0, 0, 0.32);
+}
+
+:root:lang(zh), :root:lang(zh-CN), :root:lang(zh-Hans) {
+  --fv-font-sans: "Inter Variable", "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .fv-prose:lang(zh), .fv-prose:lang(zh-CN), .fv-prose:lang(zh-Hans) {

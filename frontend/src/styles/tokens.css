@@ -1,4 +1,4 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 @import "./folven-tokens.css";
 /* Deprecated: independent HTML entries must import ../workspace.css (single Tailwind entry).
    Kept only as a fallback; scan root covers all of src/ so a stray importer still gets full utilities. */
@@ -7,7 +7,8 @@
 @layer base {
   :root{color-scheme:light;--canvas:var(--fv-bg-canvas);--sidebar:#F7F7F7;--surface:#FFFFFF;--surface-subtle:var(--fv-bg-subtle);--border-hairline:#EAEAEA;--text-primary:var(--fv-ink-primary);--text-secondary:var(--fv-ink-secondary);--text-muted:var(--fv-ink-tertiary);--accent:var(--fv-accent-fill);--accent-soft:var(--fv-accent-soft);--accent-hover:var(--fv-accent-fill-hover);--on-accent:var(--fv-accent-text-on);--accent-contrast:var(--on-accent);--sage:#2DBE60;--sage-soft:rgba(45,190,96,.12);--priority-high:#E54D42;--priority-medium:#F59E0B;--priority-low:#5E8BC7;--priority-none:#A9ADB6;--card-shadow:var(--fv-shadow-sm);--scrollbar-thumb:rgba(10,10,10,.16);--scrollbar-thumb-hover:rgba(10,10,10,.30)}
   :root.dark{color-scheme:dark;--sidebar:#141518;--surface:var(--fv-bg-raised);--border-hairline:var(--fv-border-hair);--sage-soft:rgba(45,190,96,.16);--priority-high:#F26B61;--priority-medium:#FBBF24;--priority-low:#6F9BD8;--priority-none:#5D616C;--scrollbar-thumb:rgba(236,237,239,.16);--scrollbar-thumb-hover:rgba(236,237,239,.32)}
-  html{font-family:Inter,"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;background:var(--canvas);color:var(--text-primary);font-feature-settings:"cv02","cv03","cv04","cv11";-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+  html{font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;background:var(--canvas);color:var(--text-primary);font-feature-settings:"cv02","cv03","cv04","cv11";-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+  html:lang(zh){font-family:Inter,"PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif}
   body{margin:0;min-width:320px;min-height:100dvh}button,input,textarea,select{font:inherit}button{cursor:pointer}a{color:inherit;text-decoration:none}:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 }
 .tabular-nums,.font-mono-num{font-variant-numeric:tabular-nums}.font-mono-num{font-family:"IBM Plex Mono",ui-monospace,monospace}::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar-thumb);border-radius:9999px}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-thumb-hover)}@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--scrollbar-thumb) transparent}}

@@ -67,7 +67,7 @@ export function SettingsView({ avatarUrl, avatarCustom, onChangeAvatar, navigati
         {wide ? (
           <>
             {title}
-            <div className='grid flex-1 min-h-0 gap-6 grid-cols-[calc(240px*var(--ui-scale))_minmax(0,1fr)]'>
+            <div className='grid flex-1 min-h-0 gap-6 grid-cols-[calc(368px*var(--ui-scale))_minmax(0,1fr)]'>
               <SettingsMenu groups={groups} selected={nav.selected!} summaries={summaries} onSelect={nav.open} />
               <div className='min-w-0 min-h-0 max-w-2xl overflow-y-auto overscroll-contain pb-5'>{detail}</div>
             </div>

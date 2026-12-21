@@ -8,6 +8,7 @@ import { Toggle } from '../components/Toggle';
 import { caption, field, input, quietButton, useIconScale } from '../styles';
 import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { setHapticsEnabled, useHapticsEnabled } from '../../../lib/haptics';
+import { setShowChineseCalendar, useShowChineseCalendar } from '../../calendar/lunarPreference';
 import { setCalendarWheelDirection, useCalendarWheelDirection, wheelDirectionOptions } from '../../calendar/wheelDirection';
 import { updatePreferences, usePreferences } from '../../../runtime';
 import { useAppearanceStore } from '../../../theme/appearanceStore';
@@ -26,6 +27,7 @@ export function AppearanceSection({ notify }: { notify: SettingsResult }) {
   const iconScale = useIconScale();
   const hapticsEnabled = useHapticsEnabled();
   const wheelDirection = useCalendarWheelDirection();
+  const showChineseCalendar = useShowChineseCalendar();
   const preferences = usePreferences();
   const appearance = useAppearanceStore((state) => state);
   const resolved = useResolvedTheme();
@@ -118,6 +120,7 @@ export function AppearanceSection({ notify }: { notify: SettingsResult }) {
           <CustomSelect ariaLabel={t('settings.appearance.wheel')} value={wheelDirection} options={wheelDirectionOptions}
             onChange={setCalendarWheelDirection} />
         </div>
+        <Toggle label={t('settings.appearance.showChineseCalendar')} checked={showChineseCalendar} onChange={setShowChineseCalendar} />
       </SettingsCard>
 
       <SettingsCard id='appearance-pomodoro-heading' title={t('settings.appearance.pomodoro')} icon={Clock3}>

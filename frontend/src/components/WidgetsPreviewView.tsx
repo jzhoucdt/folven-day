@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { Task } from '../types';
 import { calendarOffset } from '../features/calendar/calendarData';
+import { useShowChineseCalendar } from '../features/calendar/lunarPreference';
 import { getDayMeta } from '../utils/calendarLayout';
 import wallpaperDark from '../assets/images/wallpaper_morandi_dark_1795956949250.jpg';
 import wallpaperLight from '../assets/images/wallpaper_morandi_light_1795956948488.jpg';
@@ -49,7 +50,8 @@ export const WidgetsPreviewView: React.FC<WidgetsPreviewViewProps> = ({
   isMobile = false,
 }) => {
   const { t } = useI18n();
-  const todayBadge = getDayMeta(calendarOffset(today)).badge;
+  const showChineseCalendar = useShowChineseCalendar();
+  const todayBadge = getDayMeta(calendarOffset(today), { showChineseCalendar }).badge;
   const [opacity, setOpacity] = useState(68);
   const [wallpaperChoice, setWallpaperChoice] = useState<'auto' | 'light' | 'dark'>('auto');
   const [widgetQuickTitle, setWidgetQuickTitle] = useState('');
@@ -213,7 +215,7 @@ export const WidgetsPreviewView: React.FC<WidgetsPreviewViewProps> = ({
                     className="text-11-5 mt-0.5 tabular-nums"
                     style={{ color: widgetTextSecondary }}
                   >
-                    {formatDay(today)} · {lunarDay(today)}
+                    {formatDay(today)}{showChineseCalendar ? ` · ${lunarDay(today)}` : ''}
                   </div>
                 </div>
                 <span
@@ -307,7 +309,7 @@ export const WidgetsPreviewView: React.FC<WidgetsPreviewViewProps> = ({
                       className="text-11 font-semibold"
                       style={{ color: '#E54D42' }}
                     >
-                      {formatDate(today, { weekday: 'short' })} · {t(todayBadge === 'off' ? 'calendar.offDay' : 'calendar.workDay')}
+                      {formatDate(today, { weekday: 'short' })}{todayBadge ? ` · ${t(todayBadge === 'off' ? 'calendar.offDay' : 'calendar.workDay')}` : ''}
                     </span>
                     <CalendarIcon
                       className="w-3.5 h-3.5"
@@ -322,7 +324,7 @@ export const WidgetsPreviewView: React.FC<WidgetsPreviewViewProps> = ({
                       className="text-11-5 mt-1.5"
                       style={{ color: widgetTextSecondary }}
                     >
-                      {formatDate(today, { month: 'long' })} · {lunarDay(today)}
+                      {formatDate(today, { month: 'long' })}{showChineseCalendar ? ` · ${lunarDay(today)}` : ''}
                     </div>
                   </div>
                   <div

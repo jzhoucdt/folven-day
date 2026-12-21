@@ -3,6 +3,7 @@ import type { ResolvedLocale } from '../../i18n';
 import { useEntities, usePreferences } from '../../runtime';
 import { generateYearCalendar, getDayMeta as referenceDayMeta } from '../../utils/calendarLayout';
 import { localDateTime, timezone } from '../tasks/taskData';
+import { getShowChineseCalendar } from './lunarPreference';
 import { splitDaySegments } from './timeline';
 import { morandiColors, NEUTRAL_TASK_COLOR, resolveEventColor, resolveTagColor } from '../../utils/colorUtils';
 import type { Project, Tag, Task, UserPreferences } from '../../types/domain';
@@ -24,17 +25,22 @@ export function calendarOffset(date: Date): number {
   return Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - anchor) / dayMs);
 }
 
-export function calendarDay(offset: number, now: Date) {
-  const reference = referenceDayMeta(offset);
-  const lunar = lunarDate.formatToParts(reference.dateObj);
-  const lunarDay = Number(lunar.find((part) => part.type === 'day')?.value);
+export function calendarDay(offset: number, now: Date, options?: { showChineseCalendar?: boolean }) {
+  const showChineseCalendar = options?.showChineseCalendar ?? getShowChineseCalendar();
+  const reference = referenceDayMeta(offset, { showChineseCalendar });
+  let lunarText = '';
+  if (showChineseCalendar) {
+    const lunar = lunarDate.formatToParts(reference.dateObj);
+    const lunarDay = Number(lunar.find((part) => part.type === 'day')?.value);
+    lunarText = lunarDay === 1
+      ? lunar.find((part) => part.type === 'month')?.value ?? '初一'
+      : lunarDays[lunarDay - 1] ?? '';
+  }
   return {
     ...reference,
     dateStr: localDate.format(reference.dateObj),
     isToday: offset === calendarOffset(now),
-    lunar: lunarDay === 1
-      ? lunar.find((part) => part.type === 'month')?.value ?? '初一'
-      : lunarDays[lunarDay - 1] ?? '',
+    lunar: lunarText,
   };
 }
 

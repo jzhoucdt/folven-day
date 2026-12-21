@@ -25,6 +25,7 @@ import {
 import { DEFAULT_CALENDAR_OPACITY, getBlockTextColors, morandiColors, NEUTRAL_TASK_COLOR, resolveTagColor } from '../utils/colorUtils';
 import { formatDuration } from '../utils/calendarLayout';
 import { calendarDay, calendarOffset, calendarYear, lunarYearMonth, useCalendarData, weekStart, type CalendarBlock } from '../features/calendar/calendarData';
+import { useShowChineseCalendar } from '../features/calendar/lunarPreference';
 import { CALENDAR_COLOR_THEMES, calendarEventStyle } from '../features/calendar/calendarPalettes';
 import { clockTime, foldBarHeight, layoutDenseBlocks, snapStep, ZERO_DURATION_MIN_HEIGHT } from '../features/calendar/timeline';
 import { checkButtonShape, createCompletionUndo, undoRemainingMs, type CompletionUndo } from '../features/calendar/completionToggle';
@@ -107,6 +108,7 @@ const resetSlide = (el: HTMLElement | null) => {
 
 export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = false, onCreateTask, onOpenTask, onRestoreTask, onToggleTask, customLists = [], onAddTask, availableTags = [], onUpsertTag }) => {
   const { t, locale } = useI18n();
+  const showChineseCalendar = useShowChineseCalendar();
   const viewItems = getViewItems(t);
   const maxMultiDays = isMobile ? 7 : 14;
   const minMultiDays = 2;
@@ -151,9 +153,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   const visibleDays = useMemo(() => {
     const start = viewMode === 'week' || viewMode === 'multiWeek' ? weekStart(anchorOffset) : anchorOffset;
     const count = viewMode === 'day' ? 1 : viewMode === 'multiDay' ? multiDayCount : 7;
-    return Array.from({ length: count }, (_, index) => calendarDay(start + index, now));
-  }, [viewMode, anchorOffset, multiDayCount, now, locale]);
-  const anchorDay = calendarDay(anchorOffset, now);
+    return Array.from({ length: count }, (_, index) => calendarDay(start + index, now, { showChineseCalendar }));
+  }, [viewMode, anchorOffset, multiDayCount, now, locale, showChineseCalendar]);
+  const anchorDay = calendarDay(anchorOffset, now, { showChineseCalendar });
   const primaryDisplayDay = isTimelineView ? visibleDays[Math.floor(visibleDays.length / 2)]! : anchorDay;
   const headerMonthLabel = isMobile
     ? formatDate(primaryDisplayDay.dateObj, { month: 'long' })
@@ -165,15 +167,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   const cellStart = viewMode === 'multiWeek' ? weekStart(anchorOffset) : monthFirstWeek;
   const cellCount = viewMode === 'multiWeek' ? multiWeekCount * 7 : weekStart(monthLast) + 7 - monthFirstWeek;
   const monthCells = useMemo(() => Array.from({ length: cellCount }, (_, index) => {
-    const day = calendarDay(cellStart + index, now);
+    const day = calendarDay(cellStart + index, now, { showChineseCalendar });
     return {
       ...day,
       dayNum: day.dateNum,
-      festival: day.lunar === '冬至' || day.lunar === '大雪' ? day.lunar : undefined,
+      festival: showChineseCalendar && (day.lunar === '冬至' || day.lunar === '大雪') ? day.lunar : undefined,
       isCurrentMonth: viewMode === 'multiWeek' || day.month === anchorDay.month,
       events: (byDay.get(day.dayIndex) ?? []).map((block) => ({ id: block.task.id, title: block.task.title, color: block.color, opacity: block.opacity, completed: block.task.status === 'completed' })),
     };
-  }), [cellStart, cellCount, now, viewMode, anchorDay.month, byDay, locale]);
+  }), [cellStart, cellCount, now, viewMode, anchorDay.month, byDay, locale, showChineseCalendar]);
   const activeMonthCell = monthCells.find((cell) => cell.dateStr === selectedMonthDate);
 
   useEffect(() => {
@@ -768,9 +770,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 <h1 className="text-22 font-semibold tracking-tight text-[color:var(--text-primary)] tabular-nums whitespace-nowrap">
                   {viewMode === 'year' ? formatDate(primaryDisplayDay.dateObj, { year: 'numeric' }) : headerMonthLabel}
                 </h1>
-                <span className="text-xs text-[color:var(--text-secondary)] truncate">
-                  {viewMode === 'day' ? t('calendar.lunarDate', { date: locale === 'en-US' ? lunarDay(primaryDisplayDay.dateObj) : primaryDisplayDay.lunar }) : lunarYearMonth(primaryDisplayDay.dateObj, locale)}
-                </span>
+                {showChineseCalendar && (
+                  <span className="text-xs text-[color:var(--text-secondary)] truncate">
+                    {viewMode === 'day' ? t('calendar.lunarDate', { date: locale === 'en-US' ? lunarDay(primaryDisplayDay.dateObj) : primaryDisplayDay.lunar }) : lunarYearMonth(primaryDisplayDay.dateObj, locale)}
+                  </span>
+                )}
               </div>
 
               {(
@@ -1265,7 +1269,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       >
                         {cell.dayNum}
                       </span>
-                      {cell.badge && !isMobile && (
+                      {showChineseCalendar && cell.badge && !isMobile && (
                         <span
                           className={`text-10 font-medium px-1 rounded ${
                             cell.badge === 'off'
@@ -1278,17 +1282,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       )}
                     </div>
 
-                    <div
-                      className={`mt-0.5 truncate ${
-                        isMobile ? 'text-10' : 'text-10-5'
-                      } ${
-                        cell.festival
-                          ? 'text-[color:var(--priority-high)] font-medium'
-                          : 'text-[color:var(--text-muted)]'
-                      }`}
-                    >
-                      {locale === 'en-US' ? lunarDay(cell.dateObj) : cell.festival || cell.lunar}
-                    </div>
+                    {showChineseCalendar && (
+                      <div
+                        className={`mt-0.5 truncate ${
+                          isMobile ? 'text-10' : 'text-10-5'
+                        } ${
+                          cell.festival
+                            ? 'text-[color:var(--priority-high)] font-medium'
+                            : 'text-[color:var(--text-muted)]'
+                        }`}
+                      >
+                        {locale === 'en-US' ? lunarDay(cell.dateObj) : cell.festival || cell.lunar}
+                      </div>
+                    )}
 
                     {cell.events.length > 0 && (
                       <div className="mt-1 space-y-0.5 w-full">
@@ -1327,10 +1333,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 <span className="font-semibold text-[color:var(--text-primary)] tabular-nums">
                   {activeMonthCell.dateStr}
                 </span>
-                <span className="text-[color:var(--text-secondary)]">
-                  {t('calendar.lunarDate', { date: locale === 'en-US' ? lunarDay(activeMonthCell.dateObj) : activeMonthCell.lunar })}
-                  {activeMonthCell.festival ? ` · ${activeMonthCell.festival}` : ''}
-                </span>
+                {showChineseCalendar && (
+                  <span className="text-[color:var(--text-secondary)]">
+                    {t('calendar.lunarDate', { date: locale === 'en-US' ? lunarDay(activeMonthCell.dateObj) : activeMonthCell.lunar })}
+                    {activeMonthCell.festival ? ` · ${activeMonthCell.festival}` : ''}
+                  </span>
+                )}
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[color:var(--text-secondary)]">
                 {activeMonthCell.events.length > 0
@@ -1374,7 +1382,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               >
                 <div className={`flex items-center justify-center gap-0.5 whitespace-nowrap text-10-5 ${d.isToday ? 'calendar-week-today' : 'text-[color:var(--text-secondary)]'}`}>
                   <span>{isMobile ? d.weekdayShort : d.weekday}</span>
-                  {!isMobile && (
+                  {showChineseCalendar && d.badge && !isMobile && (
                     <span
                       className={`text-10 ${
                         d.badge === 'off'
@@ -1393,7 +1401,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     {d.dateNum}
                   </span>
                 </div>
-                {!isMobile && (
+                {showChineseCalendar && !isMobile && (
                   <div className="text-10 text-[color:var(--text-muted)] mt-0.5 whitespace-nowrap">
                     {locale === 'en-US' ? lunarDay(d.dateObj) : d.lunar}
                   </div>

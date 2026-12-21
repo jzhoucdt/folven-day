@@ -1,6 +1,6 @@
 import { Check, ChevronDown } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { useI18n } from '../i18n';
+import { useI18n, type ResolvedLocale } from '../i18n';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
 import './suite-switcher.css';
 
@@ -21,6 +21,17 @@ function canvasProtocolUrl(value: string | undefined): string | undefined {
     const reserved = ['http:', 'https:', 'javascript:', 'vbscript:', 'data:', 'file:', 'blob:', 'about:', 'tauri:', 'chrome:', 'edge:'];
     if (url.href.startsWith(`${url.protocol}//`) && !reserved.includes(url.protocol) && !url.username && !url.password) return url.href;
   } catch { /* Ignore invalid configured protocols. */ }
+}
+
+function withSuiteLanguage(href: string | undefined, locale: ResolvedLocale): string | undefined {
+  if (!href) return undefined;
+  try {
+    const url = new URL(href);
+    url.searchParams.set('lang', locale);
+    return url.href;
+  } catch {
+    return href;
+  }
 }
 
 interface SuiteApp {
@@ -60,21 +71,24 @@ export function SuiteSwitcher({ connected, onOpenSync, variant = 'default', onNa
   variant?: SuiteSwitcherVariant;
   onNavigate?: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
-  const idUrl = connected ? externalUrl(import.meta.env.VITE_SUITE_ID_URL) : undefined;
+  const idUrl = connected ? withSuiteLanguage(externalUrl(import.meta.env.VITE_SUITE_ID_URL), locale) : undefined;
   const canvasSetting = import.meta.env.VITE_SUITE_CANVAS_URL;
-  const canvasUrl = externalUrl(canvasSetting) ?? canvasProtocolUrl(canvasSetting)
-    ?? canvasProtocolUrl(import.meta.env.VITE_SUITE_CANVAS_PROTOCOL);
+  const canvasUrl = withSuiteLanguage(
+    externalUrl(canvasSetting) ?? canvasProtocolUrl(canvasSetting)
+      ?? canvasProtocolUrl(import.meta.env.VITE_SUITE_CANVAS_PROTOCOL),
+    locale,
+  );
   const apps: SuiteApp[] = [
     { id: 'day', name: t('app.title'), description: t('suite.dayDescription'), icon: icon('day'), current: true },
     { id: 'canvas', name: t('suite.canvasName'), description: t(canvasUrl ? 'suite.canvasOpen' : 'suite.canvasLearn'), icon: icon('canvas'), href: canvasUrl ?? canvasInfoUrl, externalAction: true },
     { id: 'id', name: t('suite.idName'), description: t(connected ? 'suite.connectedDescription' : 'suite.localDescription'), icon: icon('mark'), href: idUrl, action: idUrl ? undefined : onOpenSync },
-    ...extraApps,
+    ...extraApps.map((app) => ({ ...app, href: withSuiteLanguage(app.href, locale) })),
   ];
   const columns = apps.length >= 5 ? 2 : 1;
   const items = () => Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
