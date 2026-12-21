@@ -298,22 +298,6 @@ input[type="range"].morandi-slider::-webkit-slider-thumb:hover {
   background-color: var(--surface) !important;
 }
 
-[data-perf-tier="lite"] .perf-widget-card {
-  background-color: rgba(255, 255, 255, 0.96) !important;
-}
-
-[data-perf-tier="lite"] .perf-widget-card[data-widget-surface="dark"] {
-  background-color: rgba(34, 33, 31, 0.96) !important;
-}
-
-[data-perf-tier="lite"] .perf-widget-taskbar {
-  background-color: rgba(250, 249, 246, 0.96) !important;
-}
-
-[data-perf-tier="lite"] .perf-widget-taskbar[data-widget-surface="dark"] {
-  background-color: rgba(25, 25, 24, 0.96) !important;
-}
-
 [data-perf-tier="lite"] .desktop-widget-panel {
   background: rgba(248, 247, 241, 0.97) !important;
 }
