@@ -251,6 +251,7 @@ async def update_user(
         raise HTTPException(404, "User not found")
     user, invite_code = row
     reactivating = user.is_active is False and payload.get("is_active") is True
+    disabling = user.is_active is True and payload.get("is_active") is False
     removes_admin = payload.get("is_admin") is False or payload.get("is_active") is False
     if user.is_admin and user.is_active and removes_admin:
         other_admin = await db.scalar(
@@ -273,6 +274,8 @@ async def update_user(
     except SeatLimitReachedError:
         await db.rollback()
         raise HTTPException(403, "Seat limit reached") from None
+    if disabling:
+        await hub.close_user(user.id)
     return _user_response(user, invite_code)
 
 

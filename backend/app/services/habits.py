@@ -27,7 +27,7 @@ from app.services.sync_engine import (
     commit_changes,
     commit_entity,
     find_habit_checkin,
-    habit_checkin_id,
+    find_or_prepare_habit_checkin,
     record_change,
 )
 
@@ -201,14 +201,7 @@ async def checkin_habit_rest(
         bump_version(existing)
         await commit_entity(session, existing)
         return existing
-    checkin_id = habit_checkin_id(habit.id, checkin_date)
-    row = await session.get(HabitCheckin, checkin_id)
-    if row is None:
-        row = HabitCheckin(id=checkin_id, user_id=user_id, habit_id=habit.id, checkin_date=checkin_date)
-        session.add(row)
-    else:
-        row.deleted_at = None
-        bump_version(row)
+    row = await find_or_prepare_habit_checkin(session, user_id, habit.id, checkin_date)
     row.timezone, row.count, row.note = timezone.key, count or 1, data.get("note")
     await commit_entity(session, row)
     return row
@@ -234,14 +227,7 @@ async def checkin_habit(
         return None, "habit_archived"
     checkin = await find_habit_checkin(session, user_id, habit.id, day)
     if checkin is None:
-        checkin_id = habit_checkin_id(habit.id, day)
-        checkin = await session.get(HabitCheckin, checkin_id)
-        if checkin is None:
-            checkin = HabitCheckin(id=checkin_id, user_id=user_id, habit_id=habit.id, checkin_date=day)
-            session.add(checkin)
-        else:
-            checkin.deleted_at = None
-            bump_version(checkin)
+        checkin = await find_or_prepare_habit_checkin(session, user_id, habit.id, day)
     else:
         bump_version(checkin)
     checkin.count, checkin.note, checkin.timezone = count, note, zone.key
