@@ -233,7 +233,7 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
     : bottomPlacement ? { y: '100%' }
     : subtleBackdrop ? { x: '100%', opacity: 0 } : { x: '100%' };
   return <div className={`fixed inset-0 z-[45] pointer-events-none ${centered ? 'flex items-center justify-center p-4' : ''}`} inert={!present}>
-    <motion.div className={`absolute inset-0 pointer-events-auto ${subtleBackdrop ? 'bg-[color:color-mix(in_srgb,var(--text-primary)_18%,transparent)]' : 'bg-[color:color-mix(in_srgb,var(--text-primary)_35%,transparent)] backdrop-blur-sm'}`} aria-hidden="true"
+    <motion.div className={`absolute inset-0 pointer-events-auto ${subtleBackdrop ? 'bg-[color:color-mix(in_srgb,var(--text-primary)_18%,transparent)]' : 'perf-scrim-backdrop bg-[color:color-mix(in_srgb,var(--text-primary)_35%,transparent)] backdrop-blur-sm'}`} aria-hidden="true"
       initial={{ opacity: 0 }} animate={{ opacity: expanded ? .35 : 1 }} exit={{ opacity: 0 }}
       transition={{ duration: reduced ? 0 : .18 }}
       {...backdrop} />

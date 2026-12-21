@@ -1,6 +1,8 @@
 import { formatDate, useI18n } from '../../i18n';
 import { Check, Circle, LockKeyhole, Pin, PinOff, Plus } from 'lucide-react';
+import { MotionConfig } from 'motion/react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { usePerfTier } from '../../lib/perfTier';
 import { upsertEntity, useEntities, useUserId } from '../../runtime';
 import { currentDate, nextSortOrder, taskDay, taskDraft, toggleCompletion } from '../tasks/taskData';
 import type { Task } from '../../types/domain';
@@ -28,6 +30,7 @@ function parseFocusStatus(value: string): FocusStatus | null {
 
 export default function DesktopWidgetApp() {
   const { t } = useI18n();
+  const perfTier = usePerfTier();
   const userId = useUserId();
   const tasks = useEntities('task');
   const focus = useEntities('focusSession').find((session) => session.status === 'running' || session.status === 'paused');
@@ -107,7 +110,8 @@ export default function DesktopWidgetApp() {
   };
 
   return (
-    <main className="desktop-widget-shell min-h-screen p-3 text-[#36352f]">
+    <MotionConfig reducedMotion={perfTier === 'lite' ? 'always' : 'user'}>
+      <main className="desktop-widget-shell min-h-screen p-3 text-[#36352f]">
       <section className="desktop-widget-panel flex h-[calc(100dvh-1.5rem)] min-h-[22rem] flex-col overflow-hidden rounded-[calc(26*var(--u))] border border-white/65 shadow-[0_16px_42px_rgba(54,53,47,.14)] backdrop-blur-2xl">
         <header className="flex items-center justify-between px-5 pb-2 pt-4" data-tauri-drag-region>
           <div data-tauri-drag-region>
@@ -182,6 +186,7 @@ export default function DesktopWidgetApp() {
           .desktop-widget-shell { color: #e7e6df; }
         }
       `}</style>
-    </main>
+      </main>
+    </MotionConfig>
   );
 }

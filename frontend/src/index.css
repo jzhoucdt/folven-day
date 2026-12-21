@@ -287,6 +287,63 @@ input[type="range"].morandi-slider::-webkit-slider-thumb:hover {
   }
 }
 
+/* Adaptive lite performance tier: remove GPU-heavy backdrop blur layers and
+   replace translucent glass surfaces with legible opaque tinted fills. */
+[data-perf-tier="lite"] [class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+[data-perf-tier="lite"] .perf-mobile-nav {
+  background-color: var(--surface) !important;
+}
+
+[data-perf-tier="lite"] .perf-widget-card {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+}
+
+[data-perf-tier="lite"] .perf-widget-card[data-widget-surface="dark"] {
+  background-color: rgba(34, 33, 31, 0.96) !important;
+}
+
+[data-perf-tier="lite"] .perf-widget-taskbar {
+  background-color: rgba(250, 249, 246, 0.96) !important;
+}
+
+[data-perf-tier="lite"] .perf-widget-taskbar[data-widget-surface="dark"] {
+  background-color: rgba(25, 25, 24, 0.96) !important;
+}
+
+[data-perf-tier="lite"] .desktop-widget-panel {
+  background: rgba(248, 247, 241, 0.97) !important;
+}
+
+[data-perf-tier="lite"].dark .desktop-widget-panel {
+  background: rgba(37, 39, 38, 0.97) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-perf-tier="lite"] .desktop-widget-panel {
+    background: rgba(37, 39, 38, 0.97) !important;
+  }
+}
+
+[data-perf-tier="lite"] .perf-scrim-backdrop {
+  background-color: rgba(15, 16, 18, 0.56) !important;
+}
+
+[data-perf-tier="lite"].dark .perf-scrim-backdrop {
+  background-color: rgba(5, 6, 8, 0.74) !important;
+}
+
+[data-perf-tier="lite"] .perf-media-chip {
+  background-color: rgba(15, 16, 18, 0.88) !important;
+}
+
+[data-perf-tier="lite"] .perf-lightbox-backdrop {
+  background-color: rgba(0, 0, 0, 0.88) !important;
+}
+
 @keyframes theme-dissolve-out {
   to { opacity: 0; }
 }

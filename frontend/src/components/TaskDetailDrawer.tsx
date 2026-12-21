@@ -745,7 +745,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                           <button
                             type="button"
                             onClick={() => setPreviewImage(att.url || null)}
-                            className="absolute right-2.5 top-2.5 p-1.5 rounded-lg bg-[color:color-mix(in_srgb,var(--text-primary)_65%,transparent)] text-white opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm"
+                            className="perf-media-chip absolute right-2.5 top-2.5 p-1.5 rounded-lg bg-[color:color-mix(in_srgb,var(--text-primary)_65%,transparent)] text-white opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm"
                             aria-label={t('tasks.zoomPreview')}
                           >
                             <Maximize2 className="w-3.5 h-3.5" />
@@ -871,7 +871,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
       {previewImage && (
         <div
           onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-6"
+          className="perf-lightbox-backdrop fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-6"
         >
           <div
             onClick={(e) => e.stopPropagation()}

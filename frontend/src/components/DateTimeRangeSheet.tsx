@@ -130,7 +130,7 @@ function RangePanel({ value, onChange, onDismiss, title }: Omit<Props, 'open'>) 
   const desktop = window.matchMedia?.('(min-width: 768px)').matches ?? false;
   const hidden = desktop ? { opacity: 0, y: 12, scale: .97 } : { y: '100%' };
   return <div className={`fixed inset-0 z-[60] pointer-events-none ${desktop ? 'flex items-center justify-center p-4' : ''}`} inert={!present}>
-    <motion.button type="button" tabIndex={-1} className="absolute inset-0 pointer-events-auto bg-[color:color-mix(in_srgb,var(--text-primary)_35%,transparent)] backdrop-blur-sm"
+    <motion.button type="button" tabIndex={-1} className="perf-scrim-backdrop absolute inset-0 pointer-events-auto bg-[color:color-mix(in_srgb,var(--text-primary)_35%,transparent)] backdrop-blur-sm"
       aria-label={t('tasks.closeDatePicker')} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       transition={{ duration: reduced ? 0 : .18 }} {...backdrop} />
     <motion.section ref={dialog} role="dialog" aria-modal="true" aria-label={title ?? t('tasks.dateTimeRange')} data-sheet-dialog="60" tabIndex={-1}

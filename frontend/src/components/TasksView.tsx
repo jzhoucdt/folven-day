@@ -1,5 +1,6 @@
 import { formatDate, useI18n } from '../i18n';
 import { useBackdropDismiss } from '../lib/useBackdropDismiss';
+import { usePerfTier } from '../lib/perfTier';
 import type { SyncMode } from '../lib/apiClient';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -186,7 +187,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
   });
   const pendingCompletion = useRef(new Set<string>());
   const overdueRowsId = useId();
-  const reducedMotion = useReducedMotion();
+  const perfTier = usePerfTier();
+  const reducedMotion = Boolean(useReducedMotion()) || perfTier === 'lite';
   const today = currentDate();
   const weekEnd = currentDate(6);
   const tomorrow = currentDate(1);

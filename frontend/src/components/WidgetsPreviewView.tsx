@@ -199,7 +199,8 @@ export const WidgetsPreviewView: React.FC<WidgetsPreviewViewProps> = ({
             </div>
 
             <div
-              className="rounded-2xl p-5 backdrop-blur-xl shadow-lg transition-all duration-150"
+              data-widget-surface={useDarkBackdrop ? 'dark' : 'light'}
+              className="perf-widget-card rounded-2xl p-5 backdrop-blur-xl shadow-lg transition-all duration-150"
               style={{
                 backgroundColor: widgetBg,
                 border: `1px solid ${widgetBorder}`,
@@ -295,7 +296,8 @@ export const WidgetsPreviewView: React.FC<WidgetsPreviewViewProps> = ({
               <div className="grid grid-cols-2 gap-3.5">
                 {/* Mini Calendar Widget */}
                 <div
-                  className="rounded-2xl p-4 backdrop-blur-xl shadow-lg flex flex-col justify-between min-h-[144px]"
+                  data-widget-surface={useDarkBackdrop ? 'dark' : 'light'}
+                  className="perf-widget-card rounded-2xl p-4 backdrop-blur-xl shadow-lg flex flex-col justify-between min-h-[144px]"
                   style={{
                     backgroundColor: widgetBg,
                     border: `1px solid ${widgetBorder}`,
@@ -338,7 +340,8 @@ export const WidgetsPreviewView: React.FC<WidgetsPreviewViewProps> = ({
 
                 {/* Live Focus Status Widget */}
                 <div
-                  className="rounded-2xl p-4 backdrop-blur-xl shadow-lg flex flex-col justify-between min-h-[144px]"
+                  data-widget-surface={useDarkBackdrop ? 'dark' : 'light'}
+                  className="perf-widget-card rounded-2xl p-4 backdrop-blur-xl shadow-lg flex flex-col justify-between min-h-[144px]"
                   style={{
                     backgroundColor: widgetBg,
                     border: `1px solid ${widgetBorder}`,
@@ -393,7 +396,8 @@ export const WidgetsPreviewView: React.FC<WidgetsPreviewViewProps> = ({
 
               {/* Android Today List Widget */}
               <div
-                className="rounded-2xl p-4 backdrop-blur-xl shadow-lg"
+                data-widget-surface={useDarkBackdrop ? 'dark' : 'light'}
+                className="perf-widget-card rounded-2xl p-4 backdrop-blur-xl shadow-lg"
                 style={{
                   backgroundColor: widgetBg,
                   border: `1px solid ${widgetBorder}`,
@@ -437,7 +441,8 @@ export const WidgetsPreviewView: React.FC<WidgetsPreviewViewProps> = ({
         {/* Simulated Windows Taskbar Strip at Bottom */}
         {!isMobile && (
           <div
-            className="relative z-10 h-10 px-5 backdrop-blur-md flex items-center justify-between text-11"
+            data-widget-surface={useDarkBackdrop ? 'dark' : 'light'}
+            className="perf-widget-taskbar relative z-10 h-10 px-5 backdrop-blur-md flex items-center justify-between text-11"
             style={{
               backgroundColor: useDarkBackdrop
                 ? 'rgba(25, 25, 24, 0.55)'

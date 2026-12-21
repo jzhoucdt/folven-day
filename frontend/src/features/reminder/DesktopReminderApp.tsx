@@ -1,6 +1,7 @@
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, MotionConfig } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ReminderToastCard } from '../../components/ReminderToastCard';
+import { usePerfTier } from '../../lib/perfTier';
 import type { ReminderCard } from '../../native/reminderBus';
 import { splitVisibleCards } from '../../native/reminderChannel';
 import { ThemeProvider } from '../../theme/ThemeProvider';
@@ -81,6 +82,7 @@ function DesktopReminderCard({ payload, hovered, queued, onAction, onClose }: Ca
  * rest into a "+N" badge. Actions go back through the Tauri command channel.
  */
 export function DesktopReminderApp() {
+  const perfTier = usePerfTier();
   const [cards, setCards] = useState<ReminderCardPayload[]>([]);
   const [hovered, setHovered] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -153,23 +155,25 @@ export function DesktopReminderApp() {
   };
 
   return <ThemeProvider>
-    <div
-      ref={rootRef}
-      className="fixed inset-x-0 bottom-0 flex flex-col items-end gap-3 p-6"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}>
-      <AnimatePresence>
-        {visible.map((payload) => (
-          <DesktopReminderCard
-            key={payload.id}
-            payload={payload}
-            hovered={hovered}
-            queued={overflow}
-            onAction={(action) => runAction(payload, action)}
-            onClose={() => closeCard(payload.id)} />
-        ))}
-      </AnimatePresence>
-      {overflow > 0 && <div className="self-end rounded-full bg-[#17181B] dark:bg-slate-700/80 px-2.5 py-1 text-11 text-white">+{overflow}</div>}
-    </div>
+    <MotionConfig reducedMotion={perfTier === 'lite' ? 'always' : 'user'}>
+      <div
+        ref={rootRef}
+        className="fixed inset-x-0 bottom-0 flex flex-col items-end gap-3 p-6"
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}>
+        <AnimatePresence>
+          {visible.map((payload) => (
+            <DesktopReminderCard
+              key={payload.id}
+              payload={payload}
+              hovered={hovered}
+              queued={overflow}
+              onAction={(action) => runAction(payload, action)}
+              onClose={() => closeCard(payload.id)} />
+          ))}
+        </AnimatePresence>
+        {overflow > 0 && <div className="self-end rounded-full bg-[#17181B] dark:bg-slate-700/80 px-2.5 py-1 text-11 text-white">+{overflow}</div>}
+      </div>
+    </MotionConfig>
   </ThemeProvider>;
 }

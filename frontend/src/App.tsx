@@ -2,7 +2,7 @@ import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
 import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, MotionConfig } from 'motion/react';
 import { AddTagDialog } from './components/AddTagDialog';
 import { HalfSheet } from './components/HalfSheet';
 import { MobileNavDrawer } from './components/MobileNavDrawer';
@@ -49,6 +49,7 @@ import { useActiveAnnouncements } from './lib/useActiveAnnouncements';
 import { ReminderLayer } from './components/ReminderLayer';
 import { DesktopUpdatePill } from './components/DesktopUpdatePill';
 import { useFlipList } from './lib/useFlipList';
+import { usePerfTier } from './lib/perfTier';
 import { apiClient, db, deleteEntity, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncEngine, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
@@ -524,7 +525,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         className={`${activeTab === 'tasks' || activeTab === 'filters' ? 'invisible pointer-events-none ' : ''}absolute right-4 bottom-[calc(4.7rem+env(safe-area-inset-bottom))] z-20 w-11 h-11 rounded-2xl bg-[color:var(--accent)] text-[color:var(--on-accent)] shadow-lg flex items-center justify-center hover:scale-105 active:scale-95 transition-transform`}>
         <Plus className="w-5 h-5" />
       </button>
-      <nav aria-label={t('app.nav.mobile')} className="absolute bottom-0 left-0 right-0 h-[calc(3.75rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] z-20 bg-[color:color-mix(in_srgb,var(--surface)_92%,transparent)] backdrop-blur-md border-t border-[color:var(--border-hairline)] grid items-center px-1" style={{ gridTemplateColumns: `repeat(${mobileItems.length + 1}, minmax(0, 1fr))` }}>
+      <nav aria-label={t('app.nav.mobile')} className="perf-mobile-nav absolute bottom-0 left-0 right-0 h-[calc(3.75rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] z-20 bg-[color:color-mix(in_srgb,var(--surface)_92%,transparent)] backdrop-blur-md border-t border-[color:var(--border-hairline)] grid items-center px-1" style={{ gridTemplateColumns: `repeat(${mobileItems.length + 1}, minmax(0, 1fr))` }}>
         {mobileItems.map(({ id, label, icon: Icon }) => {
           const active = !mobileMoreOpen && activeTab === id;
           return <button key={id} type="button" aria-current={active ? 'page' : undefined} onClick={() => setActiveTab(id)}
@@ -1068,6 +1069,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
 }
 
 export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) {
+  const perfTier = usePerfTier();
   const authenticated = useSyncExternalStore(subscribeSession, getAuthenticated, () => '');
   const userId = useUserId();
   const oidc = useOidcCallback();
@@ -1079,10 +1081,12 @@ export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) 
       <OidcCallbackFeedback error={oidc.error} />
     </div>}
   </>;
-  const appContent = <>
-    {content}
-    {revoked && <div role="alert" className="fixed inset-x-4 top-4 z-[100] mx-auto max-w-xl rounded-xl border border-[color:var(--priority-high)] bg-[color:var(--surface)] px-4 py-3 text-sm text-[color:var(--priority-high)] shadow-lg">{t('auth.sessionRevoked')}</div>}
-  </>;
+  const appContent = (
+    <MotionConfig reducedMotion={perfTier === 'lite' ? 'always' : 'user'}>
+      {content}
+      {revoked && <div role="alert" className="fixed inset-x-4 top-4 z-[100] mx-auto max-w-xl rounded-xl border border-[color:var(--priority-high)] bg-[color:var(--surface)] px-4 py-3 text-sm text-[color:var(--priority-high)] shadow-lg">{t('auth.sessionRevoked')}</div>}
+    </MotionConfig>
+  );
   return inDemoShell ? appContent : <ThemeProvider>{appContent}</ThemeProvider>;
 }
 

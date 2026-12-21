@@ -48,7 +48,7 @@ export function MobileNavDrawer({ open, onClose, userName, avatarUrl, avatarCust
   const pick = (id: ListId) => { onSelectList(id); onClose(); };
   return (
     <div className={`fixed inset-0 z-[50] ${open ? '' : 'pointer-events-none'}`} inert={!open} aria-hidden={!open}>
-      <div {...backdrop} aria-hidden="true" className={`absolute inset-0 bg-[color:color-mix(in_srgb,var(--text-primary)_40%,transparent)] backdrop-blur-[2px] transition-opacity duration-200 ${open ? 'opacity-100' : 'opacity-0'}`} />
+      <div {...backdrop} aria-hidden="true" className={`perf-scrim-backdrop absolute inset-0 bg-[color:color-mix(in_srgb,var(--text-primary)_40%,transparent)] backdrop-blur-[2px] transition-opacity duration-200 ${open ? 'opacity-100' : 'opacity-0'}`} />
       <aside role="dialog" aria-label={t('views.nav.menu')} className={`absolute inset-y-0 left-0 w-[82%] max-w-[320px] flex flex-col bg-[color:var(--surface)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-[transform,translate,visibility] duration-250 ease-out ${open ? 'translate-x-0 shadow-2xl visible' : '-translate-x-full shadow-none invisible'}`}>
         <div className="flex items-center gap-3 px-4 pt-4 pb-3">
           <div className="w-10 h-10 rounded-full overflow-hidden ring-1 ring-[color:var(--border-hairline)] shrink-0">

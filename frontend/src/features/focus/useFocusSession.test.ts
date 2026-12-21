@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { useFocusSession } from './useFocusSession';
+import { useFocusNow, useFocusSession } from './useFocusSession';
 import * as runtime from '../../runtime';
 import type { FocusSession } from '../../types/domain';
 import { useI18nStore } from '../../i18n';
@@ -239,5 +239,43 @@ describe('useFocusSession - Completion behavior', () => {
 
     expect(result.current.completionState).toBeNull();
     expect(result.current.breakState.active).toBe(false);
+  });
+});
+
+describe('useFocusNow - 1 Hz polling and visibility sync', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('schedules a 1000ms interval instead of 250ms and syncs immediately on visibilitychange', () => {
+    vi.useFakeTimers();
+    const initialTime = new Date('2026-01-01T10:00:00.000Z').getTime();
+    vi.setSystemTime(initialTime);
+    const setIntervalSpy = vi.spyOn(window, 'setInterval');
+
+    const { result, unmount } = renderHook(() => useFocusNow(true, 'session-1'));
+
+    expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 1000);
+    expect(result.current).toBe(initialTime);
+
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(result.current).toBe(initialTime);
+
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(result.current).toBe(initialTime + 1000);
+
+    // Simulate returning from a backgrounded tab after 7 seconds.
+    vi.setSystemTime(initialTime + 8000);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(result.current).toBe(initialTime + 8000);
+
+    unmount();
   });
 });

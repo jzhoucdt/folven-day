@@ -8,10 +8,12 @@ import { apiClient } from './lib/apiClient';
 import { syncEngine } from './storage/syncEngine';
 import { startCustomThemeSync } from './theme/customThemeSync';
 import { ensureCacheOwner } from './sessionLifecycle';
+import { initializePerfTier } from './lib/perfTier';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('DailyOS root element is missing');
 const stopI18n = initializeI18n();
+const stopPerfTier = initializePerfTier();
 
 createRoot(root).render(
   <StrictMode>
@@ -48,6 +50,7 @@ if (import.meta.hot) {
     stopThemeSync();
     stopLanguageSync();
     stopI18n();
+    stopPerfTier();
     syncEngine.stop();
   });
 }
