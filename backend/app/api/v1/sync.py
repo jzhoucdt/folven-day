@@ -1,7 +1,7 @@
 from collections import defaultdict
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -11,6 +11,7 @@ from app.api.deps import get_current_user
 from app.api.v1.preferences import profile_payload, resolve_avatar_url
 from app.db.models import SyncChangelog, SyncEntity, Tag, User
 from app.db.session import get_session
+from app.schemas.sync import SyncPullResponse, SyncPushResponse, SyncSnapshotResponse
 from app.services.sync_engine import (
     ENTITY_MODELS,
     acquire_user_sync_lock,
@@ -37,7 +38,7 @@ class PushRequest(BaseModel):
     mutations: list[Mutation] = Field(default_factory=list)
 
 
-@router.post("/push")
+@router.post("/push", response_model=SyncPushResponse, response_model_exclude_unset=True)
 async def push_changes(
     body: PushRequest,
     request: Request,
@@ -121,7 +122,7 @@ async def push_changes(
     return {"results": results}
 
 
-@router.get("/pull")
+@router.get("/pull", response_model=SyncPullResponse, response_model_exclude_unset=True)
 async def pull_changes(
     request: Request,
     since_seq: int = Query(0, ge=0),
@@ -154,7 +155,7 @@ async def pull_changes(
     }
 
 
-@router.get("/snapshot")
+@router.get("/snapshot", response_model=SyncSnapshotResponse)
 async def get_snapshot(
     request: Request,
     user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)

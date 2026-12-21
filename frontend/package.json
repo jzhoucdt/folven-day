@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "lint": "tsc --noEmit",
+    "lint": "biome lint src && tsc --noEmit",
     "test": "vitest run",
     "build": "vite build",
     "check:reminder-css": "node scripts/check-reminder-css.mjs",
@@ -26,6 +26,7 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@capacitor/cli": "6.2.4",
     "@csstools/postcss-cascade-layers": "^6.0.2",
     "@tailwindcss/vite": "^4.3.3",

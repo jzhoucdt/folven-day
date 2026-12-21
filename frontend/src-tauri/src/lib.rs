@@ -336,7 +336,7 @@ struct ReminderWorkArea {
 
 /// CSS-px window height for `visible` cards plus an optional overflow badge row.
 fn reminder_window_height_css(visible: usize, overflow: bool) -> f64 {
-    let cards = visible.min(REMINDER_MAX_CARDS).max(1);
+    let cards = visible.clamp(1, REMINDER_MAX_CARDS);
     let gaps = cards.saturating_sub(1) as f64 * REMINDER_CARD_GAP;
     let badge = if overflow { REMINDER_BADGE_HEIGHT + REMINDER_CARD_GAP } else { 0.0 };
     REMINDER_PADDING_Y * 2.0 + cards as f64 * REMINDER_CARD_HEIGHT + gaps + badge

@@ -33,6 +33,8 @@ dependencies = [
 dev = [
     "pytest>=8,<10",
     "pytest-asyncio>=0.24,<2",
+    "ruff>=0.9,<1",
+    "mypy>=1.14,<2",
 ]
 
 [tool.setuptools.dynamic]
@@ -49,3 +51,43 @@ testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = [
+    "E501",  # line length enforced incrementally
+    "B008",  # FastAPI Depends()/Query() calls in default arguments
+    "B905",  # zip() strict= enforced incrementally
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F401", "F811", "B017"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+ignore_missing_imports = true
+check_untyped_defs = false
+warn_unused_ignores = false
+
+# Incremental typechecking rollout: pre-existing modules with legacy untyped
+# patterns are exempted while new schemas, core routers, and services are checked.
+[[tool.mypy.overrides]]
+module = [
+    "app.api.caldav",
+    "app.api.caldav.*",
+    "app.api.v1.admin",
+    "app.api.v1.calendar_sync",
+    "app.api.v1.import_ticktick",
+    "app.api.v1.mcp_oauth",
+    "app.api.v1.oidc",
+    "app.mcp_server.tools.daily",
+    "app.services.accounts",
+    "app.services.ical_service",
+    "app.services.sync_engine",
+]
+ignore_errors = true

@@ -19,7 +19,26 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - run: python -m pip install -r requirements.txt
+      - run: python -m ruff check app tests
+      - run: python -m mypy app
       # The full suite includes test_mcp_registry_schemas and its 42-tool assertion.
+      - run: python -m pytest
+
+  cli:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: cli/pyproject.toml
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m ruff check dailyos_cli tests
+      - run: python -m mypy dailyos_cli
       - run: python -m pytest
 
   frontend:
@@ -33,11 +52,45 @@ jobs:
         with:
           node-version: '20'
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            frontend/src-tauri/package-lock.json
       - run: npm ci
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - run: npm run check:legacy-css
+      - run: npm ci --prefix src-tauri
+      - run: npm exec -- vite build --config src-tauri/vite.config.ts
+      - run: npm run check:reminder-css
+
+  tauri-rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tauri Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            pkg-config
+      - name: Ensure dist-tauri directory exists for tauri::generate_context!
+        run: mkdir -p ../dist-tauri
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: frontend/src-tauri
+      - run: cargo check --all-targets
+      - run: cargo clippy --all-targets -- -D warnings
 
   docker-smoke:
     runs-on: ubuntu-latest

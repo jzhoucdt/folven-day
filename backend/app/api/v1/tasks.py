@@ -11,6 +11,13 @@ from app.api.crud_helpers import create_row, dump_model, owned, update_row
 from app.api.deps import get_current_user
 from app.db.models import FocusSession, Project, Subtask, Tag, Task, TaskComment, UserPreference
 from app.db.session import get_session
+from app.schemas.tasks import (
+    SubtaskResponse,
+    TaskCommentResponse,
+    TaskDetailResponse,
+    TaskResponse,
+    WeekViewResponse,
+)
 from app.services.lunar_holiday import date_metadata
 from app.services.reminders import default_reminder_offsets
 from app.services.sync_engine import TaskStatus, commit_entity
@@ -25,7 +32,7 @@ class TaskWrite(BaseModel):
     completed_at: datetime | None = None
 
 
-@router.get("/tasks")
+@router.get("/tasks", response_model=list[TaskResponse])
 async def list_tasks(
     status: TaskStatus | None = None, project_id: UUID | None = None, include_completed: bool = False,
     user=Depends(get_current_user), db: AsyncSession = Depends(get_session),
@@ -41,7 +48,7 @@ async def list_tasks(
     return [dump_model(row) for row in rows]
 
 
-@router.post("/tasks", status_code=201)
+@router.post("/tasks", status_code=201, response_model=TaskResponse)
 async def create_task(data: TaskWrite, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     values = data.model_dump(exclude_unset=True)
     if not values.get("title"):
@@ -51,7 +58,7 @@ async def create_task(data: TaskWrite, user=Depends(get_current_user), db: Async
     return dump_model(await create_row(db, Task, user.id, values))
 
 
-@router.get("/tasks/{task_id}")
+@router.get("/tasks/{task_id}", response_model=TaskDetailResponse)
 async def get_task(task_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     task = await owned(db, Task, user.id, task_id)
     result = dump_model(task)
@@ -60,7 +67,7 @@ async def get_task(task_id: UUID, user=Depends(get_current_user), db: AsyncSessi
     return result
 
 
-@router.patch("/tasks/{task_id}")
+@router.patch("/tasks/{task_id}", response_model=TaskResponse)
 async def patch_task(task_id: UUID, data: TaskWrite, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     row = await owned(db, Task, user.id, task_id, for_write=True)
     was_completed = row.status == "completed"
@@ -69,7 +76,7 @@ async def patch_task(task_id: UUID, data: TaskWrite, user=Depends(get_current_us
     return dump_model(row)
 
 
-@router.post("/tasks/{task_id}/abandon")
+@router.post("/tasks/{task_id}/abandon", response_model=TaskResponse)
 async def abandon_task(task_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     row = await owned(db, Task, user.id, task_id, for_write=True)
     update_row(row, {"status": "abandoned"})
@@ -84,14 +91,14 @@ async def delete_task(task_id: UUID, user=Depends(get_current_user), db: AsyncSe
     await commit_entity(db, row, "delete")
 
 
-@router.post("/tasks/{task_id}/subtasks", status_code=201)
+@router.post("/tasks/{task_id}/subtasks", status_code=201, response_model=SubtaskResponse)
 async def create_subtask(task_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     await owned(db, Task, user.id, task_id)
     data["task_id"] = task_id
     return dump_model(await create_row(db, Subtask, user.id, data))
 
 
-@router.patch("/subtasks/{subtask_id}")
+@router.patch("/subtasks/{subtask_id}", response_model=SubtaskResponse)
 async def patch_subtask(subtask_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     row = await owned(db, Subtask, user.id, subtask_id, for_write=True)
     update_row(row, data)
@@ -99,7 +106,7 @@ async def patch_subtask(subtask_id: UUID, data: dict[str, Any], user=Depends(get
     return dump_model(row)
 
 
-@router.get("/subtasks/{subtask_id}")
+@router.get("/subtasks/{subtask_id}", response_model=SubtaskResponse)
 async def get_subtask(subtask_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     return dump_model(await owned(db, Subtask, user.id, subtask_id))
 
@@ -117,17 +124,17 @@ async def _create_comment(task_id: UUID, data: dict[str, Any], kind: str, user, 
     return dump_model(await create_row(db, TaskComment, user.id, data))
 
 
-@router.post("/tasks/{task_id}/comments", status_code=201)
+@router.post("/tasks/{task_id}/comments", status_code=201, response_model=TaskCommentResponse)
 async def create_comment(task_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     return await _create_comment(task_id, data, "comment", user, db)
 
 
-@router.post("/tasks/{task_id}/logs", status_code=201)
+@router.post("/tasks/{task_id}/logs", status_code=201, response_model=TaskCommentResponse)
 async def create_task_log(task_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     return await _create_comment(task_id, data, "log", user, db)
 
 
-@router.patch("/task-comments/{comment_id}")
+@router.patch("/task-comments/{comment_id}", response_model=TaskCommentResponse)
 async def patch_comment(comment_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     row = await owned(db, TaskComment, user.id, comment_id, for_write=True)
     update_row(row, data)
@@ -135,7 +142,7 @@ async def patch_comment(comment_id: UUID, data: dict[str, Any], user=Depends(get
     return dump_model(row)
 
 
-@router.get("/task-comments/{comment_id}")
+@router.get("/task-comments/{comment_id}", response_model=TaskCommentResponse)
 async def get_comment(comment_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     return dump_model(await owned(db, TaskComment, user.id, comment_id))
 
@@ -147,7 +154,7 @@ async def delete_comment(comment_id: UUID, user=Depends(get_current_user), db: A
     await commit_entity(db, row, "delete")
 
 
-@router.get("/calendar/week")
+@router.get("/calendar/week", response_model=WeekViewResponse)
 async def week_view(start: date = Query(...), user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     start_day = start - timedelta(days=start.weekday())
     end_day = start_day + timedelta(days=7)
