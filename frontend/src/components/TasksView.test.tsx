@@ -132,13 +132,13 @@ describe('Today task groups', () => {
 
   it('allows completion to be undone for three seconds', async () => {
     await render([task('Today task', toIso(currentDate()))]);
-    await click(button('完成 Today task'));
+    await click(button('完成 Today task · 无优先级'));
     expect(observedTasks[0]?.status).toBe('completed');
     await act(async () => vi.advanceTimersByTimeAsync(2900));
     await click(button('已完成 1 项，撤销'));
     expect(observedTasks[0]?.status).toBe('todo');
 
-    await click(button('完成 Today task'));
+    await click(button('完成 Today task · 无优先级'));
     await act(async () => vi.advanceTimersByTimeAsync(3000));
     const undo = container.querySelector<HTMLButtonElement>('[role="status"] button');
     if (undo) await click(undo);
@@ -156,9 +156,43 @@ describe('Today task groups', () => {
     expect(button('已放弃').textContent).toContain('已放弃 (1)');
     expect(container.textContent).toContain('Dropped today');
 
-    await click(button('恢复任务 Dropped today'));
+    await click(button('恢复任务 Dropped today · 无优先级'));
     expect(observedTasks.find(({ id }) => id === 'Dropped today')?.status).toBe('todo');
     expect(container.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('renders active, overdue, completed, and abandoned rows with sibling native buttons and no nested interactive controls', async () => {
+    const selected: string[] = [];
+    const items = [
+      original,
+      task('Active task', toIso(currentDate()), { priority: 3 }),
+      task('Done task', toIso(currentDate()), { status: 'completed' }),
+      task('Abandoned task', toIso(currentDate()), { status: 'abandoned' }),
+    ];
+    await act(async () => root.render(
+      <TasksView
+        tasks={items.map((item) => toTaskView(item, [], [], [], [], new Date()))}
+        activeList="today"
+        selectedTaskId={null}
+        onSelectTask={(id) => selected.push(id)}
+        onAddTask={() => {}}
+        onToggleTask={() => {}}
+        onRescheduleTask={async () => ({ count: 0, undo: async () => {} })}
+      />,
+    ));
+
+    // Verify zero nested interactive elements (e.g., button inside button or [role="button"])
+    for (const interactive of container.querySelectorAll('button, [role="button"]')) {
+      expect(interactive.querySelector('button, [role="button"], a[href], input, select, textarea')).toBeNull();
+    }
+
+    // Active, overdue, completed, and abandoned titles are inside native buttons
+    for (const title of ['Overdue task', 'Active task', 'Done task', 'Abandoned task']) {
+      const btn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(title));
+      expect(btn).toBeDefined();
+      await click(btn!);
+    }
+    expect(selected).toEqual(['Overdue task', 'Active task', 'Done task', 'Abandoned task']);
   });
 });
 

@@ -401,16 +401,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     return (
       <div
         key={task.id}
-        onClick={() => onSelectTask(task.id)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            onSelectTask(task.id);
-          }
-        }}
-        className={`group relative px-4 py-3.5 flex items-start gap-3.5 cursor-pointer transition-colors ${
+        className={`group relative px-4 py-3.5 flex items-start gap-3.5 transition-colors ${
           isSelected
             ? 'bg-[color:color-mix(in_srgb,var(--accent)_6%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_9%,transparent)]'
             : 'hover:bg-[#F5F6F8] dark:hover:bg-[#272623]'
@@ -429,8 +420,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
           />
         </div>
 
-        <div className="flex-1 min-w-0">
-          <div className="flex flex-col gap-0.5">
+        <button
+          type="button"
+          onClick={() => onSelectTask(task.id)}
+          className="flex-1 min-w-0 text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)]"
+        >
+          <span className="flex flex-col gap-0.5">
             <span className="text-14-5 font-medium leading-snug line-clamp-2 break-words text-[color:var(--text-primary)]">
               {task.title}
             </span>
@@ -453,10 +448,10 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 {task.dueLabel}
               </span>
             </span>
-          </div>
+          </span>
 
           {/* Clean Unboxed Metadata Row */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-[color:var(--text-secondary)]">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-[color:var(--text-secondary)]">
             <span className="inline-flex items-center gap-1.5">
               <span
                 className="w-1.5 h-1.5 rounded-full"
@@ -522,8 +517,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 </span>
               </>
             )}
-          </div>
-        </div>
+          </span>
+        </button>
       </div>
     );
   };
@@ -956,8 +951,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 {completedTasks.map((task) => (
                   <div
                     key={task.id}
-                    onClick={() => onSelectTask(task.id)}
-                    className={`px-4 py-3 flex items-center gap-3.5 cursor-pointer transition-colors ${
+                    className={`px-4 py-3 flex items-center gap-3.5 transition-colors ${
                       selectedTaskId === task.id
                         ? 'bg-[color:color-mix(in_srgb,var(--accent)_5%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_8%,transparent)]'
                         : 'hover:bg-[#F5F6F8] dark:hover:bg-[#272623]'
@@ -973,13 +967,19 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       }}
                       label={task.status === 'abandoned' ? t('tasks.restoreNamed', { title: task.title }) : t('tasks.undoNamedCompletion', { title: task.title })}
                     />
-                    {task.status === 'abandoned' && <span className="shrink-0 rounded px-1.5 py-0.5 text-10-5 leading-none bg-[color:var(--border-hairline)] text-[color:var(--text-secondary)]">{t('tasks.abandoned')}</span>}
-                    <span className={`flex-1 text-14 line-through truncate ${task.status === 'abandoned' ? 'text-[#A9ADB6] dark:text-[#5A5750]' : 'text-[color:var(--text-muted)]'}`}>
-                      {task.title}
-                    </span>
-                    <span className="text-xs text-[color:var(--text-muted)] tabular-nums shrink-0">
-                      {getListLabel(task.listId)}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTask(task.id)}
+                      className="flex-1 min-w-0 flex items-center gap-3.5 text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)]"
+                    >
+                      {task.status === 'abandoned' && <span className="shrink-0 rounded px-1.5 py-0.5 text-10-5 leading-none bg-[color:var(--border-hairline)] text-[color:var(--text-secondary)]">{t('tasks.abandoned')}</span>}
+                      <span className={`flex-1 text-14 line-through truncate ${task.status === 'abandoned' ? 'text-[#A9ADB6] dark:text-[#5A5750]' : 'text-[color:var(--text-muted)]'}`}>
+                        {task.title}
+                      </span>
+                      <span className="text-xs text-[color:var(--text-muted)] tabular-nums shrink-0">
+                        {getListLabel(task.listId)}
+                      </span>
+                    </button>
                   </div>
                 ))}
               </div>
