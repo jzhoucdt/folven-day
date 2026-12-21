@@ -90,6 +90,7 @@ async def test_setup_creates_admin_and_issues_login_session(setup_settings):
         assert setup["user"] == {
             "id": setup["user"]["id"], "phone": None, "nickname": "first-admin",
             "username": "first-admin", "email": None, "is_admin": True, "is_active": True,
+            "has_password": True,
         }
 
         headers = {"Authorization": f"Bearer {setup['access_token']}"}

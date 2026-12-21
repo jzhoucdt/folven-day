@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 import jwt
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
@@ -38,6 +39,9 @@ from app.services.accounts import (
     enforce_seat_limit,
     seed_projects,
     seat_limit_guard,
+    hash_password,
+    revoke_user_sessions,
+    verify_user_password,
 )
 from app.services.password_login import verify_login_password
 from app.services.sync_engine import acquire_user_sync_lock
@@ -99,6 +103,7 @@ class AuthUserResponse(BaseModel):
     email: str | None
     is_admin: bool
     is_active: bool
+    has_password: bool = False
 
     @classmethod
     def from_user(cls, user: User) -> AuthUserResponse:
@@ -110,7 +115,14 @@ class AuthUserResponse(BaseModel):
             email=user.email,
             is_admin=user.is_admin,
             is_active=user.is_active,
+            has_password=bool(user.password_hash),
         )
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: str = Field(min_length=8, max_length=1024)
+    revoke_other_sessions: bool = False
 
 
 class AuthConfigResponse(BaseModel):
@@ -281,6 +293,41 @@ async def auth_config(request: Request, session: AsyncSession = Depends(get_sess
 @router.get("/me")
 async def auth_me(user: User = Depends(get_current_user)) -> AuthUserResponse:
     return AuthUserResponse.from_user(user)
+
+
+@router.post("/change-password")
+async def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, str | int]:
+    if not user.password_hash:
+        raise HTTPException(400, "Password login is not enabled for this account")
+    if not await verify_user_password(user, payload.current_password):
+        raise HTTPException(400, "Current password is incorrect")
+
+    await acquire_user_sync_lock(session, user.id)
+    user.password_hash = await run_in_threadpool(hash_password, payload.new_password)
+    revoked_ids: list[UUID] = []
+    revoked_count = 0
+    if payload.revoke_other_sessions:
+        now = datetime.now(UTC)
+        current_family_id = await session.scalar(select(DeviceSession.family_id).where(
+            DeviceSession.id == request.state.current_session_id,
+            DeviceSession.user_id == user.id,
+            DeviceSession.revoked_at.is_(None),
+            DeviceSession.expires_at > now,
+        ))
+        if current_family_id is None:
+            raise HTTPException(status_code=401, detail="Invalid or expired access token")
+        revoked_ids, revoked_count = await revoke_user_sessions(
+            session, user.id, exclude_family_id=current_family_id,
+        )
+    await session.commit()
+    if revoked_ids:
+        await hub.close_sessions(user.id, revoked_ids)
+    return {"status": "ok", "revoked_count": revoked_count}
 
 
 @router.get("/captcha/config", include_in_schema=False)

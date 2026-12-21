@@ -6,7 +6,7 @@ import { describeServer, describeVersion } from './versionMessages';
 import { UPGRADE_COMMAND } from './versionStatus';
 
 const json = (body: unknown, ok = true) => ({ ok, json: async () => body }) as Response;
-const release = (tag: string) => ({ tag_name: tag, html_url: `https://github.com/jzhoucdt/DailyOS/releases/tag/${tag}`, body: '' });
+const release = (tag: string) => ({ tag_name: tag, html_url: `https://github.com/jzhoucdt/folven-day/releases/tag/${tag}`, body: '' });
 
 function fetcherFor(latestTag: string | null) {
   return vi.fn(async (input: RequestInfo | URL) => {
@@ -36,7 +36,7 @@ describe('runVersionCheck + describeVersion', () => {
     expect(notice?.message).toContain('请先升级服务端');
     expect(notice?.copyCommand).toBe(UPGRADE_COMMAND);
     expect(notice?.copyCommand).toBe('git pull && docker compose up -d --build');
-    expect(notice?.linkUrl).toBe('https://github.com/jzhoucdt/DailyOS/releases/tag/v0.1.11');
+    expect(notice?.linkUrl).toBe('https://github.com/jzhoucdt/folven-day/releases/tag/v0.1.11');
   });
 
   it('state 2: server already upgraded, client should download the latest', async () => {
@@ -97,7 +97,7 @@ describe('runVersionCheck + describeVersion', () => {
     expect(notice?.message).toContain('当前服务端版本较旧');
     expect(notice?.message).toContain('请先升级服务端');
     expect(notice?.copyCommand).toBe(UPGRADE_COMMAND);
-    expect(notice?.linkUrl).toBe('https://github.com/jzhoucdt/DailyOS/releases/tag/v0.1.11');
+    expect(notice?.linkUrl).toBe('https://github.com/jzhoucdt/folven-day/releases/tag/v0.1.11');
     expect(describeServer(result)).toBe('服务端 旧版本 (< 0.1.10)');
   });
 
@@ -121,9 +121,9 @@ describe('runVersionCheck + describeVersion', () => {
     expect(describeVersion(stale)?.message).toContain('v0.1.11');
     expect(describeVersion(stale)?.linkUrl).toBe(GITHUB_RELEASES_PAGE);
     const fresh = await runVersionCheck({ client: '0.1.9', request: serverAt('0.1.11'), fetcher: fetcherFor('v0.1.11'), force: true });
-    expect(describeVersion(fresh)?.linkUrl).toBe('https://github.com/jzhoucdt/DailyOS/releases/tag/v0.1.11');
+    expect(describeVersion(fresh)?.linkUrl).toBe('https://github.com/jzhoucdt/folven-day/releases/tag/v0.1.11');
     const newer = await runVersionCheck({ client: '0.1.9', request: serverAt('0.1.11'), fetcher: fetcherFor('v0.1.13'), force: true });
-    expect(describeVersion(newer)?.linkUrl).toBe('https://github.com/jzhoucdt/DailyOS/releases/tag/v0.1.13');
+    expect(describeVersion(newer)?.linkUrl).toBe('https://github.com/jzhoucdt/folven-day/releases/tag/v0.1.13');
   });
 
   it('client-upgrade fallback uses the Gitee Releases index when the stale release came from Gitee', async () => {

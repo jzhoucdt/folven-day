@@ -182,7 +182,7 @@ def test_login_replaces_client_session_after_rotation(tmp_path):
         })
         assert signup.status_code == 201, signup.text
         assert set(signup.json()) == {
-            "id", "phone", "nickname", "username", "email", "is_admin", "is_active",
+            "id", "phone", "nickname", "username", "email", "is_admin", "is_active", "has_password",
         }
         first, _ = _login(client, identifier="another", **metadata)
         rotated = client.post("/api/v1/auth/refresh", json={"refresh_token": first["refresh_token"]})

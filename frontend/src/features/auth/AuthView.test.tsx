@@ -10,7 +10,7 @@ vi.mock('../../runtime', () => ({
     request: mocks.request,
     resolveUrl: (path: string) => new URL(path, window.location.origin),
     isNative: () => mocks.native,
-    getOfficialBaseUrl: () => 'https://api.znovel.xyz',
+    getOfficialBaseUrl: () => 'https://day.folven.cn',
     setBaseUrl: mocks.setBaseUrl,
     setTokens: mocks.setTokens,
   },

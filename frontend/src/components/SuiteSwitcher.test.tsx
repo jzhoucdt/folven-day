@@ -25,7 +25,7 @@ describe('SuiteSwitcher Canvas link', () => {
 
     const item = screen.getByRole('menuitem', { name: '素幅 · Folven Canvas 了解与获取 ↗' });
     expect(item.tagName).toBe('A');
-    expect(item.getAttribute('href')).toBe('https://www.znovel.xyz/zh/inkos/');
+    expect(item.getAttribute('href')).toBe('https://github.com/jzhoucdt/folven-canvas');
     expect(item.getAttribute('target')).toBe('_blank');
     expect(item.getAttribute('rel')).toBe('noopener noreferrer');
     expect(item.hasAttribute('aria-disabled')).toBe(false);
@@ -47,7 +47,7 @@ describe('SuiteSwitcher Canvas link', () => {
     vi.stubEnv('VITE_SUITE_CANVAS_URL', 'javascript://example');
     openSwitcher();
 
-    expect(screen.getByText('了解与获取 ↗').closest('a')?.href).toBe('https://www.znovel.xyz/zh/inkos/');
+    expect(screen.getByText('了解与获取 ↗').closest('a')?.href).toBe('https://github.com/jzhoucdt/folven-canvas');
   });
 });
 
@@ -86,7 +86,7 @@ describe('SuiteSwitcher variants', () => {
 
     fireEvent.click(trigger);
     expect(container.querySelector('.suite-switcher-popover-rail')).not.toBeNull();
-    expect(screen.getByRole('menuitem', { name: /Folven Canvas/ }).getAttribute('href')).toBe('https://www.znovel.xyz/zh/inkos/');
+    expect(screen.getByRole('menuitem', { name: /Folven Canvas/ }).getAttribute('href')).toBe('https://github.com/jzhoucdt/folven-canvas');
     fireEvent.click(screen.getByRole('menuitem', { name: /Folven ID/ }));
     expect(onOpenSync).toHaveBeenCalledOnce();
   });

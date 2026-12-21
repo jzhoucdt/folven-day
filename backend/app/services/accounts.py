@@ -6,14 +6,16 @@ import re
 import secrets
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import AsyncIterator
+from uuid import UUID
 from weakref import WeakKeyDictionary
 
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Project, User
+from app.db.models import DeviceSession, Project, User
 from app.services.sync_engine import record_change
 
 ITERATIONS = 600_000
@@ -89,6 +91,60 @@ def _verify(password: str, encoded: str) -> bool:
     if algorithm != "pbkdf2_sha256" or iterations != str(ITERATIONS):
         return False
     return hmac.compare_digest(_derive(password, salt), expected)
+
+
+def validate_password(password: str) -> str:
+    if not 8 <= len(password) <= 1024:
+        raise ValueError("Password must be 8 to 1024 characters")
+    return password
+
+
+def hash_password(password: str) -> str:
+    validate_password(password)
+    return _hash_password(password)
+
+
+async def verify_user_password(user: User, password: str) -> bool:
+    encoded = user.password_hash or DUMMY_HASH
+    valid = await run_in_threadpool(_verify, password, encoded)
+    return bool(user.password_hash) and valid
+
+
+async def revoke_user_sessions(
+    session: AsyncSession, user_id: UUID, *, exclude_family_id: UUID | None = None,
+) -> tuple[list[UUID], int]:
+    now = datetime.now(UTC)
+    query = select(DeviceSession).where(
+        DeviceSession.user_id == user_id,
+        DeviceSession.revoked_at.is_(None),
+        DeviceSession.expires_at > now,
+    )
+    if exclude_family_id is not None:
+        query = query.where(DeviceSession.family_id != exclude_family_id)
+    sessions = (await session.scalars(query)).all()
+    for device in sessions:
+        device.revoked_at = now
+    return [device.id for device in sessions], sum(device.used_at is None for device in sessions)
+
+
+async def reset_account_password(
+    session: AsyncSession, *, username: str | None = None, email: str | None = None,
+    password: str,
+) -> tuple[User, list[UUID], int]:
+    password = validate_password(password)
+    normalized_username = username.strip().lower() if username is not None else None
+    normalized_email = email.strip().lower() if email is not None else None
+    if normalized_username:
+        user = await session.scalar(select(User).where(User.username == normalized_username))
+    elif normalized_email:
+        user = await session.scalar(select(User).where(User.email == normalized_email))
+    else:
+        raise ValueError("Provide a username or email")
+    if user is None:
+        raise LookupError("User not found")
+    user.password_hash = await run_in_threadpool(_hash_password, password)
+    revoked_ids, revoked_count = await revoke_user_sessions(session, user.id)
+    return user, revoked_ids, revoked_count
 
 
 async def authenticate_password(session: AsyncSession, identifier: str, password: str) -> User | None:

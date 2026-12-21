@@ -22,6 +22,7 @@ import { TaskWorkspaceLayout, useTaskWorkspaceViewport } from './components/Task
 import { TasksView } from './components/TasksView';
 import { AuthView } from './features/auth/AuthView';
 import { hasRevocationNotice, subscribeRevocationNotice } from './sessionLifecycle';
+import { completeLogout } from './sessionLifecycle';
 import { OidcCallbackFeedback } from './features/auth/OidcCallbackFeedback';
 import { useOidcCallback } from './features/auth/useOidcCallback';
 import { isDemoMode } from './demo/demoMode';
@@ -42,6 +43,8 @@ import { APP_VERSION, checkLatestRelease, compareSemver, detectUpdatePlatform, d
 import { deliverWebTaskReminder } from './native/webNotifications';
 import { VersionHintBanner } from './components/VersionHintBanner';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
+import { CloudSyncRestrictedBanner } from './components/CloudSyncRestrictedBanner';
+import type { CloudSyncRestriction } from './lib/serverActionError';
 import { useActiveAnnouncements } from './lib/useActiveAnnouncements';
 import { ReminderLayer } from './components/ReminderLayer';
 import { DesktopUpdatePill } from './components/DesktopUpdatePill';
@@ -159,6 +162,14 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const railSyncStatus = connected ? sidebarStatus : t('sidebar.sync.localRail');
   const SyncIcon = connected ? Cloud : CloudOff;
   const announcements = useActiveAnnouncements();
+  const [syncRestriction, setSyncRestriction] = useState<CloudSyncRestriction | null>(null);
+  const [dismissedRestrictionAt, setDismissedRestrictionAt] = useState<string | null>(null);
+  useEffect(() => {
+    if (typeof syncEngine.subscribeRestriction !== 'function') return;
+    return syncEngine.subscribeRestriction((restriction) => setSyncRestriction(restriction));
+  }, []);
+  let syncServerBaseUrl: string | null = null;
+  try { syncServerBaseUrl = apiClient.resolveUrl('').href; } catch { /* A missing server URL only disables root-domain matching. */ }
   const userName = profile?.nickname?.trim() || t('app.friend');
   const dataAvatar = preferences.avatarDataUrl || readLocalAvatar(userId) || undefined;
   const serverAvatar = avatar && avatar.fileId === profile?.avatarFileId ? avatar.url : undefined;
@@ -237,7 +248,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     if (!platform || sessionUpdateChecked || !connected) return;
     sessionUpdateChecked = true;
     void checkLatestRelease(apiClient.resolveUrl('').href, platform).then((latest) => {
-      if (!latest || compareSemver(latest.version, APP_VERSION) <= 0 || isUpdateDismissed(latest.version)) return;
+      if (!latest || compareSemver(latest.version, APP_VERSION) <= 0 || (!latest.force && isUpdateDismissed(latest.version))) return;
       setUpdate(latest);
       const version = latest.version.replace(/^v/i, '');
       const title = t('app.update.released', { version });
@@ -282,7 +293,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   useEffect(() => {
     if (handlesAndroidBack) return subscribeAndroidBack(() => backState.current());
   }, [handlesAndroidBack]);
-  useCloseTopOverlay(Boolean(update), () => { if (update) dismissUpdate(update.version); setUpdate(null); });
+  useCloseTopOverlay(Boolean(update && !update.force), () => { if (update) dismissUpdate(update.version); setUpdate(null); });
   const openTask = (id: string) => { setSelectedTaskId(id); };
   const startFocus = (id: string) => { setFocusTaskId(id); setActiveTab('focus'); };
   const requestTask = (schedule?: DateTimeRangeValue) => {
@@ -918,7 +929,14 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       <a href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById('workspace')?.focus(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-white focus:p-2 focus:text-[color:var(--text-primary)]">{t('app.nav.skip')}</a>
       {!isMobile && <WindowControls />}
-      {announcements.length > 0 && <div className="shrink-0 px-3 pt-2"><AnnouncementBanner announcements={announcements} /></div>}
+      {(announcements.length > 0 || (connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt)) && <div className="shrink-0 grid gap-1.5 px-3 pt-2">
+        {announcements.length > 0 && <AnnouncementBanner announcements={announcements} />}
+        {connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt && <CloudSyncRestrictedBanner
+          restriction={syncRestriction} serverBaseUrl={syncServerBaseUrl}
+          onRetry={() => syncEngine.retryAfterRestriction()}
+          onUseOffline={() => completeLogout({ clearCache: false })}
+          onDismiss={() => setDismissedRestrictionAt(syncRestriction.occurredAt)} />}
+      </div>}
       {isMobile ? mobileView : desktopView}
       {authServer !== null && <AuthView serverUrl={authServer} onClose={closeAuth} onAuthenticated={closeAuth} />}
       {isMobile && <MobileNavDrawer open={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)}
@@ -1030,11 +1048,13 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             <div className="text-sm font-semibold text-[color:var(--text-primary)]">{t('app.update.availableVersion', { version: update.version.replace(/^v/i, '') })}</div>
             {update.notes && <p className="mt-1 text-xs leading-relaxed text-[color:var(--text-secondary)] whitespace-pre-line line-clamp-4">{update.notes}</p>}
           </div>
-          <button type="button" aria-label={t('app.close')} className="shrink-0 p-0.5 rounded-md text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] transition-colors" onClick={() => { dismissUpdate(update.version); setUpdate(null); }}><X className="w-4 h-4" /></button>
+          {!update.force && <button type="button" aria-label={t('app.close')} className="shrink-0 p-0.5 rounded-md text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] transition-colors" onClick={() => { dismissUpdate(update.version); setUpdate(null); }}><X className="w-4 h-4" /></button>}
         </div>
+        {update.force && <p className="mt-2 text-xs leading-relaxed text-[color:var(--text-secondary)]">{t('app.update.forceNote')}</p>}
         <div className="mt-3 flex items-center gap-2">
           <button type="button" className="px-3.5 py-1.5 rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed" disabled={updateBusy} onClick={() => void installUpdate()}>{updateBusy ? t('app.update.installing') : t('app.update.download')}</button>
-          <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] active:scale-[0.97] transition-all" onClick={() => { dismissUpdate(update.version); setUpdate(null); }}>{t('app.update.later')}</button>
+          {update.force ? <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]" onClick={openSyncSettings}>{t('app.update.offlineOptions')}</button>
+            : <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] active:scale-[0.97] transition-all" onClick={() => { dismissUpdate(update.version); setUpdate(null); }}>{t('app.update.later')}</button>}
         </div>
       </div>}
       <VersionHintBanner bottomClass={isMobile ? 'bottom-20' : 'bottom-5'} />

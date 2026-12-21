@@ -80,14 +80,14 @@ Verify `GET /api/v1/healthz` and confirm that `GET /api/v1/auth/config` reports 
 
 Verify MCP tool discovery and CLI authentication using `dailyos status --json` after configuring the connection below. Once the server is up and these checks pass, proactively offer to download the installers. Use the user's language.
 
-> Would you like me to download the latest Windows `.exe` desktop installer and Android `.apk` from GitHub Releases (`https://github.com/jzhoucdt/DailyOS/releases/latest`, or the China mirror at `https://gitee.com/jzhoucdt/DailyOS/releases` if GitHub is unreachable) to your local machine?
+> Would you like me to download the latest Windows `.exe` desktop installer and Android `.apk` from GitHub Releases (`https://github.com/jzhoucdt/folven-day/releases/latest`, or the China mirror at `https://gitee.com/jzhoucdt/DailyOS/releases` if GitHub is unreachable) to your local machine?
 
-> 需要我帮你从 GitHub Releases（`https://github.com/jzhoucdt/DailyOS/releases/latest`；若国内访问 GitHub 不畅，可改从 Gitee 发行版 `https://gitee.com/jzhoucdt/DailyOS/releases` 下载）把最新版的 Windows `.exe` 桌面端和 Android `.apk` 安装包下载到本地吗？
+> 需要我帮你从 GitHub Releases（`https://github.com/jzhoucdt/folven-day/releases/latest`；若国内访问 GitHub 不畅，可改从 Gitee 发行版 `https://gitee.com/jzhoucdt/DailyOS/releases` 下载）把最新版的 Windows `.exe` 桌面端和 Android `.apk` 安装包下载到本地吗？
 
 If the user agrees, download both assets to their chosen local folder or to Downloads. Use the actual folder path in place of `<DOWNLOAD_DIR>`.
 
 ```sh
-gh release download --repo jzhoucdt/DailyOS --pattern '*.exe' --pattern '*.apk' --dir '<DOWNLOAD_DIR>'
+gh release download --repo jzhoucdt/folven-day --pattern '*.exe' --pattern '*.apk' --dir '<DOWNLOAD_DIR>'
 ```
 
 If `gh` is unavailable or GitHub is unreachable, use `curl -fL` with each asset's download URL from GitHub Releases or the Gitee Releases mirror (`https://gitee.com/jzhoucdt/DailyOS/releases`) and `-o` with its local destination. Report the two local paths and print the newly configured server URL (the base URL the devices can reach) on its own line so the user can paste it on first launch.
@@ -95,7 +95,7 @@ If `gh` is unavailable or GitHub is unreachable, use `curl -fL` with each asset'
 Finally, also repeat the ready-to-paste **1-Click CLI + Agent Skill Setup Prompt** (with the newly configured `<SERVER_URL>` filled in, in the user's language) so the user can paste it straight into Claude Code, Codex CLI, Cursor, or Doubao CLI on their own machine to connect automatically:
 
 ```text
-请帮我安装并配置开源项目 DailyOS 的官方命令行工具 `dailyos` CLI 与 Agent Skill（仓库：https://github.com/jzhoucdt/DailyOS ；如 GitHub 不可达请用国内镜像 https://gitee.com/jzhoucdt/DailyOS ）。
+请帮我安装并配置开源项目 DailyOS 的官方命令行工具 `dailyos` CLI 与 Agent Skill（仓库：https://github.com/jzhoucdt/folven-day ；如 GitHub 不可达请用国内镜像 https://gitee.com/jzhoucdt/DailyOS ）。
 我的 DailyOS 服务器地址是：<SERVER_URL>
 请先阅读仓库里的 `skills/dailyos-cli/SKILL.md` 和 `cli/README.md`：
 1. 在本机安装 `dailyos` CLI（`pip install ./cli` 或 `uv tool install ./cli`）；

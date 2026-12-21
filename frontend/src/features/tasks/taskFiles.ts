@@ -1,6 +1,7 @@
 import { t } from '../../i18n';
 import { isDemoMode } from '../../demo/demoMode';
-import type { ApiClient } from '../../lib/apiClient';
+import { ApiError, isExplicitRevocation, type ApiClient } from '../../lib/apiClient';
+import { formatUserError } from '../../lib/formatUserError';
 import type { DailyOSDB } from '../../storage/db';
 import type { SyncEngine } from '../../storage/syncEngine';
 import type { Attachment } from '../../types/domain';
@@ -68,9 +69,19 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
           }
           await db.taskAttachmentUploads.delete(entry.id);
         } catch (error) {
-          await db.taskAttachmentUploads.update(entry.id, {
-            error: error instanceof Error ? error.message : t('tasks.uploadFailed'),
-          });
+          const message = error instanceof ApiError
+            ? formatUserError(error.status, error.body)
+            : error instanceof Error ? error.message : t('tasks.uploadFailed');
+          await db.taskAttachmentUploads.update(entry.id, { error: message });
+          if (error instanceof ApiError && [402, 403, 413, 426].includes(error.status)) {
+            stopped = true;
+            globalThis.removeEventListener('online', retry);
+            globalThis.clearInterval(interval);
+            if ([402, 403, 426].includes(error.status) && !isExplicitRevocation(error.status, error.body) &&
+              typeof sync.reportHttpRestriction === 'function') {
+              sync.reportHttpRestriction(error);
+            }
+          }
           break;
         }
       }

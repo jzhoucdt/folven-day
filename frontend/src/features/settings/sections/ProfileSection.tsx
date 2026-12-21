@@ -7,14 +7,17 @@ import { SettingsCard } from '../components/SettingsCard';
 import { dangerButton, field, input, primaryButton, quietButton, subsection, useIconScale } from '../styles';
 import { saveProfile, useEntities, useUserId } from '../../../runtime';
 import { SafeOfflineModal } from '../components/SafeOfflineModal';
+import { apiClient } from '../../../runtime';
+import type { AuthUser } from '../admin/useCurrentUser';
 
-export function ProfileSection({ notify, avatarUrl, avatarCustom, onChangeAvatar, connected = true, onSignIn }: {
+export function ProfileSection({ notify, avatarUrl, avatarCustom, onChangeAvatar, connected = true, onSignIn, currentUser }: {
   notify: SettingsResult;
   avatarUrl: string;
   avatarCustom: boolean;
   onChangeAvatar: (file: File) => Promise<void>;
   connected?: boolean;
   onSignIn?: (server: string) => void;
+  currentUser?: AuthUser;
 }) {
   const { t } = useI18n();
   const iconScale = useIconScale();
@@ -24,6 +27,12 @@ export function ProfileSection({ notify, avatarUrl, avatarCustom, onChangeAvatar
   const [bio, setBio] = useState(profile?.bio ?? '');
   const [saving, setSaving] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [revokeOtherSessions, setRevokeOtherSessions] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
 
   useEffect(() => {
     setNickname(profile?.nickname ?? '');
@@ -58,6 +67,29 @@ export function ProfileSection({ notify, avatarUrl, avatarCustom, onChangeAvatar
     }
   }
 
+  async function changePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPasswordError('');
+    if (newPassword.length < 8) { setPasswordError(t('settings.profile.passwordTooShort')); return; }
+    if (newPassword !== confirmPassword) { setPasswordError(t('settings.profile.passwordMismatch')); return; }
+    setChangingPassword(true);
+    try {
+      await apiClient.request('/api/v1/auth/change-password', {
+        method: 'POST',
+        json: { current_password: currentPassword, new_password: newPassword, revoke_other_sessions: revokeOtherSessions },
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setRevokeOtherSessions(false);
+      notify(t('settings.profile.passwordChanged'));
+    } catch (error) {
+      setPasswordError(t('settings.profile.passwordChangeError', { message: messageFor(error) }));
+    } finally {
+      setChangingPassword(false);
+    }
+  }
+
   return (
     <SettingsCard id='profile-heading'>
       <form className='grid gap-3' onSubmit={(event) => void save(event)}>
@@ -76,6 +108,17 @@ export function ProfileSection({ notify, avatarUrl, avatarCustom, onChangeAvatar
           onChange={(event) => setBio(event.target.value)} placeholder={t('settings.profile.bioPlaceholder')} /></label>
         <button className={primaryButton} type='submit' disabled={saving}>{saving ? <LoaderCircle className='animate-spin' size={15 * iconScale} /> : <Check size={15 * iconScale} />}{t('settings.profile.save')}</button>
       </form>
+      {connected && !isDemoMode() && currentUser?.has_password && <section className={subsection} aria-labelledby='change-password-heading'>
+        <h3 id='change-password-heading' className='text-sm font-semibold text-[color:var(--text-primary)]'>{t('settings.profile.changePassword')}</h3>
+        <form className='mt-3 grid gap-3' onSubmit={(event) => void changePassword(event)}>
+          <label className={field}><span>{t('settings.profile.currentPassword')}</span><input className={input} type='password' autoComplete='current-password' required maxLength={1024} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} /></label>
+          <label className={field}><span>{t('settings.profile.newPassword')}</span><input className={input} type='password' autoComplete='new-password' required minLength={8} maxLength={1024} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label>
+          <label className={field}><span>{t('settings.profile.confirmNewPassword')}</span><input className={input} type='password' autoComplete='new-password' required minLength={8} maxLength={1024} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
+          <label className='flex items-center gap-2 text-sm text-[color:var(--text-secondary)]'><input type='checkbox' checked={revokeOtherSessions} onChange={(event) => setRevokeOtherSessions(event.target.checked)} />{t('settings.profile.signOutOtherDevices')}</label>
+          {passwordError && <p className='text-xs text-[color:var(--priority-high)]' role='alert'>{passwordError}</p>}
+          <button className={primaryButton} type='submit' disabled={changingPassword}>{changingPassword ? <LoaderCircle className='animate-spin' size={15 * iconScale} /> : <Check size={15 * iconScale} />}{t('settings.profile.changePassword')}</button>
+        </form>
+      </section>}
       {!connected && onSignIn && <div className={subsection}><button type='button' className={quietButton} onClick={() => onSignIn('')}>{t('auth.signIn')}</button></div>}
       {connected && !isDemoMode() && <div className={subsection}>
         {confirmLogout ? (

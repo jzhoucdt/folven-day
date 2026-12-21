@@ -16,6 +16,8 @@ from app.mcp_server.modules import current_modules, parse_modules
 from app.mcp_server.server import create_mcp_server
 from app.mcp_server.tools.daily import current_principal
 
+VALID_OAUTH_SCOPES = frozenset({"read", "write"})
+
 
 class PatAuthMiddleware:
     def __init__(self, app, session_factory: async_sessionmaker, settings, server=None):
@@ -57,7 +59,14 @@ class PatAuthMiddleware:
                     algorithms=["HS256"],
                     audience=f"{origin}/mcp/",
                 )
-                if claims.get("typ") != "mcp_oauth" or claims.get("scopes") != ["read", "write"]:
+                raw_scopes = claims.get("scopes")
+                if (
+                    claims.get("typ") != "mcp_oauth"
+                    or not isinstance(raw_scopes, list)
+                    or not raw_scopes
+                    or not all(isinstance(item, str) for item in raw_scopes)
+                    or not set(raw_scopes) <= VALID_OAUTH_SCOPES
+                ):
                     raise AuthenticationError("Invalid OAuth access token")
                 principal = McpPrincipal(
                     UUID(claims["sub"]), UUID(claims["jti"]), frozenset(claims["scopes"])

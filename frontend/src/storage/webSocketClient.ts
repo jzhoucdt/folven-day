@@ -12,6 +12,7 @@ interface WebSocketClientOptions {
   onReconnect?: () => void;
   onConnectionChange?: (connected: boolean) => void;
   onRevoked?: (code: number) => void;
+  onRestricted?: (code: number, reason: string) => void;
 }
 
 export class WebSocketClient {
@@ -96,9 +97,14 @@ export class WebSocketClient {
       this.heartbeat = undefined;
       this.socket = undefined;
       this.options.onConnectionChange?.(false);
-      if ([4001, 4401, 4403].includes(event.code)) {
+      if ([4001, 4401].includes(event.code)) {
         this.running = false;
         this.options.onRevoked?.(event.code);
+        return;
+      }
+      if ([4402, 4403, 4426].includes(event.code)) {
+        this.running = false;
+        this.options.onRestricted?.(event.code, typeof event.reason === 'string' ? event.reason : '');
         return;
       }
       if (Date.now() - startedAt >= 30_000) this.attempts = 0;

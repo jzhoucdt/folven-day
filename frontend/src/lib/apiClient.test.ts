@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiClient } from './apiClient';
+import { ApiClient, ApiError, isExplicitRevocation, validateCanonicalCloudOrigin } from './apiClient';
 import { requestTimeoutMs } from './requestTimeout';
 
 const baseUrl = 'https://daily.example.com';
@@ -9,7 +9,7 @@ const tokens = { accessToken, refreshToken: 'refresh' };
 describe('ApiClient sync mode', () => {
   it.each([
     ['', 'cloud'],
-    ['api.znovel.xyz', 'cloud'],
+    ['https://day.folven.cn', 'cloud'],
     ['https://daily.example.com/', 'cloud'],
     ['https://day.example.com', 'self-hosted'],
   ])('reports the active mode for the configured server %j', (server, mode) => {
@@ -68,6 +68,64 @@ describe('ApiClient stored server configuration', () => {
     expect(client.getConfiguredBaseUrl()).toBe('');
     expect(client.resolveUrl('/api/v1/auth/config').origin).toBe(window.location.origin);
     expect(client.getAccessToken()).toBe(tokens.accessToken);
+  });
+});
+
+describe('managed-cloud canonical origin', () => {
+  afterEach(() => localStorage.clear());
+
+  it.each([
+    ['/api/v1/auth/config', 'https://day.folven.cn'],
+    ['/api/v1/health/', 'https://cloud.folven.cn'],
+  ])('migrates from %s to %s and preserves the managed workspace', async (path, canonicalOrigin) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () =>
+      Response.json({ canonical_origin: canonicalOrigin }));
+    const client = new ApiClient({ baseUrl: 'https://day.folven.cn', fetch, persistSession: true });
+    client.setTokens({ ...tokens, userId: 'user-1' });
+    const workspaceKey = client.getWorkspaceKey();
+
+    await client.request(path);
+
+    expect(client.getConfiguredBaseUrl()).toBe(canonicalOrigin);
+    expect(client.getOfficialBaseUrl()).toBe(canonicalOrigin);
+    expect(client.getSyncMode()).toBe('cloud');
+    expect(client.getWorkspaceKey()).toBe(workspaceKey);
+    expect(client.getAccessToken()).toBe(accessToken);
+    expect(localStorage.getItem('dailyos-cloud-canonical-origin')).toBe(canonicalOrigin);
+    expect(localStorage.getItem('dailyos-api-session')).toContain(accessToken);
+    await client.request('/api/v1/me');
+    expect(String(fetch.mock.calls[1]?.[0])).toBe(`${canonicalOrigin}/api/v1/me`);
+    expect(client.resolveUrl('/api/v1/sync/ws').origin).toBe(canonicalOrigin);
+  });
+
+  it.each([
+    ['https://day.folven.cn', 'https://day.folven.cn'],
+    ['https://cloud.folven.cn:443', 'https://cloud.folven.cn'],
+    ['https://folven.cn', 'https://folven.cn'],
+  ])('accepts canonical origin %s as %s', (candidate, expected) => {
+    expect(validateCanonicalCloudOrigin(candidate)).toBe(expected);
+  });
+
+  it.each([
+    'http://day.folven.cn', 'https://evil.com', 'https://evil.zj.cn',
+    'https://notfolven.cn', 'https://day.folven.cn/api', 'https://day.folven.cn?x=1',
+    'https://user:pass@day.folven.cn',
+  ])('rejects canonical origin %s', (candidate) => {
+    expect(validateCanonicalCloudOrigin(candidate)).toBeNull();
+  });
+
+  it.each(['/api/v1/auth/config', '/api/v1/health'])('ignores canonical origin for a self-hosted server on %s', async (path) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () =>
+      Response.json({ canonical_origin: 'https://day.folven.cn' }));
+    const client = new ApiClient({ fetch, persistSession: true });
+    client.setBaseUrl('https://day.example.com');
+    client.setTokens(tokens);
+
+    await client.request(path);
+
+    expect(client.getConfiguredBaseUrl()).toBe('https://day.example.com');
+    expect(client.getSyncMode()).toBe('self-hosted');
+    expect(localStorage.getItem('dailyos-cloud-canonical-origin')).toBeNull();
   });
 });
 
@@ -144,10 +202,9 @@ describe('ApiClient request lifecycle', () => {
     expect(client.getAccessToken()).toBe(accessToken);
   });
 
-  it('clears local credentials and notifies listeners after account revocation', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
-      Response.json({ detail: 'Account is disabled' }, { status: 403 }),
-    );
+  it.each(['ACCOUNT_BANNED', 'ACCOUNT_SUSPENDED', 'USER_BANNED', 'SESSION_REVOKED'])(
+    'clears local credentials for explicit %s revocation', async (code) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ code }, { status: 403 }));
     const client = new ApiClient({ baseUrl, fetch, tokens, persistSession: true });
     const revoked = vi.fn();
     client.subscribeRevocation(revoked);
@@ -157,5 +214,71 @@ describe('ApiClient request lifecycle', () => {
     expect(client.getAccessToken()).toBeUndefined();
     expect(localStorage.getItem('dailyos-api-session')).toBeNull();
     expect(revoked).toHaveBeenCalledExactlyOnceWith('account-suspended');
+  });
+
+  it.each([
+    { code: 'ENTITLEMENT_DISABLED' },
+    'Cloud sync disabled',
+    'Account is disabled',
+    { detail: { code: 'ENTITLEMENT_DISABLED', message: 'Cloud sync disabled' } },
+    { detail: 'quota exceeded' },
+  ])('preserves credentials for non-revocation 403 payload %j', async (body) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json(body, { status: 403 }));
+    const client = new ApiClient({ baseUrl, fetch, tokens, persistSession: true });
+    const storedBefore = localStorage.getItem('dailyos-api-session');
+    const revoked = vi.fn();
+    client.subscribeRevocation(revoked);
+    await expect(client.request('/api/v1/me')).rejects.toBeInstanceOf(ApiError);
+    expect(client.getAccessToken()).toBe(accessToken);
+    expect(localStorage.getItem('dailyos-api-session')).toBe(storedBefore);
+    expect(revoked).not.toHaveBeenCalled();
+  });
+
+  it('does not revoke on entitlement refresh 403 and revokes on account-ban refresh 403', async () => {
+    const entitlementFetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ code: 'ENTITLEMENT_DISABLED' }, { status: 403 }));
+    const entitlementClient = new ApiClient({ baseUrl, fetch: entitlementFetch, tokens, persistSession: true });
+    await expect(entitlementClient.request('/api/v1/me')).rejects.toBeInstanceOf(ApiError);
+    expect(entitlementClient.getAccessToken()).toBe(accessToken);
+    expect(localStorage.getItem('dailyos-api-session')).toContain(accessToken);
+
+    const bannedFetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ detail: { error_code: 'ACCOUNT_BANNED' } }, { status: 403 }));
+    const bannedClient = new ApiClient({ baseUrl, fetch: bannedFetch, tokens, persistSession: true });
+    await expect(bannedClient.request('/api/v1/me')).rejects.toBeInstanceOf(ApiError);
+    expect(bannedClient.getAccessToken()).toBeUndefined();
+    expect(localStorage.getItem('dailyos-api-session')).toBeNull();
+  });
+
+  it('parses numeric and HTTP-date Retry-After values', async () => {
+    const numericFetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      new Response('slow', { status: 429, headers: { 'Retry-After': '1.5' } }),
+    );
+    const numericClient = new ApiClient({ baseUrl, fetch: numericFetch });
+    await expect(numericClient.request('/test')).rejects.toMatchObject({ retryAfterMs: 1500 });
+
+    const target = Date.now() + 10_000;
+    const dateFetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      new Response('slow', { status: 429, headers: { 'Retry-After': new Date(target).toUTCString() } }),
+    );
+    const dateClient = new ApiClient({ baseUrl, fetch: dateFetch });
+    await expect(dateClient.request('/test')).rejects.toSatisfy((error: unknown) =>
+      error instanceof ApiError && typeof error.retryAfterMs === 'number' && error.retryAfterMs > 0 && error.retryAfterMs <= 10_000);
+  });
+});
+
+describe('explicit revocation codes', () => {
+  it('matches only exact top-level or nested revocation codes', () => {
+    for (const code of ['ACCOUNT_BANNED', 'ACCOUNT_SUSPENDED', 'USER_BANNED', 'SESSION_REVOKED']) {
+      expect(isExplicitRevocation(403, { detail: { error_code: code.toLowerCase() } })).toBe(true);
+    }
+    for (const body of ['Cloud sync disabled', 'Account is disabled', { code: 'ENTITLEMENT_DISABLED' },
+      { detail: { code: 'ENTITLEMENT_DISABLED', message: 'Cloud sync disabled' } }]) {
+      expect(isExplicitRevocation(403, body)).toBe(false);
+    }
+    expect(isExplicitRevocation(401, undefined)).toBe(true);
+    expect(isExplicitRevocation(402, { code: 'ACCOUNT_BANNED' })).toBe(false);
   });
 });

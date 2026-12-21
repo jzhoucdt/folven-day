@@ -36,7 +36,20 @@ interface Session {
 
 const serverKey = 'dailyos-api-server';
 const sessionKey = 'dailyos-api-session';
-const officialCloudUrl = 'https://api.znovel.xyz';
+const defaultOfficialCloudUrl = 'https://day.folven.cn';
+const cloudCanonicalOriginKey = 'dailyos-cloud-canonical-origin';
+
+export function validateCanonicalCloudOrigin(value: unknown): string | null {
+  if (typeof value !== 'string' || !value || /[\s\x00-\x1f\x7f\\]/.test(value)) return null;
+  try {
+    const url = new URL(value.trim());
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash ||
+        url.pathname !== '/' ||
+        !(host === 'folven.cn' || host.endsWith('.folven.cn') || host.endsWith('.jzhou.zj.cn'))) return null;
+    return url.origin;
+  } catch { return null; }
+}
 
 function readLocal(key: string): string | null {
   try { return globalThis.localStorage?.getItem(key) ?? null; } catch { return null; }
@@ -90,6 +103,7 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly body: unknown,
+    public readonly retryAfterMs?: number,
   ) {
     super(`API request failed with HTTP ${status}`);
     this.name = "ApiError";
@@ -133,6 +147,8 @@ export class ApiClient {
   private session: Session | null = null;
   private readonly sessionListeners = new Set<(authenticated: boolean) => void>();
   private readonly revocationListeners = new Set<(reason: string) => void>();
+  private canonicalCloudOrigin = '';
+  private readonly baseUrlListeners = new Set<(baseUrl: string) => void>();
 
   constructor(options: ApiClientOptions = {}) {
     this.defaultBaseUrl = (options.baseUrl ?? import.meta.env?.VITE_OFFICIAL_API_BASE ?? import.meta.env?.VITE_API_BASE_URL ??
@@ -143,6 +159,7 @@ export class ApiClient {
     if (this.persistSession) {
       if (options.restoreServerConfiguration !== false) {
         try { this.configuredBaseUrl = readStoredServer(); } catch { /* Use the default server. */ }
+        this.canonicalCloudOrigin = validateCanonicalCloudOrigin(readLocal(cloudCanonicalOriginKey)) ?? '';
       }
       const tokens = this.readSession();
       this.session = tokens ? { tokens } : null;
@@ -166,16 +183,19 @@ export class ApiClient {
   }
 
   getConfiguredBaseUrl(): string {
-    return this.configuredBaseUrl || this.defaultBaseUrl;
+    return this.configuredBaseUrl || this.canonicalCloudOrigin || this.defaultBaseUrl;
   }
 
-  getOfficialBaseUrl(): string { return this.defaultBaseUrl; }
+  getOfficialBaseUrl(): string { return this.canonicalCloudOrigin || this.defaultBaseUrl; }
+
+  private isManagedCloudTarget(): boolean {
+    return !this.configuredBaseUrl || this.configuredBaseUrl === defaultOfficialCloudUrl ||
+      (Boolean(this.defaultBaseUrl) && this.configuredBaseUrl === this.defaultBaseUrl.replace(/\/+$/, '')) ||
+      (Boolean(this.canonicalCloudOrigin) && this.configuredBaseUrl === this.canonicalCloudOrigin);
+  }
 
   getSyncMode(): SyncMode {
-    if (!this.getAccessToken()) return 'local';
-    if (!this.configuredBaseUrl || this.configuredBaseUrl === officialCloudUrl ||
-        this.configuredBaseUrl === this.defaultBaseUrl.replace(/\/+$/, '')) return 'cloud';
-    return 'self-hosted';
+    return !this.getAccessToken() ? 'local' : this.isManagedCloudTarget() ? 'cloud' : 'self-hosted';
   }
 
   setBaseUrl(value: string): void {
@@ -189,7 +209,33 @@ export class ApiClient {
 
   getWorkspaceKey(): string {
     const userId = this.getUserId();
-    return userId ? JSON.stringify([this.resolveUrl('').origin, userId]) : '';
+    if (!userId) return '';
+    const origin = this.isManagedCloudTarget()
+      ? new URL(this.defaultBaseUrl || '/', globalThis.location?.origin || 'http://localhost').origin
+      : this.resolveUrl('').origin;
+    return JSON.stringify([origin, userId]);
+  }
+
+  subscribeBaseUrl(listener: (baseUrl: string) => void): () => void {
+    this.baseUrlListeners.add(listener);
+    return () => { this.baseUrlListeners.delete(listener); };
+  }
+
+  applyCanonicalOrigin(candidate: unknown): boolean {
+    if (!this.isManagedCloudTarget()) return false;
+    const nextOrigin = validateCanonicalCloudOrigin(candidate);
+    if (!nextOrigin) return false;
+    const currentEffective = this.getConfiguredBaseUrl().replace(/\/+$/, '');
+    if (nextOrigin === currentEffective && this.canonicalCloudOrigin === nextOrigin) return false;
+    this.canonicalCloudOrigin = nextOrigin;
+    if (this.configuredBaseUrl) {
+      this.configuredBaseUrl = '';
+      if (this.persistSession) writeLocal(serverKey, null);
+    }
+    if (this.persistSession) writeLocal(cloudCanonicalOriginKey, nextOrigin);
+    this.saveSession();
+    for (const listener of this.baseUrlListeners) listener(nextOrigin);
+    return true;
   }
 
   getUserId(): string | undefined {
@@ -307,10 +353,14 @@ export class ApiClient {
         if (isExplicitRevocation(response.status, body) && session && this.session === session) {
           this.revokeLocally(response.status === 401 ? 'unauthorized' : 'account-suspended');
         }
-        throw new ApiError(response.status, body);
+        throw new ApiError(response.status, body, parseRetryAfterMs(response.headers.get('retry-after')));
       }
       const result = await decode(response);
       if (session && this.session !== session) throw new DOMException('The active session changed', 'AbortError');
+      if (/^\/api\/v1\/(?:auth\/config|health|healthz)$/.test(url.pathname.replace(/\/+$/, '')) &&
+          result && typeof result === 'object' && 'canonical_origin' in result) {
+        this.applyCanonicalOrigin((result as { canonical_origin?: unknown }).canonical_origin);
+      }
       return result;
     });
   }
@@ -361,7 +411,8 @@ export class ApiClient {
         this.saveSession();
       }
     } catch (error) {
-      if (this.session === session && error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      if (this.session === session && error instanceof ApiError &&
+          (error.status === 401 || isExplicitRevocation(error.status, error.body))) {
         this.revokeLocally(error.status === 401 ? 'unauthorized' : 'account-suspended');
       }
       throw error;
@@ -384,8 +435,9 @@ export class ApiClient {
   }
 
   private handleStoredSession = (event: StorageEvent): void => {
-    if (event.key !== sessionKey && event.key !== serverKey && event.key !== null) return;
+    if (event.key !== sessionKey && event.key !== serverKey && event.key !== cloudCanonicalOriginKey && event.key !== null) return;
     const previousServer = this.getConfiguredBaseUrl();
+    this.canonicalCloudOrigin = validateCanonicalCloudOrigin(readLocal(cloudCanonicalOriginKey)) ?? '';
     try { this.configuredBaseUrl = readStoredServer(); } catch { this.configuredBaseUrl = ''; }
     const tokens = this.readSession();
     if (previousServer === this.getConfiguredBaseUrl() && tokens && this.session &&
@@ -400,25 +452,33 @@ export class ApiClient {
 
 const nativeRuntime = isAndroidCapacitor() || isTauri();
 const runtimeBaseUrl = nativeRuntime
-  ? (import.meta.env?.VITE_OFFICIAL_API_BASE || import.meta.env?.VITE_API_BASE_URL || officialCloudUrl)
+  ? (import.meta.env?.VITE_OFFICIAL_API_BASE || import.meta.env?.VITE_API_BASE_URL || defaultOfficialCloudUrl)
   : '';
 
 export const apiClient = new ApiClient(isDemoMode()
   ? { baseUrl: '', fetch: demoFetch, tokens: demoTokens }
   : { baseUrl: runtimeBaseUrl, restoreServerConfiguration: nativeRuntime, persistSession: true, localFirst: true });
 
-function isExplicitRevocation(status: number, body: unknown): boolean {
+export function parseRetryAfterMs(headerValue: string | null): number | undefined {
+  if (headerValue === null || !headerValue.trim()) return undefined;
+  const value = headerValue.trim();
+  const isSeconds = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value);
+  const delay = isSeconds ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  if (!Number.isFinite(delay)) return undefined;
+  return Math.min(3_600_000, Math.max(0, delay));
+}
+
+export function isExplicitRevocation(status: number, body: unknown): boolean {
   if (status === 401) return true;
   if (status !== 403) return false;
-  const values: unknown[] = [body];
-  const strings: string[] = [];
-  while (values.length) {
-    const value = values.pop();
-    if (typeof value === 'string') strings.push(value.toLowerCase());
-    else if (value && typeof value === 'object') {
-      const fields = value as Record<string, unknown>;
-      values.push(fields.code, fields.error_code, fields.detail, fields.message);
-    }
-  }
-  return strings.some((text) => text.includes('suspend') || text.includes('bann') || text.includes('disabled'));
+  const codes = new Set(['ACCOUNT_BANNED', 'ACCOUNT_SUSPENDED', 'USER_BANNED', 'SESSION_REVOKED']);
+  const matches = (value: unknown) => typeof value === 'string' && codes.has(value.trim().toUpperCase());
+  const hasCode = (value: unknown): boolean => {
+    if (matches(value)) return true;
+    if (!value || typeof value !== 'object') return false;
+    const record = value as Record<string, unknown>;
+    return matches(record.code) || matches(record.error_code) ||
+      (record.detail !== value && hasCode(record.detail));
+  };
+  return hasCode(body);
 }

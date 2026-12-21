@@ -48,7 +48,7 @@ describe('AdminSection', () => {
     Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(element, value);
     element?.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  const submit = (form: Element | undefined) => act(async () => { form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+  const submit = (form: Element | null | undefined) => act(async () => { form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
 
   beforeEach(() => {
     environment.IS_REACT_ACT_ENVIRONMENT = true;
@@ -146,6 +146,31 @@ describe('AdminSection', () => {
       await click(buttons('确认')[0]);
       expect(calls('PATCH')[0]).toEqual(['/api/v1/admin/users/u2', { method: 'PATCH', json: { is_active: false } }]);
       expect(row('u2')?.textContent).toContain('已停用');
+    });
+
+    it('opens an accessible reset-password dialog, validates and submits the password', async () => {
+      useI18nStore.getState().setLanguage('en-US');
+      await mount();
+      await click(rowButton('u2', 'Reset password'));
+      const dialog = container.querySelector('dialog');
+      expect(dialog).not.toBeNull();
+      expect(dialog?.textContent).toContain('All active sessions for this user will be signed out.');
+      expect(vi.spyOn(window, 'prompt')).not.toHaveBeenCalled();
+      const fields = [...(dialog?.querySelectorAll<HTMLInputElement>('input[type=password]') ?? [])];
+      await typeInto(fields[0] ?? null, 'short');
+      await typeInto(fields[1] ?? null, 'short');
+      await submit(dialog?.querySelector('form'));
+      expect(dialog?.textContent).toContain('at least 8 characters');
+      await typeInto(fields[0] ?? null, 'long-password');
+      await typeInto(fields[1] ?? null, 'different-password');
+      await submit(dialog?.querySelector('form'));
+      expect(dialog?.textContent).toContain('do not match');
+      await typeInto(fields[1] ?? null, 'long-password');
+      await submit(dialog?.querySelector('form'));
+      expect(mocks.request).toHaveBeenCalledWith('/api/v1/admin/users/u2/reset-password', {
+        method: 'POST', json: { new_password: 'long-password' },
+      });
+      expect(container.querySelector('dialog')).toBeNull();
     });
   });
 

@@ -22,7 +22,10 @@ function extractDetail(raw: unknown): string | undefined {
   }
   if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>;
-    const detail = record.detail ?? record.message;
+    const nested = record.detail && typeof record.detail === 'object'
+      ? record.detail as Record<string, unknown>
+      : undefined;
+    const detail = nested?.detail ?? nested?.message ?? record.detail ?? record.message;
     if (typeof detail === 'string' && detail.trim()) return detail.trim();
   }
   return undefined;
@@ -36,7 +39,7 @@ export function formatUserError(status: number | undefined, rawText: unknown): s
   const detail = extractDetail(rawText);
   const usable = detail && !looksLikeHtml(detail) ? clampUserError(detail) : undefined;
   if (status === 401) return t('error.sessionExpired');
-  if (status === 429) return t('error.rateLimit');
+  if (status === 429) return usable ?? t('error.rateLimit');
   if (usable) return usable;
   return status ? `${t('error.requestFailed')}${suffix}` : t('error.network');
 }
