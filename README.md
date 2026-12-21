@@ -103,7 +103,7 @@ We built Folven Day because planning your own day should work without creating a
 
 **How to choose**
 
-- In **Local Offline** mode, double-click to get started. Your data stays on your device, and you can export it as JSON or CSV at any time.
+- In **Local Offline** mode, double-click to use calendar, tasks, focus, and habits with data stored on your device and JSON or CSV export anytime. Multi-device cloud sync and MCP are not included; switch to a self-hosted backend (on your machine or a server) or Folven Cloud whenever you need them.
 - To **self-host with Docker**, set two independent random secrets in `.env` and run `docker compose up` on your server. You control your data, sync, and MCP endpoint.
 - With **Folven Cloud**, sync across Windows, Android, and Web without running a server.
 
@@ -113,9 +113,11 @@ We built Folven Day because planning your own day should work without creating a
   <img src="docs/assets/en/card-mcp.png" alt="An MCP agent checking the calendar, updating tasks, starting focus, and checking in on a habit" width="100%">
 </p>
 
+MCP runs through the backend `/mcp/` endpoint and is not available in pure local-offline mode; enable it by running the self-hosted backend (locally or on a server) or connecting to Folven Cloud.
+
 > Block Thursday afternoon for deep work and move the poster task to Saturday.
 
-Your assistant connects over `/mcp/` (OAuth 2.1 or a personal access token) to find open slots, move tasks, start your focus timer, and check off habits. It doesn't suggest — it acts.
+Once connected with OAuth 2.1 or a personal access token, your assistant finds open slots, moves tasks, starts your focus timer, and checks off habits. It doesn't suggest — it acts.
 
 | Module | Capabilities | Tools |
 | --- | --- | ---: |
