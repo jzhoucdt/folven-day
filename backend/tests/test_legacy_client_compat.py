@@ -38,11 +38,11 @@ def test_legacy_health_routes_keep_fields_and_add_server_metadata(tmp_path) -> N
         for response in (health, healthz, legacy):
             assert response.status_code == 200
             assert response.json()["status"] == "ok"
-        assert health.json()["version"] == "0.2.8"
-        assert health.json()["server_version"] == "0.2.8"
+        assert health.json()["version"] == "1.0.0"
+        assert health.json()["server_version"] == "1.0.0"
         assert health.json()["api_version"] == "v1"
-        assert healthz.json()["version"] == "0.2.8"
-        assert healthz.json()["server_version"] == "0.2.8"
+        assert healthz.json()["version"] == "1.0.0"
+        assert healthz.json()["server_version"] == "1.0.0"
         assert healthz.json()["api_version"] == "v1"
 
 
@@ -55,8 +55,8 @@ def test_legacy_auth_config_contains_v02_keys_and_server_metadata(tmp_path) -> N
             "auth_mode", "allow_signup", "signup_mode", "needs_setup", "version",
             "provider", "enabled", "announcements",
         } <= payload.keys()
-        assert payload["version"] == "0.2.8"
-        assert payload["server_version"] == "0.2.8"
+        assert payload["version"] == "1.0.0"
+        assert payload["server_version"] == "1.0.0"
         assert payload["api_version"] == "v1"
 
 
