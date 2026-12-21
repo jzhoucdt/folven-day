@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiClient } from '../../lib/apiClient';
+import { ApiClient, ApiError } from '../../lib/apiClient';
 import type { Tag } from '../../types/domain';
 import { DailyOSDB } from '../db';
 import { SyncEngine } from '../syncEngine';
@@ -46,6 +46,7 @@ describe('SyncEngine', () => {
 
   afterEach(async () => {
     engine.stop();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     await db.delete();
   });
@@ -461,6 +462,99 @@ describe('SyncEngine', () => {
     expect(clearInterval).toHaveBeenCalledWith(periodicTimer);
     setInterval.mockRestore();
     clearInterval.mockRestore();
+  });
+
+  it('reconnects the WebSocket when managed cloud publishes a canonical origin', () => {
+    const socketUrls: string[] = [];
+    class FakeWebSocket {
+      static OPEN = 1;
+      readyState = 0;
+      constructor(url: URL) { socketUrls.push(String(url)); }
+      addEventListener(): void { /* Events are not needed for the reconnect assertion. */ }
+      close(): void { /* Closing the old socket is synchronous in the browser. */ }
+      send(): void { /* No heartbeat is emitted in this test. */ }
+    }
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    api = new ApiClient({ baseUrl: 'https://day.folven.cn', fetch: fetcher });
+    api.setTokens({
+      accessToken: `header.${btoa(JSON.stringify({ sub: 'user-1', sid: 'canonical-migration' }))}.signature`,
+      refreshToken: 'refresh',
+    });
+    engine = new SyncEngine({ db, api, debounceMs: 60_000 });
+
+    engine.start();
+    expect(api.applyCanonicalOrigin('https://cloud.folven.cn')).toBe(true);
+
+    expect(socketUrls.map((value) => new URL(value).origin)).toEqual([
+      'wss://day.folven.cn', 'wss://cloud.folven.cn',
+    ]);
+    engine.stop();
+  });
+
+  it('pauses cloud work on a restriction while preserving local mutations and resumes on retry', async () => {
+    const accessToken = `header.${btoa(JSON.stringify({ sub: 'user-1', sid: 'restriction-test' }))}.signature`;
+    api.setTokens({ accessToken, refreshToken: 'refresh' });
+    const restrictionChanges: unknown[] = [];
+    const unsubscribe = engine.subscribeRestriction((restriction) => restrictionChanges.push(restriction));
+    engine.start();
+    await engine.enqueueMutation({ entityType: 'tag', entityId: 'restricted-tag', op: 'upsert', payload: tagFields });
+    engine.reportHttpRestriction(new ApiError(402, { code: 'PAYMENT_REQUIRED', detail: 'Cloud plan required' }));
+
+    expect(engine.getRestriction()).toMatchObject({
+      source: 'http', status: 402, code: 'PAYMENT_REQUIRED', detail: 'Cloud plan required',
+    });
+    expect(await db.tags.get('restricted-tag')).toMatchObject({ id: 'restricted-tag', ...tagFields });
+    expect(await db.outbox.count()).toBe(1);
+    await Promise.resolve();
+    expect(fetcher).not.toHaveBeenCalled();
+
+    engine.retryAfterRestriction();
+    expect(engine.getRestriction()).toBeNull();
+    expect(restrictionChanges.at(-1)).toBeNull();
+    unsubscribe();
+  });
+
+  it.each([
+    [402, { code: 'PAYMENT_REQUIRED', detail: 'Plan required', action_url: 'https://billing.dailyos.example/upgrade', action_label: 'Upgrade' }],
+    [403, { detail: { code: 'ENTITLEMENT_DISABLED', message: 'Cloud sync disabled' } }],
+    [426, { detail: { error_code: 'CLIENT_UPGRADE_REQUIRED', detail: 'Upgrade the client' } }],
+  ])('pauses background sync and preserves local data after HTTP %s', async (status, body) => {
+    const accessToken = `header.${btoa(JSON.stringify({ sub: 'user-1', sid: `restriction-${status}` }))}.signature`;
+    api.setTokens({ accessToken, refreshToken: 'refresh' });
+    await db.tags.put(tagRecord(`preserved-${status}`));
+    engine = new SyncEngine({ db, api, debounceMs: 0 });
+    fetcher
+      .mockResolvedValueOnce(Response.json(body, { status }))
+      .mockResolvedValueOnce(Response.json({ lastSeq: 0, changes: [] }));
+
+    engine.start();
+    await vi.waitFor(() => expect(engine.getRestriction()).not.toBeNull());
+
+    expect(engine.getRestriction()).toMatchObject({ source: 'http', status });
+    expect(await db.tags.get(`preserved-${status}`)).toEqual(tagRecord(`preserved-${status}`));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    engine.retryAfterRestriction();
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    expect(await db.tags.get(`preserved-${status}`)).toEqual(tagRecord(`preserved-${status}`));
+    expect(engine.getRestriction()).toBeNull();
+  });
+
+  it('honors Retry-After before scheduling another sync request', async () => {
+    const accessToken = `header.${btoa(JSON.stringify({ sub: 'user-1', sid: 'rate-limit-test' }))}.signature`;
+    api.setTokens({ accessToken, refreshToken: 'refresh' });
+    engine = new SyncEngine({ db, api, debounceMs: 0 });
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    fetcher
+      .mockResolvedValueOnce(Response.json({ detail: 'Slow down' }, { status: 429, headers: { 'retry-after': '10' } }))
+      .mockResolvedValueOnce(Response.json({ lastSeq: 0, changes: [] }));
+
+    engine.start();
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 50));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(setTimeoutSpy.mock.calls.some(([, delay]) => delay === 10_000)).toBe(true);
+    expect(engine.getRestriction()).toBeNull();
+    setTimeoutSpy.mockRestore();
   });
 
   it('decodes the production snake-case sync response and cursor', async () => {

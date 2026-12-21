@@ -1,4 +1,5 @@
-import { ApiError, apiClient, type ApiClient } from '../lib/apiClient';
+import { ApiError, apiClient, isExplicitRevocation, type ApiClient } from '../lib/apiClient';
+import { createHttpSyncRestriction, createWsSyncRestriction, isCloudRestrictionHttpStatus, type CloudSyncRestriction } from '../lib/serverActionError';
 import { clearNativeSession, enqueueNativeOutboxFlush, isAndroidCapacitor } from '../native/androidBridge';
 import type {
   SyncChange, SyncEntities, SyncEntityType, SyncPullResponse, VersionedEntity,
@@ -37,6 +38,7 @@ interface SyncEngineOptions {
   debounceMs?: number;
   onEvent?: (event: SyncSocketEvent) => void;
   onError?: (error: unknown) => void;
+  onRestriction?: (restriction: CloudSyncRestriction | null) => void;
 }
 
 const syncPath = '/api/v1/sync';
@@ -101,6 +103,10 @@ export class SyncEngine {
   private readonly socket: WebSocketClient;
   private readonly onEvent?: SyncEngineOptions['onEvent'];
   private readonly onError?: SyncEngineOptions['onError'];
+  private readonly onRestriction?: SyncEngineOptions['onRestriction'];
+  private restriction: CloudSyncRestriction | null = null;
+  private readonly restrictionListeners = new Set<(restriction: CloudSyncRestriction | null) => void>();
+  private rateLimitedUntil = 0;
   private readonly eventListeners = new Set<(event: SyncSocketEvent) => void>();
   private readonly connectionListeners = new Set<(connected: boolean) => void>();
   private readonly initialSyncListeners = new Set<() => void>();
@@ -111,6 +117,7 @@ export class SyncEngine {
   private pullFlight?: Promise<void>;
   private timer?: ReturnType<typeof setTimeout>;
   private lifecycle?: AbortController;
+  private unsubscribeBaseUrl?: () => void;
   private retryCount = 0;
   private backgroundRun?: Promise<void>;
   private runAgain = false;
@@ -125,11 +132,15 @@ export class SyncEngine {
     this.debounceMs = options.debounceMs ?? 30;
     this.onEvent = options.onEvent;
     this.onError = options.onError;
+    this.onRestriction = options.onRestriction;
     this.socket = new WebSocketClient({
       api: this.api, onEvent: this.handleEvent,
       onConnectionChange: this.handleConnectionChange,
       onRevoked: () => {
         void import('../sessionLifecycle').then(({ forceSessionRevocation }) => forceSessionRevocation());
+      },
+      onRestricted: (code, reason) => {
+        this.pauseForRestriction(createWsSyncRestriction(code, reason, this.resolveSyncServerUrl()));
       },
     });
   }
@@ -138,6 +149,15 @@ export class SyncEngine {
   start(options: { hydrateSnapshot?: boolean } = {}): void {
     if (this.lifecycle || !this.api.getAccessToken()) return;
     this.lifecycle = new AbortController();
+    if (typeof this.api.subscribeBaseUrl === 'function') {
+      this.unsubscribeBaseUrl = this.api.subscribeBaseUrl(() => {
+        if (!this.lifecycle || this.restriction) return;
+        this.socket.stop();
+        if (globalThis.navigator?.onLine !== false && this.api.getAccessToken()) this.socket.start();
+        this.syncNow();
+        void this.syncNativeOutbox();
+      });
+    }
     this.initialPull = true;
     this.initialSnapshot = options.hydrateSnapshot === true;
     globalThis.addEventListener?.('online', this.handleOnline);
@@ -145,7 +165,8 @@ export class SyncEngine {
     globalThis.addEventListener?.('focus', this.syncNow);
     globalThis.document?.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.periodicSync = setInterval(() => {
-      if (globalThis.document?.visibilityState === 'visible' && this.api.getAccessToken()) this.syncNow();
+      if (this.restriction === null && Date.now() >= this.rateLimitedUntil &&
+          globalThis.document?.visibilityState === 'visible' && this.api.getAccessToken()) this.syncNow();
     }, 30_000);
     void this.prepareAtStartup();
     if (globalThis.navigator?.onLine !== false) {
@@ -158,10 +179,18 @@ export class SyncEngine {
     this.timer = undefined;
     this.lifecycle?.abort();
     this.lifecycle = undefined;
+    this.unsubscribeBaseUrl?.();
+    this.unsubscribeBaseUrl = undefined;
     clearInterval(this.periodicSync);
     this.periodicSync = undefined;
     this.runAgain = false;
     this.retryCount = 0;
+    if (this.restriction !== null) {
+      this.restriction = null;
+      this.onRestriction?.(null);
+      for (const listener of this.restrictionListeners) listener(null);
+    }
+    this.rateLimitedUntil = 0;
     globalThis.removeEventListener?.('online', this.handleOnline);
     globalThis.removeEventListener?.('offline', this.socket.stop);
     globalThis.removeEventListener?.('focus', this.syncNow);
@@ -211,6 +240,52 @@ export class SyncEngine {
     this.connectionListeners.add(listener);
     listener(this.socketConnected);
     return () => this.connectionListeners.delete(listener);
+  }
+
+  getRestriction = (): CloudSyncRestriction | null => this.restriction;
+
+  subscribeRestriction = (listener: (restriction: CloudSyncRestriction | null) => void): (() => void) => {
+    this.restrictionListeners.add(listener);
+    listener(this.restriction);
+    return () => this.restrictionListeners.delete(listener);
+  };
+
+  reportHttpRestriction(error: ApiError): void {
+    if (!isCloudRestrictionHttpStatus(error.status) || isExplicitRevocation(error.status, error.body)) return;
+    this.pauseForRestriction(createHttpSyncRestriction(error, this.resolveSyncServerUrl()));
+  }
+
+  retryAfterRestriction(): void {
+    if (this.restriction === null) return;
+    this.restriction = null;
+    this.rateLimitedUntil = 0;
+    this.onRestriction?.(null);
+    for (const listener of this.restrictionListeners) listener(null);
+    if (this.lifecycle && globalThis.navigator?.onLine !== false) {
+      this.periodicSync = setInterval(() => {
+        if (this.restriction === null && Date.now() >= this.rateLimitedUntil &&
+            globalThis.document?.visibilityState === 'visible' && this.api.getAccessToken()) this.syncNow();
+      }, 30_000);
+      this.socket.start();
+      this.syncNow();
+    }
+  }
+
+  private pauseForRestriction(restriction: CloudSyncRestriction): void {
+    this.restriction = restriction;
+    clearInterval(this.periodicSync);
+    this.periodicSync = undefined;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.runAgain = false;
+    this.retryCount = 0;
+    this.socket.stop();
+    this.onRestriction?.(restriction);
+    for (const listener of this.restrictionListeners) listener(restriction);
+  }
+
+  private resolveSyncServerUrl(): string | null {
+    try { return this.api.resolveUrl('').href; } catch { return null; }
   }
 
   hasCompletedInitialSync = (): boolean => this.initialSyncComplete;
@@ -293,7 +368,7 @@ export class SyncEngine {
   }
 
   syncNow = (): void => {
-    if (!this.lifecycle || !this.api.getAccessToken()) return;
+    if (!this.lifecycle || !this.api.getAccessToken() || this.restriction !== null) return;
     this.schedule(this.debounceMs);
   };
 
@@ -636,13 +711,14 @@ export class SyncEngine {
   }
 
   private handleOnline = (): void => {
-    if (globalThis.navigator?.onLine === false || !this.api.getAccessToken()) return;
+    if (globalThis.navigator?.onLine === false || !this.api.getAccessToken() || this.restriction !== null ||
+        Date.now() < this.rateLimitedUntil) return;
     this.socket.start();
     this.syncNow();
   };
 
   private handleVisibilityChange = (): void => {
-    if (globalThis.document?.visibilityState === 'visible') this.syncNow();
+    if (globalThis.document?.visibilityState === 'visible' && Date.now() >= this.rateLimitedUntil) this.syncNow();
   };
 
   private handleEvent = (event: SyncSocketEvent): void => {
@@ -688,14 +764,17 @@ export class SyncEngine {
 
   private handleConnectionChange = (connected: boolean): void => {
     this.socketConnected = connected;
-    if (connected) this.syncNow();
+    if (connected && this.restriction === null) this.syncNow();
     for (const listener of this.connectionListeners) listener(connected);
   };
 
   private schedule(delay: number): void {
+    if (this.restriction !== null) return;
+    if (this.rateLimitedUntil > Date.now()) delay = Math.max(delay, this.rateLimitedUntil - Date.now());
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;
+      if (this.restriction !== null) return;
       if ((!isDemoMode() && globalThis.navigator?.onLine === false) || !this.api.getAccessToken()) return;
       if (this.backgroundRun) {
         this.runAgain = true;
@@ -726,6 +805,19 @@ export class SyncEngine {
       try { await this.pullDelta(); } catch (error) { errors.push(error); }
     }
     if (signal?.aborted) return;
+    const restrictionError = errors.find((error): error is ApiError =>
+      error instanceof ApiError && isCloudRestrictionHttpStatus(error.status) &&
+      !isExplicitRevocation(error.status, error.body));
+    if (restrictionError) {
+      for (const error of errors) this.onError?.(error);
+      this.pauseForRestriction(createHttpSyncRestriction(restrictionError, this.resolveSyncServerUrl()));
+      return;
+    }
+    if (errors.length === 0 && this.restriction !== null) {
+      this.restriction = null;
+      this.onRestriction?.(null);
+      for (const listener of this.restrictionListeners) listener(null);
+    }
     let retry = false;
     for (const error of errors) {
       this.onError?.(error);
@@ -735,7 +827,14 @@ export class SyncEngine {
       this.retryCount = 0;
     } else if (this.timer === undefined) {
       const backoff = Math.min(30_000, 1000 * 2 ** Math.min(this.retryCount++, 5));
-      this.schedule(backoff);
+      const rateLimit = errors.find((error): error is ApiError => error instanceof ApiError &&
+        error.status === 429 && typeof error.retryAfterMs === 'number');
+      let delay = backoff;
+      if (rateLimit && rateLimit.retryAfterMs! > 0) {
+        this.rateLimitedUntil = Math.max(this.rateLimitedUntil, Date.now() + rateLimit.retryAfterMs!);
+        delay = Math.max(backoff, rateLimit.retryAfterMs!);
+      }
+      this.schedule(delay);
     }
   }
 }

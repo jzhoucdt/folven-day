@@ -9,7 +9,7 @@ from dailyos_cli import __version__, main as cli, update
 
 LOGIN = ["login", "--url", "https://dailyos.example.com", "--token", "dos_pat_your_token_here",
          "--no-verify", "--json"]
-GITHUB_API = "https://api.github.com/repos/jzhoucdt/DailyOS/releases/latest"
+GITHUB_API = "https://api.github.com/repos/jzhoucdt/folven-day/releases/latest"
 GITEE_API = "https://gitee.com/api/v5/repos/jzhoucdt/DailyOS/releases/latest"
 major, minor, patch = map(int, __version__.split("."))
 NEWER_VERSION = f"{major}.{minor}.{patch + 1}"
@@ -198,4 +198,4 @@ def test_automatic_update_hint_leaves_json_stdout_clean(releases, capsys):
     assert len(output.err.splitlines()) == 1
     assert NEWER_VERSION in output.err
     assert "source: github" in output.err
-    assert "https://github.com/jzhoucdt/DailyOS/releases/latest" in output.err
+    assert "https://github.com/jzhoucdt/folven-day/releases/latest" in output.err

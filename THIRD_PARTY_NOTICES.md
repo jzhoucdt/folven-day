@@ -8,7 +8,7 @@ DailyOS is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0
 
 This file lists the core open-source architecture and the direct third-party open-source components used across all DailyOS clients and services — the backend service, the web frontend, the Windows desktop client, the Android mobile client, and the `dailyos-cli` command-line tool — together with their container base images and public font and icon assets.
 
-Repository: [github.com/jzhoucdt/DailyOS](https://github.com/jzhoucdt/DailyOS)
+Repository: [github.com/jzhoucdt/folven-day](https://github.com/jzhoucdt/folven-day)
 
 Dependency names, version constraints, resolved versions, and licenses below describe direct dependencies and selected runtime packages installed through dependency extras. For the broader dependency trees, see the manifests and lockfiles referenced in the final section.
 
@@ -173,6 +173,6 @@ Kotlin / Gradle 8.9 / Capacitor 6. `implementation` dependencies are compiled an
 
 These lockfiles are the authoritative record of the exact versions that were built and shipped. Anyone auditing a release should treat the lockfile contents as the complete component inventory.
 
-**Reporting compliance or attribution issues.** Corrections, missing attributions, or license-compliance questions are welcome via [GitHub Issues](https://github.com/jzhoucdt/DailyOS/issues) on the repository, or through the process described in [SECURITY.md](SECURITY.md) when the matter is sensitive. Please include the component name, the affected manifest or lockfile, and the license concern.
+**Reporting compliance or attribution issues.** Corrections, missing attributions, or license-compliance questions are welcome via [GitHub Issues](https://github.com/jzhoucdt/folven-day/issues) on the repository, or through the process described in [SECURITY.md](SECURITY.md) when the matter is sensitive. Please include the component name, the affected manifest or lockfile, and the license concern.
 
 **Trademarks and third-party marks.** Product names, logos, and brand references remain the trademarks or registered trademarks of their respective owners and are used only to identify the components described here. No trademark license is granted by this document.

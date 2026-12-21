@@ -39,7 +39,7 @@ export function DemoBanner({ mobilePreview, onTogglePreview, onReset, onSwitchLa
           {isZh ? '交互式演示 · 数据仅保存在本地' : 'Interactive Demo · Data stays in your browser'}
         </p>
         <div className="flex flex-wrap items-center gap-x-1">
-          <a className={`inline-flex ${action}`} href="https://github.com/jzhoucdt/DailyOS" target="_blank" rel="noopener noreferrer">
+          <a className={`inline-flex ${action}`} href="https://github.com/jzhoucdt/folven-day" target="_blank" rel="noopener noreferrer">
             <Star size={14} className="text-[color:var(--accent)]" aria-hidden />{star}
           </a>
           <button type="button" className={`hidden md:inline-flex ${action}`} disabled={busy} onClick={onTogglePreview}>

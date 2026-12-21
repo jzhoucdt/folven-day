@@ -349,3 +349,49 @@ async def test_personal_access_token_still_authenticates(oauth_app):
         json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
     )
     assert response.status_code == 200
+
+
+def _oauth_access_token(user_id, scopes):
+    return jwt.encode({
+        "typ": "mcp_oauth", "sub": str(user_id), "jti": str(uuid4()),
+        "client_id": "dos_cid_read_scope", "scopes": scopes,
+        "aud": f"{MCP_BASE}/mcp/", "iat": datetime.now(UTC),
+        "exp": datetime.now(UTC) + timedelta(minutes=10),
+    }, SECRET, algorithm="HS256")
+
+
+async def _call_tool(client, token, name):
+    return await client.post(
+        "/mcp/",
+        headers={"authorization": f"Bearer {token}", "accept": "application/json, text/event-stream"},
+        json={"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": name, "arguments": {}}},
+    )
+
+
+@pytest.mark.asyncio
+async def test_read_only_oauth_scope_can_read_but_cannot_write(oauth_app):
+    client, user_id, _factory = oauth_app
+    token = _oauth_access_token(user_id, ["read"])
+    read = await _call_tool(client, token, "daily_list_tasks")
+    assert read.status_code == 200
+    assert read.json()["result"]["isError"] is False
+
+    write = await client.post(
+        "/mcp/",
+        headers={"authorization": f"Bearer {token}", "accept": "application/json, text/event-stream"},
+        json={"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {
+            "name": "daily_create_task", "arguments": {"title": "scope test"},
+        }},
+    )
+    assert write.status_code == 200
+    assert write.json()["result"]["isError"] is True
+    assert "write" in write.json()["result"]["content"][0]["text"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scopes", [[], ["read", "admin"], "read", [1]])
+async def test_oauth_access_token_rejects_invalid_scopes(oauth_app, scopes):
+    client, user_id, _factory = oauth_app
+    token = _oauth_access_token(user_id, scopes)
+    response = await _call_tool(client, token, "daily_list_tasks")
+    assert response.status_code == 401

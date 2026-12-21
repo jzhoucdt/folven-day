@@ -36,7 +36,7 @@ export interface DetailProps {
 function renderSection(props: DetailProps) {
   const { id, env, notify, security, keepAlive } = props;
   switch (id) {
-    case 'profile': return <ProfileSection notify={notify} avatarUrl={props.avatarUrl} avatarCustom={props.avatarCustom} onChangeAvatar={props.onChangeAvatar} connected={env.connected} onSignIn={props.onSignIn} />;
+    case 'profile': return <ProfileSection notify={notify} currentUser={props.currentUser} avatarUrl={props.avatarUrl} avatarCustom={props.avatarCustom} onChangeAvatar={props.onChangeAvatar} connected={env.connected} onSignIn={props.onSignIn} />;
     case 'syncServer': return <SyncServerSection notify={notify} user={props.currentUser} onSignIn={props.onSignIn} />;
     case 'sessions': return <SessionsSection data={security} notify={notify} />;
     case 'tokens': return <TokensSection data={security} notify={notify} />;

@@ -95,6 +95,11 @@ export async function openTrustedReleaseUrl(url: string): Promise<void> {
   if (typeof runtime?.invoke !== 'function') throw new Error('Tauri IPC is unavailable');
   await runtime.invoke<void>('open_trusted_release_url', { url });
 }
+export async function openExternalActionUrl(url: string, serverBaseUrl?: string): Promise<void> {
+  const runtime = tauriInternals();
+  if (typeof runtime?.invoke !== 'function') throw new Error('Tauri IPC is unavailable');
+  await runtime.invoke<void>('open_external_action_url', { url, serverBaseUrl });
+}
 export const notifyDesktopWidget = (focusStatus: string): Promise<void | undefined> =>
   invoke('notify_desktop_widget', { focusStatus });
 export const onDesktopWidgetUpdate = (listener: (focusStatus: string) => void): Promise<() => void> =>

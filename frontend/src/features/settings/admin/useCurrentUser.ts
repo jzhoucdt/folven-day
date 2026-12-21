@@ -10,6 +10,7 @@ export interface AuthUser {
   email: string | null;
   is_admin: boolean;
   is_active: boolean;
+  has_password?: boolean;
 }
 
 /** The signed-in account as the server sees it. Demo mode never asks: the demo user is not an admin. */

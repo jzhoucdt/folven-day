@@ -1,12 +1,12 @@
 import { useI18n } from '../../../i18n';
 import { UsersRound } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient } from '../../../runtime';
 import { dateLabel, messageFor, type SettingsResult } from '../common';
 import { InlineConfirm } from '../components/InlineConfirm';
 import { SettingsCard } from '../components/SettingsCard';
 import { useInlineConfirm } from '../components/useInlineConfirm';
-import { caption, quietButton, securityRow } from '../styles';
+import { caption, field, input, primaryButton, quietButton, securityRow } from '../styles';
 import { adminPath, badgeTones, type AdminUser } from './adminTypes';
 import type { AuthUser } from './useCurrentUser';
 import { useAdminList } from './useAdminList';
@@ -19,7 +19,19 @@ export function UsersCard({ notify, currentUser }: { notify: SettingsResult; cur
   const { items, status, error, setItems, retry } = useAdminList<AdminUser>('/users');
   const [busyKey, setBusyKey] = useState('');
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
+  const [resetUser, setResetUser] = useState<AdminUser | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [resetError, setResetError] = useState('');
+  const resetDialog = useRef<HTMLDialogElement>(null);
   const activeAdminCount = items.filter((user) => user.is_admin && user.is_active).length;
+
+  useEffect(() => {
+    const dialog = resetDialog.current;
+    if (!dialog || !resetUser) return;
+    if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }, [resetUser]);
 
   async function apply(user: AdminUser, field: Field) {
     setBusyKey(`${user.id}:${field}`);
@@ -35,6 +47,28 @@ export function UsersCard({ notify, currentUser }: { notify: SettingsResult; cur
       const message = t('settings.admin.users.updateError', { message: messageFor(reason) });
       setRowError({ id: user.id, message });
       notify(message);
+    } finally {
+      setBusyKey('');
+    }
+  }
+
+  async function resetPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resetUser) return;
+    if (newPassword.length < 8) { setResetError(t('settings.admin.users.passwordTooShort')); return; }
+    if (newPassword !== confirmPassword) { setResetError(t('settings.admin.users.passwordMismatch')); return; }
+    setBusyKey(`${resetUser.id}:password`);
+    setResetError('');
+    try {
+      await apiClient.request(`${adminPath}/users/${encodeURIComponent(resetUser.id)}/reset-password`, {
+        method: 'POST', json: { new_password: newPassword },
+      });
+      notify(t('settings.admin.users.passwordReset'));
+      setResetUser(null);
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (reason) {
+      setResetError(t('settings.admin.users.passwordResetError', { message: messageFor(reason) }));
     } finally {
       setBusyKey('');
     }
@@ -90,6 +124,9 @@ export function UsersCard({ notify, currentUser }: { notify: SettingsResult; cur
                       onClick={() => { setRowError(null); confirm.ask(activeKey); }}>
                       {user.is_active ? t('settings.admin.users.disable') : t('settings.admin.users.enable')}
                     </button>
+                    <button type='button' className={quietButton} disabled={Boolean(busyKey)} onClick={() => { setResetError(''); setNewPassword(''); setConfirmPassword(''); setResetUser(user); }}>
+                      {t('settings.admin.users.resetPassword')}
+                    </button>
                   </span>
                 )}
                 {confirming && (
@@ -102,6 +139,19 @@ export function UsersCard({ notify, currentUser }: { notify: SettingsResult; cur
           })}
         </ul>
       )}
+      {resetUser && <dialog ref={resetDialog} aria-modal='true' aria-labelledby='reset-password-heading' onCancel={() => setResetUser(null)} className='fixed inset-0 z-50 m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-5 text-[color:var(--text-primary)] shadow-xl backdrop:bg-black/40'>
+        <h3 id='reset-password-heading' className='text-base font-semibold'>{t('settings.admin.users.resetPasswordTitle', { user: resetUser.username || resetUser.email || resetUser.id })}</h3>
+        <p className={`${caption} mt-2`} role='note'>{t('settings.admin.users.resetPasswordWarning')}</p>
+        <form className='mt-4 grid gap-3' onSubmit={(event) => void resetPassword(event)}>
+          <label className={field}><span>{t('settings.admin.users.newPassword')}</span><input autoFocus className={input} type='password' autoComplete='new-password' required minLength={8} maxLength={1024} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label>
+          <label className={field}><span>{t('settings.admin.users.confirmPassword')}</span><input className={input} type='password' autoComplete='new-password' required minLength={8} maxLength={1024} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
+          {resetError && <p role='alert' className='text-xs text-[color:var(--priority-high)]'>{resetError}</p>}
+          <div className='flex justify-end gap-2'>
+            <button type='button' className={quietButton} disabled={Boolean(busyKey)} onClick={() => setResetUser(null)}>{t('app.cancel')}</button>
+            <button type='submit' className={primaryButton} disabled={Boolean(busyKey)}>{busyKey === `${resetUser.id}:password` ? t('settings.admin.users.working') : t('settings.admin.users.confirmReset')}</button>
+          </div>
+        </form>
+      </dialog>}
     </SettingsCard>
   );
 }

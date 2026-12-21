@@ -13,11 +13,11 @@ from .config import write_private_json
 
 
 RELEASE_API_URLS = {
-    "github": "https://api.github.com/repos/jzhoucdt/DailyOS/releases/latest",
+    "github": "https://api.github.com/repos/jzhoucdt/folven-day/releases/latest",
     "gitee": "https://gitee.com/api/v5/repos/jzhoucdt/DailyOS/releases/latest",
 }
 RELEASE_PAGE_URLS = {
-    "github": "https://github.com/jzhoucdt/DailyOS/releases/latest",
+    "github": "https://github.com/jzhoucdt/folven-day/releases/latest",
     "gitee": "https://gitee.com/jzhoucdt/DailyOS/releases",
 }
 CACHE_TTL_SECONDS = 24 * 60 * 60

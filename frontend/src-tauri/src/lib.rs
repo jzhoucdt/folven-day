@@ -702,9 +702,10 @@ fn install_task_reminder_actions(app: &AppHandle) -> tauri_plugin_notification::
     })
 }
 
-const DEFAULT_UPDATE_ENDPOINTS: [&str; 2] = [
+const DEFAULT_UPDATE_ENDPOINTS: [&str; 3] = [
     "https://dl.jzhou.zj.cn/dailyos/latest.json",
     "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json",
+    "https://dl.folven.cn/folven-day/latest.json",
 ];
 
 fn configured_update_endpoints() -> Result<Vec<Url>, String> {
@@ -867,6 +868,9 @@ fn trusted_release_url(input: &str) -> Option<Url> {
             || path.starts_with("/jzhoucdt/dailyos/releases/"),
         "dl.jzhou.zj.cn" => path == "/dailyos/latest.json"
             || (path.starts_with("/dailyos/") && !path.contains("..")),
+        "dl.folven.cn" => path == "/folven-day/latest.json"
+            || path == "/dailyos/latest.json"
+            || ((path.starts_with("/folven-day/") || path.starts_with("/dailyos/")) && !path.contains("..")),
         "objects.githubusercontent.com" | "release-assets.githubusercontent.com" => true,
         _ => false,
     };
@@ -886,6 +890,82 @@ async fn open_trusted_release_url(url: String) -> Result<(), String> {
     {
         let _ = target;
         Err("The desktop release opener is only available on Windows".to_string())
+    }
+}
+
+fn trusted_external_action_url(input: &str, server_base_url: Option<&str>) -> Option<Url> {
+    if input.trim().is_empty() || input.chars().any(|character| character.is_whitespace() || character.is_control() || character == '\\') {
+        return None;
+    }
+    let target = Url::parse(input).ok()?;
+    if !target.username().is_empty() || target.password().is_some() {
+        return None;
+    }
+    let raw_host = target.host_str()?.to_ascii_lowercase();
+    let host = raw_host.trim_end_matches('.').to_string();
+    let local_http = target.scheme() == "http" && (raw_host == "localhost" || raw_host == "127.0.0.1");
+    if target.scheme() != "https" && !local_http {
+        return None;
+    }
+
+    let same_server_root = server_base_url.and_then(|input| Url::parse(input).ok()).filter(|server| {
+        server.scheme() == "http" || server.scheme() == "https"
+    }).and_then(|server| {
+        let server_host = server.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+        let target_root = registrable_domain(&host);
+        let server_root = registrable_domain(&server_host);
+        Some(host == server_host || target_root.is_some() && target_root == server_root)
+    }).unwrap_or(false);
+    let trusted_folven = host == "folven.cn" || host.ends_with(".folven.cn");
+    let path = target.path().to_ascii_lowercase();
+    let trusted_github = host == "github.com"
+        && !path.contains("%2f") && !path.contains("%5c") && !path.contains("%2e") && !path.contains("..")
+        && (path == "/jzhoucdt/folven-day" || path.starts_with("/jzhoucdt/folven-day/"));
+    (same_server_root || trusted_folven || trusted_github).then_some(target)
+}
+
+fn registrable_domain(host: &str) -> Option<String> {
+    if host.is_empty() || host.starts_with('[') || host.parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    let normalized_host = host.trim_end_matches('.').to_ascii_lowercase();
+    let labels: Vec<&str> = normalized_host.split('.').collect();
+    if labels.len() < 2 || labels.iter().any(|label| label.is_empty() || label.len() > 63
+        || !label.as_bytes().iter().all(|character| character.is_ascii_alphanumeric() || *character == b'-')
+        || label.starts_with('-') || label.ends_with('-')) {
+        return None;
+    }
+    let suffix = format!("{}.{}", labels[labels.len() - 2], labels[labels.len() - 1]);
+    const MULTI_PART: &[&str] = &[
+        "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn", "mil.cn", "zj.cn", "bj.cn", "sh.cn", "tj.cn", "cq.cn",
+        "he.cn", "sx.cn", "nm.cn", "ln.cn", "jl.cn", "hl.cn", "js.cn", "ah.cn", "fj.cn", "jx.cn", "sd.cn", "ha.cn",
+        "hb.cn", "hn.cn", "gd.cn", "gx.cn", "hi.cn", "sc.cn", "gz.cn", "yn.cn", "xz.cn", "sn.cn", "gs.cn", "qh.cn",
+        "nx.cn", "xj.cn", "tw.cn", "hk.cn", "mo.cn", "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "net.uk",
+        "co.jp", "ne.jp", "or.jp", "go.jp", "ac.jp", "ed.jp", "com.au", "net.au", "org.au", "edu.au", "gov.au",
+        "com.hk", "edu.hk", "gov.hk", "org.hk", "net.hk", "com.tw", "org.tw", "edu.tw", "gov.tw", "net.tw",
+        "com.sg", "org.sg", "edu.sg", "gov.sg", "co.kr", "or.kr", "go.kr", "ac.kr", "com.br", "org.br", "co.nz",
+        "co.in", "com.mx", "com.my", "co.za", "com.tr", "eu.org",
+    ];
+    if MULTI_PART.contains(&suffix.as_str()) {
+        return (labels.len() >= 3).then(|| labels[labels.len() - 3..].join("."));
+    }
+    Some(labels[labels.len() - 2..].join("."))
+}
+
+#[tauri::command(async)]
+async fn open_external_action_url(url: String, server_base_url: Option<String>) -> Result<(), String> {
+    let target = trusted_external_action_url(&url, server_base_url.as_deref())
+        .ok_or_else(|| "Untrusted external action URL".to_string())?;
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || open_release_in_browser(target))
+            .await
+            .map_err(|error| error.to_string())?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = target;
+        Err("The desktop external opener is only available on Windows".to_string())
     }
 }
 
@@ -1103,7 +1183,8 @@ pub fn run() {
             predownload_desktop_update,
             install_predownloaded_update,
             check_for_updates,
-            open_trusted_release_url
+            open_trusted_release_url,
+            open_external_action_url
         ])
         .setup(|app| {
             app.manage(Mutex::new(load_state(app.handle())));
@@ -1294,6 +1375,25 @@ mod reminder_geometry_tests {
 }
 
 #[cfg(test)]
+mod external_action_url_tests {
+    use super::trusted_external_action_url;
+
+    #[test]
+    fn validates_server_root_and_public_suffixes() {
+        assert!(trusted_external_action_url("https://billing.example.zj.cn/upgrade", Some("https://daily.example.zj.cn")).is_some());
+        assert!(trusted_external_action_url("https://example.zj.cn/pay", Some("https://daily.example.zj.cn")).is_some());
+        assert!(trusted_external_action_url("https://evil.zj.cn/upgrade", Some("https://daily.example.zj.cn")).is_none());
+        assert!(trusted_external_action_url("https://folven.cn/pricing", None).is_some());
+    }
+
+    #[test]
+    fn rejects_unsafe_schemes_and_non_local_http() {
+        assert!(trusted_external_action_url("javascript:alert(1)", Some("https://daily.example.zj.cn")).is_none());
+        assert!(trusted_external_action_url("http://daily.example.zj.cn/upgrade", Some("https://daily.example.zj.cn")).is_none());
+    }
+}
+
+#[cfg(test)]
 mod release_url_tests {
     use super::{normalize_release, trusted_release_url};
 
@@ -1308,6 +1408,10 @@ mod release_url_tests {
             "https://release-assets.githubusercontent.com/releases/file?token=public",
             "https://dl.jzhou.zj.cn/dailyos/latest.json",
             "https://dl.jzhou.zj.cn/dailyos/windows/latest.json",
+            "https://dl.folven.cn/folven-day/latest.json",
+            "https://dl.folven.cn/folven-day/windows/latest.json",
+            "https://dl.folven.cn/dailyos/latest.json",
+            "https://dl.folven.cn/dailyos/windows/latest.json",
         ] {
             assert!(trusted_release_url(url).is_some(), "{url}");
         }
@@ -1329,6 +1433,9 @@ mod release_url_tests {
             "https://dl.jzhou.zj.cn/other/latest.json",
             "https://dl.jzhou.zj.cn/dailyos/%2e%2e/other.json",
             "http://dl.jzhou.zj.cn/dailyos/latest.json",
+            "https://dl.folven.cn/other/latest.json",
+            "https://dl.folven.cn/folven-day/%2e%2e/other.json",
+            "http://dl.folven.cn/folven-day/latest.json",
         ] {
             assert!(trusted_release_url(url).is_none(), "{url}");
         }
@@ -1376,5 +1483,11 @@ mod csp_config_tests {
         let endpoints = config["plugins"]["updater"]["endpoints"].as_array().unwrap();
         assert_eq!(endpoints[0], "https://dl.jzhou.zj.cn/dailyos/latest.json");
         assert_eq!(endpoints[1], "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json");
+        assert_eq!(endpoints[2], "https://dl.folven.cn/folven-day/latest.json");
+        assert_eq!(super::DEFAULT_UPDATE_ENDPOINTS, [
+            "https://dl.jzhou.zj.cn/dailyos/latest.json",
+            "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json",
+            "https://dl.folven.cn/folven-day/latest.json",
+        ]);
     }
 }

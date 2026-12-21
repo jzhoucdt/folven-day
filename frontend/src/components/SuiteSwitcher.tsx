@@ -12,7 +12,7 @@ function externalUrl(value: unknown): string | undefined {
   } catch { /* Ignore invalid configured URLs. */ }
 }
 
-const canvasInfoUrl = 'https://www.znovel.xyz/zh/inkos/';
+const canvasInfoUrl = 'https://github.com/jzhoucdt/folven-canvas';
 
 function canvasProtocolUrl(value: string | undefined): string | undefined {
   if (!value) return;

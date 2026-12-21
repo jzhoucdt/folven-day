@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkLatestReleaseFromHosts, GITEE_LATEST_API, GITHUB_LATEST_API, RELEASE_CACHE_KEY, RELEASE_CACHE_TTL_MS } from './releaseCheck';
 
 const json = (body: unknown, ok = true) => ({ ok, json: async () => body }) as Response;
-const github = { tag_name: 'v0.1.11', html_url: 'https://github.com/jzhoucdt/DailyOS/releases/tag/v0.1.11', body: 'notes' };
+const github = { tag_name: 'v0.1.11', html_url: 'https://github.com/jzhoucdt/folven-day/releases/tag/v0.1.11', body: 'notes' };
 const gitee = { tag_name: 'v0.1.11', body: 'gitee notes' };
 
 function router(handlers: Record<string, () => Promise<Response>>) {

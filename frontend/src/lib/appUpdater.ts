@@ -22,10 +22,11 @@ const dismissedKey = 'dailyos-update-dismissed';
 
 // Keep in sync with validate_trusted_release_url in the desktop shell.
 const trustedReleasePaths: ReadonlyMap<string, readonly string[]> = new Map([
-  ['github.com', ['/jzhoucdt/dailyos/releases']],
+  ['github.com', ['/jzhoucdt/folven-day/releases', '/jzhoucdt/dailyos/releases']],
   ['objects.githubusercontent.com', []],
   ['release-assets.githubusercontent.com', []],
   ['dl.jzhou.zj.cn', ['/dailyos']],
+  ['dl.folven.cn', ['/folven-day', '/dailyos']],
 ]);
 
 function parseTrustedReleaseUrl(value: string): URL | null {

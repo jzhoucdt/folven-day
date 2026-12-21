@@ -4,6 +4,7 @@ from typing import Annotated, Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import (
     AfterValidator,
     AwareDatetime,
@@ -22,8 +23,15 @@ from app.api.v1.announcements import AnnouncementLevel, AnnouncementResponse, Ut
 from app.core.security import as_utc
 from app.db.models import InviteCode, SystemAnnouncement, User
 from app.db.session import get_session
-from app.services.accounts import SeatLimitReachedError, enforce_seat_limit, seat_limit_guard
+from app.services.accounts import (
+    SeatLimitReachedError,
+    enforce_seat_limit,
+    hash_password,
+    revoke_user_sessions,
+    seat_limit_guard,
+)
 from app.services.sync_engine import acquire_user_sync_lock
+from app.ws.hub import hub
 
 INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 InviteStatus = Literal["active", "exhausted", "expired", "revoked"]
@@ -83,6 +91,10 @@ class InviteResponse(BaseModel):
 class UserUpdate(TypedDict):
     is_admin: NotRequired[bool]
     is_active: NotRequired[bool]
+
+
+class AdminResetPasswordRequest(BaseModel):
+    new_password: str = Field(min_length=8, max_length=1024)
 
 
 class AdminUserResponse(BaseModel):
@@ -262,6 +274,26 @@ async def update_user(
         await db.rollback()
         raise HTTPException(403, "Seat limit reached") from None
     return _user_response(user, invite_code)
+
+
+@router.post("/users/{user_id}/reset-password")
+async def reset_user_password(
+    user_id: UUID,
+    payload: AdminResetPasswordRequest,
+    current_user: AdminUser,
+    db: DbSession,
+) -> dict[str, str | int]:
+    await acquire_user_sync_lock(db, user_id)
+    await db.refresh(current_user)
+    _check_admin(current_user)
+    user = await db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if user is None:
+        raise HTTPException(404, "User not found")
+    user.password_hash = await run_in_threadpool(hash_password, payload.new_password)
+    revoked_ids, revoked_count = await revoke_user_sessions(db, user.id)
+    await db.commit()
+    await hub.close_sessions(user.id, revoked_ids)
+    return {"status": "ok", "user_id": str(user.id), "revoked_count": revoked_count}
 
 
 def _check_announcement_window(starts_at: datetime | None, ends_at: datetime | None) -> None:

@@ -11,7 +11,10 @@ describe('formatUserError', () => {
 
   it('maps auth and rate limit statuses', () => {
     expect(formatUserError(401, '')).toBe('Your session has expired. Sign in again.');
-    expect(formatUserError(429, '{"detail":"slow"}')).toBe('Too many requests. Try again in a moment.');
+    expect(formatUserError(429, '{"detail":"slow"}')).toBe('slow');
+    expect(formatUserError(429, '{"message":"later"}')).toBe('later');
+    expect(formatUserError(429, '{"detail":{"message":"nested later"}}')).toBe('nested later');
+    expect(formatUserError(429, '')).toBe('Too many requests. Try again in a moment.');
   });
 
   it('uses a short JSON detail or message and caps the length', () => {
@@ -19,5 +22,10 @@ describe('formatUserError', () => {
     expect(formatUserError(400, { message: '验证码已过期' })).toBe('验证码已过期');
     expect(formatUserError(400, 'x'.repeat(300)).length).toBeLessThanOrEqual(120);
     expect(formatUserError(undefined, '')).toBe('Check your connection and try again.');
+  });
+
+  it('extracts nested FastAPI detail and message values', () => {
+    expect(formatUserError(400, { detail: { detail: 'specific', message: 'general' } })).toBe('specific');
+    expect(formatUserError(400, { detail: { message: 'general' } })).toBe('general');
   });
 });

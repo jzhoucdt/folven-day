@@ -123,7 +123,7 @@ def test_signup_mode_settings_and_public_auth_config(
             user = registered.json()
             assert user == {
                 "id": user["id"], "phone": None, "nickname": "new-user", "username": "new-user",
-                "email": None, "is_admin": False, "is_active": True,
+                    "email": None, "is_admin": False, "is_active": True, "has_password": True,
             }
             login, headers = _login(client, "new-user")
             assert login["user"] == user
