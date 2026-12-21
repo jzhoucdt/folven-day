@@ -33,13 +33,12 @@ function extractDetail(raw: unknown): string | undefined {
 
 /** Turns an HTTP status and raw response body into a short, safe, user-facing message. */
 export function formatUserError(status: number | undefined, rawText: unknown): string {
-  const suffix = status ? ` (${status})` : '';
   const text = typeof rawText === 'string' ? rawText : '';
-  if (status === 502 || status === 503 || status === 504 || looksLikeHtml(text)) return `${t('error.serviceDown')}${suffix}`;
+  if (status === 502 || status === 503 || status === 504 || looksLikeHtml(text)) return t('error.serviceDown');
   const detail = extractDetail(rawText);
   const usable = detail && !looksLikeHtml(detail) ? clampUserError(detail) : undefined;
   if (status === 401) return t('error.sessionExpired');
   if (status === 429) return usable ?? t('error.rateLimit');
   if (usable) return usable;
-  return status ? `${t('error.requestFailed')}${suffix}` : t('error.network');
+  return status ? t('error.requestFailed') : t('error.network');
 }

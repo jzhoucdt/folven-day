@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { formatUserError } from './formatUserError';
 
 describe('formatUserError', () => {
-  it('never leaks HTML error pages', () => {
-    expect(formatUserError(502, '<html><body>Bad Gateway</body></html>')).toBe('The service is temporarily unavailable. Try again shortly. (502)');
-    expect(formatUserError(500, '<!DOCTYPE html><html></html>')).toContain('The service is temporarily unavailable.');
-    expect(formatUserError(undefined, '  <div>oops</div>')).toContain('The service is temporarily unavailable.');
-    expect(formatUserError(503, 'plain text')).toContain('The service is temporarily unavailable.');
+  it('never leaks HTML error pages or raw HTTP status suffixes', () => {
+    expect(formatUserError(502, '<html><body>Bad Gateway</body></html>')).toBe('The service is temporarily unavailable. Try again shortly.');
+    expect(formatUserError(500, '<!DOCTYPE html><html></html>')).toBe('The service is temporarily unavailable. Try again shortly.');
+    expect(formatUserError(undefined, '  <div>oops</div>')).toBe('The service is temporarily unavailable. Try again shortly.');
+    expect(formatUserError(503, 'plain text')).toBe('The service is temporarily unavailable. Try again shortly.');
+    expect(formatUserError(504, '')).toBe('The service is temporarily unavailable. Try again shortly.');
+    expect(formatUserError(500, '')).toBe('The request failed. Try again shortly.');
+    expect(formatUserError(404, '')).toBe('The request failed. Try again shortly.');
   });
 
   it('maps auth and rate limit statuses', () => {
