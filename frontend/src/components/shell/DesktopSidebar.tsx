@@ -1,12 +1,11 @@
 import { Ban, CalendarDays, Camera, Check, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Sun, SunMedium } from 'lucide-react';
 import { useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { applyOrder, moveId } from '../../features/navigation/sidebarOrder';
-import { matchSmartFilter } from '../../features/tasks/taskData';
 import { useI18n } from '../../i18n';
 import { useBackdropDismiss } from '../../lib/useBackdropDismiss';
 import { useFlipList } from '../../lib/useFlipList';
-import type { CustomList, ListId, NavTab, Task } from '../../types';
-import type { SmartFilter, Task as TaskRecord } from '../../types/domain';
+import type { CustomList, ListId, NavTab } from '../../types';
+import type { SmartFilter } from '../../types/domain';
 import { formatDay, lunarDay } from '../../utils/viewData';
 import { SuiteSwitcher } from '../SuiteSwitcher';
 import type { RailNavItem } from './useWorkspaceNavigation';
@@ -38,13 +37,13 @@ interface DesktopSidebarProps {
   profileMenuOpen: boolean;
   draftUserName: string;
   now: Date;
-  today: string;
   todayCount: number;
   next7Count: number;
   inboxCount: number;
+  highPriorityCount: number;
   abandonedCount: number;
-  openTasks: Task[];
-  records: TaskRecord[];
+  filterCounts: Map<string, number>;
+  projectCounts: Map<string, number>;
   filters: SmartFilter[];
   customLists: CustomList[];
   tagItems: SidebarTagItem[];
@@ -87,13 +86,13 @@ export function DesktopSidebar({
   profileMenuOpen,
   draftUserName,
   now,
-  today,
   todayCount,
   next7Count,
   inboxCount,
+  highPriorityCount,
   abandonedCount,
-  openTasks,
-  records,
+  filterCounts,
+  projectCounts,
   filters,
   customLists,
   tagItems,
@@ -406,14 +405,14 @@ export function DesktopSidebar({
                     id: 'filter' as const,
                     label: t('app.lists.filter'),
                     icon: Filter,
-                    count: openTasks.filter((t) => t.priority === 'high').length,
+                    count: highPriorityCount,
                     subHint: undefined,
                   },
                   ...filters.map((filter) => ({
                     id: filter.id,
                     label: filter.name,
                     icon: Filter,
-                    count: records.filter((record) => record.status === 'todo' && matchSmartFilter(record, filter.query, today)).length,
+                    count: filterCounts.get(filter.id) ?? 0,
                     subHint: undefined,
                   })),
                   { id: 'abandoned', label: t('app.lists.abandoned'), icon: Ban, count: abandonedCount, subHint: undefined },
@@ -473,7 +472,7 @@ export function DesktopSidebar({
                 </button>
               </div>
               {shownProjects.map((list) => {
-                const count = openTasks.filter((t) => t.listId === list.id).length;
+                const count = projectCounts.get(list.id) ?? 0;
                 const active = activeTab === 'tasks' && activeList === list.id;
 
                 return (

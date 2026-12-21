@@ -3,7 +3,7 @@ import { AnimatePresence } from 'motion/react';
 import { isDemoMode } from '../../demo/demoMode';
 import { AuthView } from '../../features/auth/AuthView';
 import { FloatingFocusPill } from '../../features/focus/FloatingFocusPill';
-import { matchSmartFilter, tagLabel } from '../../features/tasks/taskData';
+import { tagLabel } from '../../features/tasks/taskData';
 import { useI18n } from '../../i18n';
 import type { SyncMode } from '../../lib/apiClient';
 import type { ReleaseInfo } from '../../lib/appUpdater';
@@ -13,8 +13,8 @@ import { useBackdropDismiss } from '../../lib/useBackdropDismiss';
 import { isTauri } from '../../native/tauriBridge';
 import { syncEngine } from '../../runtime';
 import { completeLogout } from '../../sessionLifecycle';
-import type { CustomList, ListId, NavTab, Task } from '../../types';
-import type { FocusSession, Project, SmartFilter, Tag, Task as TaskRecord } from '../../types/domain';
+import type { CustomList, ListId, NavTab } from '../../types';
+import type { FocusSession, Project, SmartFilter, Tag } from '../../types/domain';
 import { AddTagDialog } from '../AddTagDialog';
 import { AnnouncementBanner } from '../AnnouncementBanner';
 import { CloudSyncRestrictedBanner } from '../CloudSyncRestrictedBanner';
@@ -79,13 +79,13 @@ interface ShellOverlaysProps {
   userName: string;
   userAvatar: string;
   isCustomAvatar: boolean;
-  today: string;
   todayCount: number;
   next7Count: number;
   inboxCount: number;
+  highPriorityCount: number;
   abandonedCount: number;
-  openTasks: Task[];
-  records: TaskRecord[];
+  filterCounts: Map<string, number>;
+  projectCounts: Map<string, number>;
   filters: SmartFilter[];
   customLists: CustomList[];
   projects: Project[];
@@ -144,13 +144,13 @@ export function ShellOverlays({
   userName,
   userAvatar,
   isCustomAvatar,
-  today,
   todayCount,
   next7Count,
   inboxCount,
+  highPriorityCount,
   abandonedCount,
-  openTasks,
-  records,
+  filterCounts,
+  projectCounts,
   filters,
   customLists,
   projects,
@@ -211,16 +211,16 @@ export function ShellOverlays({
             { id: 'today', label: t('app.lists.today'), icon: SunMedium, count: todayCount },
             { id: 'next7', label: t('app.lists.next7'), icon: CalendarDays, count: next7Count },
             { id: 'inbox', label: t('app.lists.inbox'), icon: Inbox, count: inboxCount },
-            { id: 'filter', label: t('app.lists.filter'), icon: Filter, count: openTasks.filter((task) => task.priority === 'high').length },
+            { id: 'filter', label: t('app.lists.filter'), icon: Filter, count: highPriorityCount },
             ...filters.map((filter) => ({
               id: filter.id,
               label: filter.name,
               icon: Filter,
-              count: records.filter((record) => record.status === 'todo' && matchSmartFilter(record, filter.query, today)).length,
+              count: filterCounts.get(filter.id) ?? 0,
             })),
           ]}
           tags={tagItems}
-          projects={customLists.map((list) => ({ id: list.id, name: list.name, color: list.color, count: openTasks.filter((task) => task.listId === list.id).length }))}
+          projects={customLists.map((list) => ({ id: list.id, name: list.name, color: list.color, count: projectCounts.get(list.id) ?? 0 }))}
           abandonedCount={abandonedCount}
           activeList={activeList}
           activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined}
