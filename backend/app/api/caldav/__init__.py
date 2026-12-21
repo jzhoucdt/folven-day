@@ -74,6 +74,8 @@ async def authenticate(request: Request, db: AsyncSession = Depends(get_session)
         or any(name and username.casefold() == name.casefold() for name in names)
     ):
         raise unauthorized
+    if user.is_active is not True:
+        raise HTTPException(403, "Account is disabled")
     scopes = set(pat.scopes_json or [])
     action = "read" if request.method in READ_METHODS else "write"
     required_scopes = {"dailyos:write", "dailyos:*", "daily:write", "daily:*", "calendar:write", "calendar:*", "write", "*"}

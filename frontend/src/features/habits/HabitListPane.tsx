@@ -1,6 +1,6 @@
 import { formatDate, useI18n } from '../../i18n';
 import { useRef, useState } from 'react';
-import { Check, ChevronDown, Plus } from 'lucide-react';
+import { Archive, Check, ChevronDown, Plus, Sparkles } from 'lucide-react';
 import { ActionMenu } from '../../components/ActionMenu';
 import type { Habit } from '../../types';
 import type { HabitCheckin } from '../../types/domain';
@@ -117,8 +117,32 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
       </div>
 
       {habits.length === 0 ? (
-        <div className="rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] py-12 px-6 text-center text-xs text-[color:var(--text-muted)]">
-          {tab === 'active' ? t('views.habits.emptyActive') : t('views.habits.emptyArchived')}
+        <div className="rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] px-6 py-14 text-center flex flex-col items-center justify-center">
+          <div className="w-11 h-11 rounded-full bg-[color:var(--surface-hover)] border border-[color:var(--border-hairline)] flex items-center justify-center text-[color:var(--text-muted)] mb-4" aria-hidden="true">
+            {tab === 'active' ? <Sparkles className="w-5 h-5" /> : <Archive className="w-5 h-5" />}
+          </div>
+          {tab === 'active' ? (
+            <>
+              <h2 className="text-base font-semibold text-[color:var(--text-primary)] mb-1.5">
+                {t('views.habits.emptyActiveTitle')}
+              </h2>
+              <p className="text-sm text-[color:var(--text-muted)] max-w-xs mb-6">
+                {t('views.habits.emptyActive')}
+              </p>
+              <button
+                type="button"
+                onClick={onAdd}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium hover:opacity-95 active:scale-[0.97] transition-all shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{t('views.habits.newHabit')}</span>
+              </button>
+            </>
+          ) : (
+            <h2 className="text-base font-semibold text-[color:var(--text-primary)]">
+              {t('views.habits.emptyArchived')}
+            </h2>
+          )}
         </div>
       ) : habits.map((habit) => {
         const total = checkinDates(checkins, habit.id).size;
