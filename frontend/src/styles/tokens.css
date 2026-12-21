@@ -1,9 +1,9 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 @import "./folven-tokens.css";
 /* Deprecated: independent HTML entries must import ../workspace.css (single Tailwind entry).
    Kept only as a fallback; scan root covers all of src/ so a stray importer still gets full utilities. */
 @source "../";
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&.dark, .dark &);
 @layer base {
   :root{color-scheme:light;--canvas:var(--fv-bg-canvas);--sidebar:#F7F7F7;--surface:#FFFFFF;--surface-subtle:var(--fv-bg-subtle);--border-hairline:#EAEAEA;--text-primary:var(--fv-ink-primary);--text-secondary:var(--fv-ink-secondary);--text-muted:var(--fv-ink-tertiary);--accent:var(--fv-accent-fill);--accent-soft:var(--fv-accent-soft);--accent-hover:var(--fv-accent-fill-hover);--on-accent:var(--fv-accent-text-on);--accent-contrast:var(--on-accent);--sage:#2DBE60;--sage-soft:rgba(45,190,96,.12);--priority-high:#E54D42;--priority-medium:#F59E0B;--priority-low:#5E8BC7;--priority-none:#A9ADB6;--card-shadow:var(--fv-shadow-sm);--scrollbar-thumb:rgba(10,10,10,.16);--scrollbar-thumb-hover:rgba(10,10,10,.30)}
   :root.dark{color-scheme:dark;--sidebar:#141518;--surface:var(--fv-bg-raised);--border-hairline:var(--fv-border-hair);--sage-soft:rgba(45,190,96,.16);--priority-high:#F26B61;--priority-medium:#FBBF24;--priority-low:#6F9BD8;--priority-none:#5D616C;--scrollbar-thumb:rgba(236,237,239,.16);--scrollbar-thumb-hover:rgba(236,237,239,.32)}
