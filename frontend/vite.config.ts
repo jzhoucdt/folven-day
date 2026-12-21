@@ -51,6 +51,9 @@ export default defineConfig(({ mode }) => {
       target: ['es2020', 'chrome83'],
       cssTarget: 'chrome83',
     },
-    test: { environment: 'jsdom' },
+    test: {
+      environment: 'jsdom',
+      exclude: ['node_modules/**', 'dist/**', 'e2e/**'],
+    },
   };
 });

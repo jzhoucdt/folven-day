@@ -111,6 +111,13 @@
   gap: calc(var(--event-control-space) - 14px);
 }
 
+.calendar-event-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: flex-start;
+}
+
 .calendar-event-title {
   min-width: 0;
   overflow: hidden;

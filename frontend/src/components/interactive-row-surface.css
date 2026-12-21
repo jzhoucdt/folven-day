@@ -1,0 +1,36 @@
+:where(.interactive-row-surface) {
+  position: relative;
+}
+
+:where(.interactive-row-primary) {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: inherit;
+}
+
+.interactive-row-primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+}
+
+.interactive-row-primary:focus-visible {
+  outline: none;
+}
+
+.interactive-row-primary:focus-visible::after {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.interactive-row-action {
+  position: relative;
+  z-index: 1;
+}

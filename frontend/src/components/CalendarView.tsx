@@ -31,6 +31,7 @@ import { checkButtonShape, createCompletionUndo, undoRemainingMs, type Completio
 import { haptics } from '../lib/haptics';
 import { createWheelPageState, wheelPageStep } from '../features/calendar/wheelPaging';
 import { getCalendarWheelDirection } from '../features/calendar/wheelDirection';
+import { InteractiveRowPrimaryButton, InteractiveRowSurface } from './InteractiveRowSurface';
 import {
   MAX_HOUR_HEIGHT, MIN_HOUR_HEIGHT, useCalendarTimeline,
 } from '../features/calendar/useCalendarTimeline';
@@ -1633,21 +1634,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                           const shape = checkButtonShape({ dense: isDenseCol, mobile: isMobile, interactive: Boolean(onToggleTask) });
 
                           return (
-                            <div
+                            <InteractiveRowSurface
                               key={tb.task.id}
                               data-task-id={tb.task.id}
-                              role="button"
-                              tabIndex={0}
                               title={tb.task.title}
-                              onClick={(event) => {
-                                if ((event.target as Element).closest('button, [data-resize]')) return;
-                                handleTaskClick(tb.task.id);
-                              }}
-                              onKeyDown={(event) => {
-                                if (event.key !== 'Enter' && event.key !== ' ') return;
-                                event.preventDefault();
-                                onOpenTask(tb.task.id);
-                              }}
+                              onSurfaceClick={() => handleTaskClick(tb.task.id)}
                               className={`calendar-event-surface calendar-event-card group absolute z-10 hover:z-20 transition-shadow overflow-hidden select-none ${isMobile ? 'touch-pan-y' : 'touch-none'} ${compact ? 'calendar-event-card--compact' : ''} ${onToggleTask ? 'calendar-event-card--with-completion' : ''} ${
                                 isBeingDragged ? 'calendar-event-card--dragging cursor-grabbing' : 'cursor-grab hover:shadow-md'
                               }`}
@@ -1678,12 +1669,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                     onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
                                     onKeyUp={(event) => event.stopPropagation()}
                                     onClick={(event) => { event.stopPropagation(); void toggleCardTask(tb.task.id, !completed); }}
-                                    className="calendar-event-complete cursor-pointer before:absolute before:-inset-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]"
+                                    className="interactive-row-action calendar-event-complete cursor-pointer before:absolute before:-inset-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]"
                                   >
                                     {completed && <Check className="size-2.5" strokeWidth={3.2} aria-hidden="true" />}
                                   </button>
                                 ) : completed && <Check className="mt-0.5 size-3 shrink-0" strokeWidth={3.2} role="img" aria-label={t('tasks.completed')} />}
-                                <span className="calendar-event-title">{tb.task.title}</span>
+                                <InteractiveRowPrimaryButton
+                                  onClick={() => handleTaskClick(tb.task.id)}
+                                  className="calendar-event-open"
+                                >
+                                  <span className="calendar-event-title">{tb.task.title}</span>
+                                </InteractiveRowPrimaryButton>
                                 {!isDenseCol && !hasOverlap && !isMobile && <GripVertical className="calendar-event-grip" aria-hidden="true" />}
                               </div>
 
@@ -1700,7 +1696,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                               <div
                                 data-resize="end"
                                 title={t('calendar.resizeBlock')}
-                                className={`absolute left-0 right-0 bottom-0 h-2.5 cursor-ns-resize flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity ${tb.continuesAfter || tb.continuesBefore ? 'hidden' : ''}`}
+                                className={`absolute left-0 right-0 bottom-0 z-[2] h-2.5 cursor-ns-resize flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity ${tb.continuesAfter || tb.continuesBefore ? 'hidden' : ''}`}
                               >
                                 <span
                                   className="w-6 h-1 rounded-full"
@@ -1709,7 +1705,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                   }}
                                 />
                               </div>
-                            </div>
+                            </InteractiveRowSurface>
                           );
                         }
                       )}

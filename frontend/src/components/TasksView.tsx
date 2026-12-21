@@ -33,6 +33,7 @@ import { emptyTaskRange, formatTaskRange, defaultNewTaskRange } from '../feature
 import { haptics } from '../lib/haptics';
 import { parseNaturalInput } from '../lib/naturalDateParser';
 import { describeRepeat } from '../features/tasks/repeatMeta';
+import { InteractiveRowPrimaryButton, InteractiveRowSurface } from './InteractiveRowSurface';
 import { useKeyboardAwareFocus, useVisualViewportInset } from '../lib/useVisualViewportInset';
 import { DateTimeRangeSheet, type DateTimeRangeValue } from './DateTimeRangeSheet';
 import { HalfSheet } from './HalfSheet';
@@ -399,25 +400,17 @@ export const TasksView: React.FC<TasksViewProps> = ({
     const hasSubtasks = task.subtasks.length > 0;
 
     return (
-      <div
+      <InteractiveRowSurface
         key={task.id}
-        onClick={() => onSelectTask(task.id)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            onSelectTask(task.id);
-          }
-        }}
-        className={`group relative px-4 py-3.5 flex items-start gap-3.5 cursor-pointer transition-colors ${
+        onSurfaceClick={() => onSelectTask(task.id)}
+        className={`group px-4 py-3.5 flex items-start gap-3.5 cursor-pointer transition-colors ${
           isSelected
             ? 'bg-[color:color-mix(in_srgb,var(--accent)_6%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_9%,transparent)]'
             : 'hover:bg-[#F5F6F8] dark:hover:bg-[#272623]'
         }`}
       >
         <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-[calc(3*var(--u))] rounded-full" style={{ backgroundColor: taskAccent(task) }} />
-        <div className="pt-0.5">
+        <div className="interactive-row-action pt-0.5">
           <TaskCheckbox
             checked={task.completed}
             priority={task.priority}
@@ -431,9 +424,14 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
         <div className="flex-1 min-w-0">
           <div className="flex flex-col gap-0.5">
-            <span className="text-14-5 font-medium leading-snug line-clamp-2 break-words text-[color:var(--text-primary)]">
-              {task.title}
-            </span>
+            <InteractiveRowPrimaryButton
+              onClick={() => onSelectTask(task.id)}
+              className="w-full text-left"
+            >
+              <span className="block text-14-5 font-medium leading-snug line-clamp-2 break-words text-[color:var(--text-primary)]">
+                {task.title}
+              </span>
+            </InteractiveRowPrimaryButton>
             <span
               className={`text-xs tabular-nums whitespace-nowrap ${
                 overdue ? 'text-[color:var(--priority-high)]'
@@ -443,13 +441,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
               }`}
             >
               <span className="inline-flex items-center gap-1.5">
-                {hasRepeat && <span className="inline-flex items-center gap-0.5 whitespace-nowrap text-[color:var(--text-muted)]"><Repeat2 aria-label={t('tasks.repeating')} className="w-3 h-3" />{describeRepeat(task.rrule)}</span>}
-                {hasReminder && <Bell aria-label={t('tasks.hasReminder')} className="w-3 h-3 text-[color:var(--text-muted)]" />}
+                {hasRepeat && <span className="inline-flex items-center gap-0.5 whitespace-nowrap text-[color:var(--text-muted)]"><Repeat2 role="img" aria-label={t('tasks.repeating')} className="w-3 h-3" />{describeRepeat(task.rrule)}</span>}
+                {hasReminder && <Bell role="img" aria-label={t('tasks.hasReminder')} className="w-3 h-3 text-[color:var(--text-muted)]" />}
                 {hasSubtasks ? (
-                  <span className="inline-flex items-center gap-0.5 text-[color:var(--text-muted)]" aria-label={t('tasks.subtaskProgress', { completed: doneSubs, total: task.subtasks.length })}>
-                    <ListChecks className="w-3 h-3" />{doneSubs}/{task.subtasks.length}
+                  <span className="inline-flex items-center gap-0.5 text-[color:var(--text-muted)]" title={t('tasks.subtaskProgress', { completed: doneSubs, total: task.subtasks.length })}>
+                    <ListChecks aria-hidden="true" className="w-3 h-3" />{doneSubs}/{task.subtasks.length}
                   </span>
-                ) : hasNote ? <FileText aria-label={t('tasks.hasNote')} className="w-3 h-3 text-[color:var(--text-muted)]" /> : null}
+                ) : hasNote ? <FileText role="img" aria-label={t('tasks.hasNote')} className="w-3 h-3 text-[color:var(--text-muted)]" /> : null}
                 {task.dueLabel}
               </span>
             </span>
@@ -524,7 +522,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
             )}
           </div>
         </div>
-      </div>
+      </InteractiveRowSurface>
     );
   };
 
@@ -954,33 +952,40 @@ export const TasksView: React.FC<TasksViewProps> = ({
             {showCompleted && (
               <div className="rounded-lg bg-[#FFFFFF]/70 dark:bg-[#17181B]/65 border border-[color:var(--border-hairline)] divide-y divide-[color:color-mix(in_srgb,var(--border-hairline)_70%,transparent)] overflow-hidden">
                 {completedTasks.map((task) => (
-                  <div
+                  <InteractiveRowSurface
                     key={task.id}
-                    onClick={() => onSelectTask(task.id)}
+                    onSurfaceClick={() => onSelectTask(task.id)}
                     className={`px-4 py-3 flex items-center gap-3.5 cursor-pointer transition-colors ${
                       selectedTaskId === task.id
                         ? 'bg-[color:color-mix(in_srgb,var(--accent)_5%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_8%,transparent)]'
                         : 'hover:bg-[#F5F6F8] dark:hover:bg-[#272623]'
                     }`}
                   >
-                    <TaskCheckbox
-                      checked={task.completed}
-                      abandoned={task.status === 'abandoned'}
-                      priority={task.priority}
-                      onChange={(e) => {
-                        e.stopPropagation();
-                        void toggleTask(task);
-                      }}
-                      label={task.status === 'abandoned' ? t('tasks.restoreNamed', { title: task.title }) : t('tasks.undoNamedCompletion', { title: task.title })}
-                    />
+                    <div className="interactive-row-action flex items-center">
+                      <TaskCheckbox
+                        checked={task.completed}
+                        abandoned={task.status === 'abandoned'}
+                        priority={task.priority}
+                        onChange={(e) => {
+                          e.stopPropagation();
+                          void toggleTask(task);
+                        }}
+                        label={task.status === 'abandoned' ? t('tasks.restoreNamed', { title: task.title }) : t('tasks.undoNamedCompletion', { title: task.title })}
+                      />
+                    </div>
                     {task.status === 'abandoned' && <span className="shrink-0 rounded px-1.5 py-0.5 text-10-5 leading-none bg-[color:var(--border-hairline)] text-[color:var(--text-secondary)]">{t('tasks.abandoned')}</span>}
-                    <span className={`flex-1 text-14 line-through truncate ${task.status === 'abandoned' ? 'text-[#A9ADB6] dark:text-[#5A5750]' : 'text-[color:var(--text-muted)]'}`}>
-                      {task.title}
-                    </span>
+                    <InteractiveRowPrimaryButton
+                      onClick={() => onSelectTask(task.id)}
+                      className="flex-1 min-w-0 text-left"
+                    >
+                      <span className={`block text-14 line-through truncate ${task.status === 'abandoned' ? 'text-[#A9ADB6] dark:text-[#5A5750]' : 'text-[color:var(--text-muted)]'}`}>
+                        {task.title}
+                      </span>
+                    </InteractiveRowPrimaryButton>
                     <span className="text-xs text-[color:var(--text-muted)] tabular-nums shrink-0">
                       {getListLabel(task.listId)}
                     </span>
-                  </div>
+                  </InteractiveRowSurface>
                 ))}
               </div>
             )}
