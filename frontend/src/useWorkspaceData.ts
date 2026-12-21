@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiClient, db, describeError, syncEngine, useEntities, useTaskEntities, useUserId } from './runtime';
 import { currentDate, logTaskStatusActivity, nextSortOrder, tagLabel, taskDraft } from './features/tasks/taskData';
 import { emptyTaskRange, rescheduleTaskDay, timingPatch } from './features/tasks/taskTiming';
@@ -10,6 +10,31 @@ import type { ProjectPlacement } from './components/ProjectFormDialog';
 import { isDemoMode } from './demo/demoMode';
 import type { Habit, Task } from './types';
 import type { SyncEntities, SyncEntityType, Task as TaskRecord } from './types/domain';
+
+interface SkippedRecord {
+  key: string;
+  kind: 'task' | 'habit';
+  id: string;
+  error: unknown;
+}
+
+function mapRecordsSafely<TInput extends { id?: unknown }, TOutput>(
+  items: TInput[],
+  kind: 'task' | 'habit',
+  transform: (item: TInput) => TOutput,
+  skipped: SkippedRecord[],
+): TOutput[] {
+  const result: TOutput[] = [];
+  for (const [index, item] of items.entries()) {
+    try {
+      result.push(transform(item));
+    } catch (error) {
+      const id = typeof item?.id === 'string' && item.id ? item.id : `index-${index}`;
+      skipped.push({ key: `${kind}:${id}`, kind, id, error });
+    }
+  }
+  return result;
+}
 
 export function useWorkspaceData(now: Date) {
   const userId = useUserId();
@@ -23,23 +48,48 @@ export function useWorkspaceData(now: Date) {
     return sync.enqueueMutation({ entityType, entityId, op: 'delete' });
   }
   const { entities: taskEntities, ready: tasksReady } = useTaskEntities();
-  const records = taskEntities.sort((a, b) => a.sortOrder - b.sortOrder);
-  const projects = useEntities('project').sort((a, b) => a.sortOrder - b.sortOrder);
+  const records = [...taskEntities].sort((a, b) => (a?.sortOrder ?? 0) - (b?.sortOrder ?? 0));
+  const projects = [...useEntities('project')].sort((a, b) => (a?.sortOrder ?? 0) - (b?.sortOrder ?? 0));
   const tags = useEntities('tag');
   const subtasks = useEntities('subtask');
   const comments = useEntities('taskComment');
   const attachments = useEntities('attachment');
   const filters = useEntities('smartFilter');
-  const allHabitRecords = useEntities('habit').sort((a, b) => a.sortOrder - b.sortOrder);
-  const habitRecords = allHabitRecords.filter((habit) => !habit.archivedAt);
+  const allHabitRecords = [...useEntities('habit')].sort((a, b) => (a?.sortOrder ?? 0) - (b?.sortOrder ?? 0));
+  const habitRecords = allHabitRecords.filter((habit) => !habit?.archivedAt);
   const checkins = useEntities('habitCheckin');
   const [notice, setNotice] = useState('');
   const habitDays = recentDays(now, 7);
-  const habits = habitRecords.map((habit) => habitView(habit, checkins, habitDays));
-  const allHabits = allHabitRecords.map((habit) => habitView(habit, checkins, habitDays));
-  const tasks = records.map((task) => toTaskView(task, tags, subtasks, comments, attachments, now));
+  const skippedRecords: SkippedRecord[] = [];
+  const allHabits = mapRecordsSafely(allHabitRecords, 'habit', (habit) => habitView(habit, checkins, habitDays), skippedRecords);
+  const habits = allHabits.filter((habit) => !habit.archived);
+  const tasks = mapRecordsSafely(records, 'task', (task) => toTaskView(task, tags, subtasks, comments, attachments, now), skippedRecords);
   const customLists = projects.map(({ id, name, colorHex }) => ({ id, name, color: colorHex ?? '#5E8BC7', description: '' }));
-  const tagColors = Object.fromEntries(tags.filter(({ colorHex }) => colorHex).map(({ name, colorHex }) => [tagLabel(name), colorHex!]));
+  const tagColors = Object.fromEntries(
+    tags.filter((tag) => Boolean(tag?.colorHex) && typeof tag?.name === 'string')
+      .map(({ name, colorHex }) => [tagLabel(name), colorHex!]),
+  );
+
+  const warnedSkippedRef = useRef<Set<string>>(new Set());
+  const lastSkippedSignatureRef = useRef('');
+  const skippedCount = skippedRecords.length;
+  const skippedSignature = skippedRecords.map((item) => item.key).sort().join(',');
+
+  useEffect(() => {
+    for (const item of skippedRecords) {
+      if (warnedSkippedRef.current.has(item.key)) continue;
+      warnedSkippedRef.current.add(item.key);
+      console.warn(`DailyOS skipped malformed ${item.kind} record (${item.id}).`, item.error);
+    }
+    if (skippedCount === 0) {
+      lastSkippedSignatureRef.current = '';
+      return;
+    }
+    if (skippedSignature !== lastSkippedSignatureRef.current) {
+      lastSkippedSignatureRef.current = skippedSignature;
+      setNotice(t('workspace.malformedRecordsSkipped', { count: skippedCount }));
+    }
+  }, [skippedCount, skippedSignature]);
 
   function report(error: unknown) {
     setNotice(describeError(error));

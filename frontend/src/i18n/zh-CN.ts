@@ -1280,9 +1280,21 @@ export const zhCN = {
   'workspace.habitNameRequired': "习惯名称不能为空",
   'workspace.listMissing': "清单不存在",
   'workspace.listNameRequired': "清单名称不能为空",
+  'workspace.malformedRecordsSkipped': "已跳过 {count} 条格式异常的本地记录，其余内容可正常使用。",
   'workspace.tagDuplicate': "已存在同名标签",
   'workspace.tagMissing': "标签不存在",
   'workspace.tagNameRequired': "标签名称不能为空",
+  'errorBoundary.rootTitle': "行板遇到意外错误",
+  'errorBoundary.rootDescription': "你的本地数据安全保存在设备中。可以重新加载应用恢复使用，或复制错误详情以便排查。",
+  'errorBoundary.reloadApp': "重新加载应用",
+  'errorBoundary.tabTitle': "「{tab}」视图加载遇到问题",
+  'errorBoundary.tabDescription': "你的本地数据安全保存在设备中。你可以重试当前视图，或通过导航栏切换到其他页面与设置。",
+  'errorBoundary.retry': "重试",
+  'errorBoundary.copyDetails': "复制错误详情",
+  'errorBoundary.copied': "已复制错误详情",
+  'errorBoundary.copyFailed': "复制失败，请手动展开详情复制",
+  'errorBoundary.showDetails': "查看错误详情",
+  'errorBoundary.hideDetails': "收起错误详情",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

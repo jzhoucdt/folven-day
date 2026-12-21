@@ -4,6 +4,7 @@ import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cl
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { AddTagDialog } from './components/AddTagDialog';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { HalfSheet } from './components/HalfSheet';
 import { MobileNavDrawer } from './components/MobileNavDrawer';
 import { SuiteSwitcher } from './components/SuiteSwitcher';
@@ -431,8 +432,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       presentation={isTaskWorkspace ? taskViewport : 'mobile'} />
   );
 
+  const navItem = (id: NavTab) => railItems.find((item) => item.id === id)!;
+  const activeTabItem = railItems.find((item) => item.id === activeTab);
+
   const workspaceView = (
-    <>
+    <ErrorBoundary key={activeTab} scope="tab" tabLabel={activeTabItem ? t(activeTabItem.labelKey) : undefined}>
       {isTaskWorkspace && <TaskWorkspaceLayout viewport={taskViewport} selectedTaskId={selectedTask?.id ?? null} detail={taskDetail}>
         <TasksView tasks={activeTab === 'filters' ? tasks : visibleTasks} activeList={activeTab === 'filters' ? 'filter' : activeFilter ? 'filter' : activeList} selectedTaskId={selectedTaskId} onSelectTask={setSelectedTaskId}
           onToggleTask={data.toggleTask} onAddTask={handleAddTask} onRescheduleTask={data.rescheduleTasks}
@@ -470,10 +474,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             backToPrevious: settingsHasPreviousView ? backInHistory : undefined,
           }} />
       </div>}
-    </>
+    </ErrorBoundary>
   );
 
-  const navItem = (id: NavTab) => railItems.find((item) => item.id === id)!;
   const mobileItems = pinnedInOrder(navPrefs).map((id) => ({ ...navItem(id), label: navLabels[id] }));
   const moreItems = navPrefs.order.filter((id) => !navPrefs.pinned.includes(id)).map(navItem);
   const railNav = navPrefs.order.map(navItem);
