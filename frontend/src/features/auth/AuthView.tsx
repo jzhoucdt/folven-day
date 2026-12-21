@@ -108,9 +108,15 @@ async function loadAuthConfig(signal: AbortSignal): Promise<AuthConfig> {
 
 const authDetails: Record<string, MessageKey> = {
   'Phone must be in E.164 format': 'auth.invalidPhone',
+  'CAPTCHA_REQUIRED': 'auth.captchaRequired',
+  'CAPTCHA_FAILED': 'auth.captchaFailed',
+  'CAPTCHA_UNAVAILABLE': 'auth.captchaUnavailable',
   'CAPTCHA verification is required': 'auth.captchaRequired',
   'CAPTCHA provider unavailable': 'auth.captchaUnavailable',
   'CAPTCHA verification failed': 'auth.captchaFailed',
+  '请先完成人机验证': 'auth.captchaRequired',
+  '人机验证服务暂时不可用，请稍后重试': 'auth.captchaUnavailable',
+  '人机验证未通过，请重试': 'auth.captchaFailed',
   'SMS login is disabled': 'auth.smsDisabled',
   'Unsupported SMS template': 'auth.unsupportedTemplate',
   'Please wait before requesting another code': 'auth.rateLimit',
@@ -219,8 +225,8 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const inviteRequired = signupMode === 'invite';
   const captchaAction = !setup && (sms || signup);
   const aliyun = useAliyunCaptcha(captchaAction && config?.provider === 'aliyun', async (token) => {
-    const ok = await authenticate(sms ? 'send' : 'signup', token);
-    return { captchaResult: ok, bizResult: ok };
+    const { ok, errorKey } = await authenticate(sms ? 'send' : 'signup', token);
+    return { captchaResult: errorKey !== 'auth.captchaRequired' && errorKey !== 'auth.captchaFailed', bizResult: ok };
   }, config?.aliyunCaptcha);
 
   useLayoutEffect(() => {
@@ -297,7 +303,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     if (useSelfHosted && apiClient.getOfficialBaseUrl()) discover('', false);
   }
 
-  async function authenticate(action: 'send' | 'login' | 'signup', token?: string) {
+  async function authenticate(action: 'send' | 'login' | 'signup', token?: string): Promise<{ ok: boolean; errorKey?: MessageKey }> {
     setBusy(true);
     setFeedback(undefined);
     let useFolvenId = folvenId;
@@ -306,7 +312,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
       const smsMode = settings.auth_mode === 'sms';
       useFolvenId = smsMode && settings.folvenId === true;
       const isSignup = action === 'signup' || (useFolvenId && action === 'send' && signup);
-      if (smsMode && action === 'login' && !sms) return false;
+      if (smsMode && action === 'login' && !sms) return { ok: false };
       const number = smsMode ? normalizePhone(phone) : null;
       if (smsMode && !number) throw new AuthInputError('auth.invalidPhone');
       if (isSignup && settings.signup_mode === 'invite' && !inviteCode.trim()) throw new AuthInputError('auth.inviteRequired');
@@ -353,12 +359,13 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
         storeAuthSession(result);
         onAuthenticated?.();
       }
-      return true;
+      return { ok: true };
     } catch (error) {
       const key = authErrorKey(error);
       const isPhoneExists = useFolvenId && action === 'signup' && key === 'auth.accountExists';
-      setFeedback({ error: true, message: isPhoneExists ? 'auth.phoneExists' : key });
-      return false;
+      const errorKey = isPhoneExists ? 'auth.phoneExists' : key;
+      setFeedback({ error: true, message: errorKey });
+      return { ok: false, errorKey };
     } finally {
       if (action !== 'login') {
         setCaptchaToken('');

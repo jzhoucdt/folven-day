@@ -71,17 +71,23 @@ describe('ApiClient stored server configuration', () => {
   });
 });
 
-describe('public Folven ID discovery in the local workspace', () => {
-  it('allows only the unauthenticated config read on the configured origin', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => Response.json({ signup_mode: 'invite' }));
+describe('public Folven ID discovery and auth in the local workspace', () => {
+  it('allows only unauthenticated config read and pre-auth POST endpoints on the configured origin', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => Response.json({ ok: true }));
     const client = new ApiClient({ baseUrl, fetch, localFirst: true });
     const options = { auth: false, allowLocal: true } as const;
-    await expect(client.request('/api/id/config', options)).resolves.toEqual({ signup_mode: 'invite' });
+    await expect(client.request('/api/id/config', options)).resolves.toEqual({ ok: true });
     expect(String(fetch.mock.calls[0]?.[0])).toBe(baseUrl + '/api/id/config');
+    for (const path of ['/api/id/invites/validate', '/api/id/sms/send-code', '/api/id/register', '/api/id/login']) {
+      await expect(client.request(path, { ...options, method: 'POST', json: {} })).resolves.toEqual({ ok: true });
+      await expect(client.request(path, { ...options, method: 'GET' })).rejects.toHaveProperty('name', 'InvalidStateError');
+      await expect(client.request(path, { method: 'POST', json: {} })).rejects.toHaveProperty('name', 'InvalidStateError');
+    }
     await expect(client.request('/api/id/config', { ...options, method: 'POST' })).rejects.toHaveProperty('name', 'InvalidStateError');
     await expect(client.request('/api/id/config')).rejects.toHaveProperty('name', 'InvalidStateError');
     await expect(client.request('/api/id/account', options)).rejects.toHaveProperty('name', 'InvalidStateError');
-    expect(fetch).toHaveBeenCalledOnce();
+    await expect(client.request('/api/id/account', { ...options, method: 'POST' })).rejects.toHaveProperty('name', 'InvalidStateError');
+    expect(fetch).toHaveBeenCalledTimes(5);
   });
 });
 
