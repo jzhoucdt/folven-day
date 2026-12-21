@@ -36,7 +36,8 @@ interface Session {
 
 const serverKey = 'dailyos-api-server';
 const sessionKey = 'dailyos-api-session';
-const defaultOfficialCloudUrl = 'https://day.folven.cn';
+const defaultOfficialCloudUrl = 'https://daily.jzhou.zj.cn';
+const legacyOfficialCloudUrl = 'https://day.folven.cn';
 const cloudCanonicalOriginKey = 'dailyos-cloud-canonical-origin';
 
 export function validateCanonicalCloudOrigin(value: unknown): string | null {
@@ -189,7 +190,7 @@ export class ApiClient {
   getOfficialBaseUrl(): string { return this.canonicalCloudOrigin || this.defaultBaseUrl; }
 
   private isManagedCloudTarget(): boolean {
-    return !this.configuredBaseUrl || this.configuredBaseUrl === defaultOfficialCloudUrl ||
+    return !this.configuredBaseUrl || this.configuredBaseUrl === defaultOfficialCloudUrl || this.configuredBaseUrl === legacyOfficialCloudUrl ||
       (Boolean(this.defaultBaseUrl) && this.configuredBaseUrl === this.defaultBaseUrl.replace(/\/+$/, '')) ||
       (Boolean(this.canonicalCloudOrigin) && this.configuredBaseUrl === this.canonicalCloudOrigin);
   }
@@ -211,7 +212,11 @@ export class ApiClient {
     const userId = this.getUserId();
     if (!userId) return '';
     const origin = this.isManagedCloudTarget()
-      ? new URL(this.defaultBaseUrl || '/', globalThis.location?.origin || 'http://localhost').origin
+      ? new URL(
+        // Preserve the local workspace namespace when the built-in cloud endpoint changes.
+        this.defaultBaseUrl === defaultOfficialCloudUrl ? legacyOfficialCloudUrl : this.defaultBaseUrl || '/',
+        globalThis.location?.origin || 'http://localhost',
+      ).origin
       : this.resolveUrl('').origin;
     return JSON.stringify([origin, userId]);
   }
@@ -315,8 +320,9 @@ export class ApiClient {
 
   private async send<T>(path: string, options: ApiRequestOptions, decode: (response: Response) => Promise<T>): Promise<T> {
     const { auth = true, allowLocal = false, json, signal: callerSignal, ...init } = options;
-    if (this.localFirst && this.getSyncMode() === 'local' &&
-        !(allowLocal && !auth && /^\/?api\/v1\/auth\//.test(path))) {
+    const publicAuthDiscovery = /^\/?api\/v1\/auth\//.test(path) ||
+      (/^\/?api\/id\/config$/.test(path) && (!init.method || init.method.toUpperCase() === 'GET'));
+    if (this.localFirst && this.getSyncMode() === 'local' && !(allowLocal && !auth && publicAuthDiscovery)) {
       throw new DOMException('Network requests are disabled in the local workspace', 'InvalidStateError');
     }
     const url = this.resolveUrl(path);
@@ -450,9 +456,11 @@ export class ApiClient {
   };
 }
 
-const nativeRuntime = isAndroidCapacitor() || isTauri();
+const tauriRuntime = isTauri();
+const nativeRuntime = isAndroidCapacitor() || tauriRuntime;
 const runtimeBaseUrl = nativeRuntime
-  ? (import.meta.env?.VITE_OFFICIAL_API_BASE || import.meta.env?.VITE_API_BASE_URL || defaultOfficialCloudUrl)
+  ? (import.meta.env?.VITE_OFFICIAL_API_BASE || import.meta.env?.VITE_API_BASE_URL ||
+    (tauriRuntime ? defaultOfficialCloudUrl : legacyOfficialCloudUrl))
   : '';
 
 export const apiClient = new ApiClient(isDemoMode()

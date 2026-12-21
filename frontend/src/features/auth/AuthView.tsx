@@ -5,7 +5,9 @@ import { ApiError } from '../../lib/apiClient';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient } from '../../runtime';
-import { useAliyunCaptcha } from './useAliyunCaptcha';
+import { useAliyunCaptcha, type CaptchaConfig } from './useAliyunCaptcha';
+import { openExternalActionUrl } from '../../lib/safeExternalActionUrl';
+import { isTauri } from '../../native/tauriBridge';
 import { Turnstile } from './Turnstile';
 import { AnnouncementBanner } from '../../components/AnnouncementBanner';
 import type { Announcement } from '../../lib/announcements';
@@ -15,6 +17,8 @@ import { OidcCallbackFeedback } from './OidcCallbackFeedback';
 import './authView.css';
 
 const authPath = '/api/v1/auth';
+const folvenIdOrigin = 'https://id.jzhou.zj.cn';
+const inviteRegistrationUrl = folvenIdOrigin + '/register';
 const field = 'grid min-w-0 gap-1.5 text-xs font-medium text-[color:var(--fv-ink-secondary)]';
 const input = 'h-10 w-full min-w-0 px-3.5 rounded-lg bg-[color:var(--fv-bg-canvas)] border border-[color:var(--border-hairline)] text-13 font-normal text-[color:var(--fv-ink-primary)] placeholder:text-[color:var(--fv-ink-tertiary)] focus:outline-none focus:border-[color:var(--fv-accent-fill)] transition-colors';
 
@@ -38,6 +42,62 @@ interface AuthConfig {
   announcements?: Announcement[];
   provider: 'none' | 'aliyun' | 'turnstile';
   site_key: string;
+  aliyunCaptcha?: CaptchaConfig;
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError';
+}
+
+async function loadAuthConfig(signal: AbortSignal): Promise<AuthConfig> {
+  const options = { auth: false, allowLocal: true, cache: 'no-store', signal } as const;
+  let next: unknown;
+  try {
+    next = await apiClient.request<unknown>(authPath + '/config', options);
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new AuthInputError('auth.serverUnavailable');
+    throw error;
+  }
+  if (!isJsonObject(next) || (next.auth_mode !== undefined && typeof next.auth_mode !== 'string')) {
+    throw new AuthInputError('auth.serverUnavailable');
+  }
+  if (next.auth_mode === 'password' || next.auth_mode === 'sms') return next as unknown as AuthConfig;
+
+  signal.throwIfAborted();
+  let idConfig: unknown;
+  try {
+    idConfig = await apiClient.request<unknown>('/api/id/config', options);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+  }
+  signal.throwIfAborted();
+  if (!isJsonObject(idConfig)) {
+    return {
+      ...next,
+      auth_mode: 'password',
+      allow_signup: Boolean(next.allow_signup),
+      provider: next.provider === 'aliyun' || next.provider === 'turnstile' ? next.provider : 'none',
+      site_key: typeof next.site_key === 'string' ? next.site_key : '',
+    };
+  }
+
+  const { signup_mode, captcha_enabled, captcha_prefix, captcha_scene_id } = idConfig;
+  const aliyunCaptcha = captcha_enabled === true && typeof captcha_prefix === 'string' && captcha_prefix
+    && typeof captcha_scene_id === 'string' && captcha_scene_id
+    ? { enabled: true, prefix: captcha_prefix, scene_id: captcha_scene_id, region: 'cn' }
+    : undefined;
+  return {
+    auth_mode: 'sms',
+    allow_signup: typeof next.allow_signup === 'boolean' ? next.allow_signup : false,
+    signup_mode: signup_mode === 'closed' || signup_mode === 'invite' || signup_mode === 'open' ? signup_mode : undefined,
+    provider: captcha_enabled === true ? 'aliyun' : 'none',
+    site_key: '',
+    aliyunCaptcha,
+  };
 }
 
 const authDetails: Record<string, MessageKey> = {
@@ -91,7 +151,8 @@ function authErrorKey(error: unknown): MessageKey {
   return 'auth.requestFailed';
 }
 
-const button = 'h-10 rounded-lg px-3 auth-primary text-xs font-medium disabled:opacity-40';
+const button = 'h-10 rounded-lg bg-[color:var(--fv-accent-fill)] px-3 text-xs font-medium text-[color:var(--fv-accent-text-on)] hover:bg-[color:var(--fv-accent-fill-hover)] disabled:opacity-40 disabled:hover:bg-[color:var(--fv-accent-fill)]';
+const iconButton = 'auth-icon-button rounded-[var(--fv-r-sm)] text-[color:var(--fv-ink-secondary)] hover:bg-[color:var(--fv-bg-subtle)] hover:text-[color:var(--fv-ink-primary)]';
 
 interface AuthViewProps {
   oidcError?: MessageKey;
@@ -135,7 +196,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const aliyun = useAliyunCaptcha(captchaAction && config?.provider === 'aliyun', async (token) => {
     const ok = await authenticate(sms ? 'send' : 'signup', token);
     return { captchaResult: ok, bizResult: ok };
-  });
+  }, config?.aliyunCaptcha);
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -159,20 +220,17 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     const request = new AbortController();
     configRequest.current = request;
     try { apiClient.setBaseUrl(value); } catch { throw new AuthInputError('auth.invalidServer'); }
-    const next = await apiClient.request<AuthConfig>(authPath + '/config', {
-      auth: false, allowLocal: true, cache: 'no-store', signal: request.signal,
-    });
-    if (!['password', 'sms'].includes(next?.auth_mode)) throw new AuthInputError('auth.serverUnavailable');
+    const next = await loadAuthConfig(request.signal);
     request.signal.throwIfAborted();
     setConfig(next);
-    if (next.signup_mode === 'invite' && readInviteParam()) setSignup(true);
+    if (next.auth_mode === 'password' && next.signup_mode === 'invite' && readInviteParam()) setSignup(true);
     return next;
   }
 
   function discover(value: string, selfHosted: boolean) {
     if (navigator.onLine === false) return;
     void connect(value, selfHosted).catch((error: unknown) => {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      if (!isAbortError(error)) {
         setFeedback({ error: true, message: authErrorKey(error) });
       }
     });
@@ -330,10 +388,10 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
         <header className="flex items-center gap-3 mb-6">
           <img src={`${import.meta.env.BASE_URL}icons/folven-mark-ceramic.svg`} alt="" className="size-10 shrink-0 rounded-xl" />
           <h1 id="auth-title" className="min-w-0 flex-1 text-20 font-semibold">{t('suite.idName')}</h1>
-          {onClose ? <button type="button" aria-label={t('app.close')} onClick={onClose} className="auth-icon-button">
+          {onClose ? <button type="button" aria-label={t('app.close')} onClick={onClose} className={iconButton}>
             <X className="size-4" aria-hidden />
           </button> : <button type="button" aria-label={t('auth.switchLanguage')} title={t('auth.switchLanguage')}
-            className="auth-icon-button"
+            className={iconButton}
             onClick={() => { setLanguage(isZh ? 'en-US' : 'zh-CN'); setCaptchaToken(''); }}>
             <Globe className="size-4" aria-hidden />
           </button>}
@@ -410,6 +468,13 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
             aria-expanded={useSelfHosted} disabled={busy || aliyun.opening} onClick={toggleSelfHosted}>
             {t(useSelfHosted ? 'auth.useOfficialServer' : 'auth.useSelfHosted')}
           </button>}
+          {!setup && sms && inviteRequired && <a href={inviteRegistrationUrl} target="_blank" rel="noopener noreferrer"
+            className="justify-self-start text-xs text-[color:var(--fv-ink-secondary)] underline-offset-4 hover:underline"
+            onClick={(event) => {
+              if (!isTauri()) return;
+              event.preventDefault();
+              void openExternalActionUrl(inviteRegistrationUrl, folvenIdOrigin);
+            }}>{t('auth.applyForInvite')}</a>}
           {!setup && !sms && signupAllowed && <button type="button" className="text-xs text-[color:var(--text-secondary)]"
             disabled={busy || aliyun.opening} onClick={() => { setSignup(!signup); setCaptchaToken(''); setFeedback(undefined); }}>
             {signup ? t('auth.backToSignIn') : t('auth.createAccount')}

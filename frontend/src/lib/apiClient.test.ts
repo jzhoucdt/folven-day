@@ -71,8 +71,28 @@ describe('ApiClient stored server configuration', () => {
   });
 });
 
+describe('public Folven ID discovery in the local workspace', () => {
+  it('allows only the unauthenticated config read on the configured origin', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => Response.json({ signup_mode: 'invite' }));
+    const client = new ApiClient({ baseUrl, fetch, localFirst: true });
+    const options = { auth: false, allowLocal: true } as const;
+    await expect(client.request('/api/id/config', options)).resolves.toEqual({ signup_mode: 'invite' });
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(baseUrl + '/api/id/config');
+    await expect(client.request('/api/id/config', { ...options, method: 'POST' })).rejects.toHaveProperty('name', 'InvalidStateError');
+    await expect(client.request('/api/id/config')).rejects.toHaveProperty('name', 'InvalidStateError');
+    await expect(client.request('/api/id/account', options)).rejects.toHaveProperty('name', 'InvalidStateError');
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+});
+
 describe('managed-cloud canonical origin', () => {
   afterEach(() => localStorage.clear());
+
+  it('uses the live desktop origin with the original cloud workspace key', () => {
+    const client = new ApiClient({ baseUrl: 'https://daily.jzhou.zj.cn', tokens: { ...tokens, userId: 'user-1' } });
+    expect(client.getOfficialBaseUrl()).toBe('https://daily.jzhou.zj.cn');
+    expect(client.getWorkspaceKey()).toBe(JSON.stringify(['https://day.folven.cn', 'user-1']));
+  });
 
   it.each([
     ['/api/v1/auth/config', 'https://day.folven.cn'],

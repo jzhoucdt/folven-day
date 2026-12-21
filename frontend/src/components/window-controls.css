@@ -1,33 +1,53 @@
+[data-windows-titlebar='true'] {
+  --window-controls-width: 132px;
+  --window-drag-height: 14px;
+}
+
 .window-titlebar-chrome {
-  display: flex;
-  align-items: stretch;
-  flex: none;
-  height: 30px;
-  background: var(--canvas);
-  border-bottom: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 32px;
+  background: transparent;
+  pointer-events: none;
   user-select: none;
-  z-index: 40;
+  z-index: 50;
 }
 
 .window-titlebar-drag-region {
-  flex: 1;
-  min-width: 0;
-  user-select: none;
+  position: absolute;
+  top: 0;
+  left: 62px;
+  right: var(--window-controls-width, 132px);
+  height: var(--window-drag-height, 14px);
+  pointer-events: auto;
 }
 
 .window-controls {
+  position: absolute;
+  top: 0;
+  right: 0;
   display: flex;
-  flex: none;
-  align-items: stretch;
-  margin-right: 0;
+  pointer-events: auto;
+}
+
+/* Reserve the drag strip inside the canvas while keeping both sidebars flush. */
+[data-windows-titlebar='true'] .window-titlebar-workspace,
+[data-windows-titlebar='true'] .window-titlebar-banners {
+  padding-top: var(--window-drag-height);
+}
+
+[data-windows-titlebar='true'] .window-titlebar-safe-header,
+[data-windows-titlebar='true'] .window-titlebar-banners {
+  padding-right: calc(var(--window-controls-width) + 8px);
 }
 
 .window-controls button {
   display: grid;
   width: 44px;
-  height: 30px;
+  height: 32px;
   place-items: center;
-  color: var(--text-primary);
   transition: background-color 120ms ease, color 120ms ease;
 }
 
@@ -37,16 +57,7 @@
   stroke-width: 1px;
 }
 
-.window-controls button:hover {
-  background: var(--surface-hover);
-}
-
 .window-controls button:focus-visible {
   outline: 2px solid var(--fv-focus-ring);
   outline-offset: -2px;
-}
-
-.window-controls .window-controls-close:hover {
-  background: #C42B1C;
-  color: #FFFFFF;
 }

@@ -61,7 +61,7 @@ function teardownInstance(instance?: CaptchaInstance) {
  * Loads the public captcha config once, preloads the SDK when active, and opens a fresh
  * Aliyun Captcha 2.0 popup on demand via `immediate: true` whenever `open()` is called.
  */
-export function useAliyunCaptcha(active: boolean, verify: (param: string) => Promise<CaptchaOutcome>) {
+export function useAliyunCaptcha(active: boolean, verify: (param: string) => Promise<CaptchaOutcome>, discoveredConfig?: CaptchaConfig) {
   const { locale } = useI18n();
   const [config, setConfig] = useState<CaptchaConfig | null>(null);
   const [opening, setOpening] = useState(false);
@@ -69,13 +69,15 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
   const instanceRef = useRef<CaptchaInstance | undefined>(undefined);
   const configRequestRef = useRef<Promise<CaptchaConfig | null> | null>(null);
   const configRef = useRef<CaptchaConfig | null>(null);
+  const activeConfig = discoveredConfig ?? config;
 
   useEffect(() => { verifyRef.current = verify; });
 
   const ensureConfig = useCallback(({ force = false }: { force?: boolean } = {}): Promise<CaptchaConfig | null> => {
+    if (discoveredConfig) return Promise.resolve(discoveredConfig);
     if (!force && configRef.current) return Promise.resolve(configRef.current);
     if (!force && configRequestRef.current) return configRequestRef.current;
-    const request = apiClient.request<unknown>('/api/v1/auth/captcha/config', { auth: false, cache: 'no-store' })
+    const request = apiClient.request<unknown>('/api/v1/auth/captcha/config', { auth: false, allowLocal: true, cache: 'no-store' })
       .then((value) => {
         const next = parseConfig(value);
         configRef.current = next;
@@ -90,7 +92,7 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
       .finally(() => { configRequestRef.current = null; });
     configRequestRef.current = request;
     return request;
-  }, []);
+  }, [discoveredConfig]);
 
   useEffect(() => {
     if (active) void ensureConfig();
@@ -98,16 +100,16 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
 
   // Preload SDK quietly in the background when enabled so clicking feels instant.
   useEffect(() => {
-    if (!active || !config) return;
-    void loadSdk(config).catch(() => undefined);
+    if (!active || !activeConfig) return;
+    void loadSdk(activeConfig).catch(() => undefined);
     return () => {
       teardownInstance(instanceRef.current);
       instanceRef.current = undefined;
     };
-  }, [active, config, locale]);
+  }, [active, activeConfig, locale]);
 
   const open = useCallback(async (): Promise<CaptchaErrorKey | null> => {
-    const activeConfig = configRef.current ?? await ensureConfig();
+    const activeConfig = await ensureConfig();
     if (!activeConfig) return null;
     setOpening(true);
     try {
@@ -142,5 +144,5 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
     }
   }, [ensureConfig]);
 
-  return { enabled: config !== null, opening, open, ensureConfig };
+  return { enabled: active && activeConfig !== null, opening, open, ensureConfig };
 }
