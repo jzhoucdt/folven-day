@@ -74,7 +74,7 @@ describe('AuthView single sign-on', () => {
     });
   });
 
-  it('discovers Folven ID SMS and initializes Aliyun using the invite server metadata', async () => {
+  it('discovers Folven ID SMS, keeps login free of invite CTA, and exposes invite signup', async () => {
     mocks.native = true;
     const invoke = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
@@ -83,12 +83,18 @@ describe('AuthView single sign-on', () => {
       if (path === '/api/id/config') return {
         brand_name: '织野账号 · Folven ID', signup_mode: 'invite', captcha_enabled: true,
         captcha_prefix: 'example-prefix', captcha_scene_id: 'example-scene',
+        terms_version: '2026-01', privacy_version: '2026-01',
       };
+      if (path === '/api/id/invites/validate') return { valid: true };
+      if (path === '/api/id/sms/send-code') return { ok: true };
+      if (path === '/api/id/register') return { access_token: 'a', refresh_token: 'r', user: { id: 'reg-user' } };
       throw new ApiError(404, undefined);
     });
-    const initCaptcha = vi.fn();
+    const initCaptcha = vi.fn((options: { getInstance?: (instance: object) => void; captchaVerifyCallback?: (token: string) => Promise<unknown> }) => {
+      options.getInstance?.({});
+      return Promise.resolve();
+    });
     vi.stubGlobal('initAliyunCaptcha', initCaptcha);
-    window.history.replaceState(null, '', '/?invite=EXAMPLE');
     await act(async () => root.render(<AuthView />));
     const authOptions = mocks.request.mock.calls[0]?.[1];
     expect(mocks.request).toHaveBeenCalledWith('/api/id/config', {
@@ -97,13 +103,9 @@ describe('AuthView single sign-on', () => {
     expect(container.querySelector('[autocomplete=current-password]')).toBeNull();
     const submit = container.querySelector('button[type=submit]');
     expect(submit?.textContent).toBe('登录');
-    const invite = container.querySelector<HTMLAnchorElement>('a[href="https://id.jzhou.zj.cn/register"]');
-    expect(invite?.textContent).toBe('没有邀请码？前往申请 ↗');
-    expect(invite?.getAttribute('target')).toBe('_blank');
-    await act(async () => invite?.click());
-    expect(invoke).toHaveBeenCalledWith('open_external_action_url', {
-      url: 'https://id.jzhou.zj.cn/register', serverBaseUrl: 'https://id.jzhou.zj.cn',
-    });
+    // Login view must NOT ask for an invite code or show the apply-for-invite CTA.
+    expect(container.querySelector('input[name=invite_code]')).toBeNull();
+    expect(container.querySelector('a[href="https://id.jzhou.zj.cn/register"]')).toBeNull();
     const phone = container.querySelector<HTMLInputElement>('input[type=tel]')!;
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     await act(async () => { setValue.call(phone, '+8613800000000'); phone.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -114,10 +116,46 @@ describe('AuthView single sign-on', () => {
         'hover:bg-[color:var(--fv-accent-fill-hover)]',
       ]));
     }
+    const trigger = container.querySelector<HTMLButtonElement>('#aliyun-captcha-trigger')!;
+    const triggerClick = vi.spyOn(trigger, 'click');
     await act(async () => send?.click());
     expect(initCaptcha).toHaveBeenCalledWith(expect.objectContaining({
       prefix: 'example-prefix', SceneId: 'example-scene', region: 'cn',
     }));
+    expect(triggerClick).toHaveBeenCalledOnce();
+    // Switch to SMS signup view: invite code + external apply link + terms consent appear.
+    const toSignup = [...container.querySelectorAll('button')].find((button) => button.textContent === '注册新账号');
+    expect(toSignup).toBeTruthy();
+    await act(async () => toSignup?.click());
+    expect(container.querySelector('button[type=submit]')?.textContent).toBe('注册');
+    const inviteInput = container.querySelector<HTMLInputElement>('input[name=invite_code]')!;
+    expect(inviteInput).toBeTruthy();
+    const invite = container.querySelector<HTMLAnchorElement>('a[href="https://id.jzhou.zj.cn/register"]');
+    expect(invite?.textContent).toBe('没有邀请码？前往申请 ↗');
+    expect(invite?.getAttribute('target')).toBe('_blank');
+    await act(async () => invite?.click());
+    expect(invoke).toHaveBeenCalledWith('open_external_action_url', {
+      url: 'https://id.jzhou.zj.cn/register', serverBaseUrl: 'https://id.jzhou.zj.cn',
+    });
+    // Complete registration request against /api/id/register (not /api/v1/auth/api/id/register).
+    await act(async () => {
+      setValue.call(inviteInput, 'DAILY-TEST-0001');
+      inviteInput.dispatchEvent(new Event('input', { bubbles: true }));
+      const codeInput = container.querySelector<HTMLInputElement>('input[autocomplete=one-time-code]')!;
+      setValue.call(codeInput, '123456');
+      codeInput.dispatchEvent(new Event('input', { bubbles: true }));
+      container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+    });
+    await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(mocks.request).toHaveBeenCalledWith('/api/id/invites/validate', expect.objectContaining({ json: { code: 'DAILY-TEST-0001' } }));
+    expect(mocks.request).toHaveBeenCalledWith('/api/id/register', expect.objectContaining({
+      method: 'POST',
+      json: expect.objectContaining({
+        phone: '+8613800000000', sms_code: '123456', invite_code: 'DAILY-TEST-0001',
+        terms_accepted: true, terms_version: '2026-01', privacy_version: '2026-01',
+      }),
+    }));
+    expect(mocks.setTokens).toHaveBeenCalledWith({ accessToken: 'a', refreshToken: 'r', userId: 'reg-user' });
   });
 
   it.each([undefined, 'legacy'])('uses password login when Folven ID is absent (mode %s)', async (mode) => {

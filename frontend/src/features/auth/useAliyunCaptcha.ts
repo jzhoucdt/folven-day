@@ -112,6 +112,7 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
     const activeConfig = await ensureConfig();
     if (!activeConfig) return null;
     setOpening(true);
+    let readyTimer: number | undefined;
     try {
       await loadSdk(activeConfig);
       if (typeof window.initAliyunCaptcha !== 'function') {
@@ -120,7 +121,9 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
       teardownInstance(instanceRef.current);
       instanceRef.current = undefined;
       applyGlobalConfig(activeConfig);
-      await window.initAliyunCaptcha({
+      let resolveInstance: (() => void) | undefined;
+      const instanceReady = new Promise<void>((resolve) => { resolveInstance = resolve; });
+      const initialized = window.initAliyunCaptcha({
         SceneId: activeConfig.scene_id,
         prefix: activeConfig.prefix,
         region: activeConfig.region || 'cn',
@@ -132,14 +135,22 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
           try { return await verifyRef.current(captchaVerifyParam); } catch { return { captchaResult: false, bizResult: false }; }
         },
         onBizResultCallback: () => undefined,
-        getInstance: (value: CaptchaInstance) => { instanceRef.current = value; },
+        getInstance: (value: CaptchaInstance) => { instanceRef.current = value; resolveInstance?.(); },
         slideStyle: { width: 320, height: 40 },
         language: getLocale() === 'zh-CN' ? 'cn' : 'en',
       });
+      await Promise.race([
+        Promise.all([Promise.resolve(initialized), instanceReady]),
+        new Promise<never>((_, reject) => {
+          readyTimer = window.setTimeout(() => reject(new Error('captcha-init-timeout')), 4000);
+        }),
+      ]);
+      document.getElementById('aliyun-captcha-trigger')?.click();
       return null;
     } catch (reason: unknown) {
       return reason instanceof CaptchaScriptError ? 'auth.captchaSdkError' : 'auth.captchaLoadFailed';
     } finally {
+      if (readyTimer !== undefined) window.clearTimeout(readyTimer);
       setOpening(false);
     }
   }, [ensureConfig]);
