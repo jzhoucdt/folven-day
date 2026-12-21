@@ -494,6 +494,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
               </div>
             </button>
             <div className="rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] divide-y divide-[color:var(--border-hairline)]">
+              <button type="button" onClick={() => requestTask()} className="w-full px-4 py-3.5 flex items-center justify-between text-sm text-[color:var(--text-primary)]">
+                <span className="flex items-center gap-3"><Plus className="w-4 h-4 text-[color:var(--accent)]" /><span>{t('tasks.newTask')}</span></span>
+              </button>
               <button type="button" onClick={toggleDark} className="w-full px-4 py-3.5 flex items-center justify-between text-sm text-[color:var(--text-primary)]">
                 <span className="flex items-center gap-3">{isDark ? <Sun className="w-4 h-4 text-[#F59E0B]" /> : <Moon className="w-4 h-4 text-[color:var(--accent)]" />}<span>{isDark ? t('app.theme.toLight') : t('app.theme.toDark')}</span></span>
                 <span className="text-xs text-[color:var(--text-muted)]">{isDark ? t('app.theme.dark') : t('app.theme.light')}</span>
@@ -519,11 +522,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           </div>
         ) : workspaceView}
       </main>
-      <button type="button" onClick={() => requestTask()} aria-label={t('app.nav.quickTask')}
-        tabIndex={activeTab === 'tasks' || activeTab === 'filters' ? -1 : undefined}
-        className={`${activeTab === 'tasks' || activeTab === 'filters' ? 'invisible pointer-events-none ' : ''}absolute right-4 bottom-[calc(4.7rem+env(safe-area-inset-bottom))] z-20 w-11 h-11 rounded-2xl bg-[color:var(--accent)] text-[color:var(--on-accent)] shadow-lg flex items-center justify-center hover:scale-105 active:scale-95 transition-transform`}>
-        <Plus className="w-5 h-5" />
-      </button>
+      {activeTab === 'calendar' && !mobileMoreOpen && (
+        <button type="button" onClick={() => requestTask()} aria-label={t('app.nav.quickTask')}
+          className="absolute right-4 bottom-[calc(4.7rem+env(safe-area-inset-bottom))] z-20 w-11 h-11 rounded-2xl bg-[color:var(--accent)] text-[color:var(--on-accent)] shadow-lg flex items-center justify-center hover:scale-105 active:scale-95 transition-transform">
+          <Plus className="w-5 h-5" />
+        </button>
+      )}
       <nav aria-label={t('app.nav.mobile')} className="absolute bottom-0 left-0 right-0 h-[calc(3.75rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] z-20 bg-[color:color-mix(in_srgb,var(--surface)_92%,transparent)] backdrop-blur-md border-t border-[color:var(--border-hairline)] grid items-center px-1" style={{ gridTemplateColumns: `repeat(${mobileItems.length + 1}, minmax(0, 1fr))` }}>
         {mobileItems.map(({ id, label, icon: Icon }) => {
           const active = !mobileMoreOpen && activeTab === id;
