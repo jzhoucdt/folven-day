@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { getDeviceKind } from './deviceKind';
+import { getDeviceKind, getSessionDeviceType } from './deviceKind';
+
+describe('getSessionDeviceType', () => {
+  it.each([
+    ['DailyOS Desktop (Windows)', 'windows', 'pc'],
+    ['DailyOS Web (Edge)', 'windows', 'web'],
+    ['DailyOS Android', 'android', 'android'],
+    ['DailyOS CLI', 'linux', 'cli'],
+    ['Folven Day Desktop (macOS)', 'macos', 'pc'],
+    ['Folven Day Web (Chrome)', 'windows', 'web'],
+    ['Folven Day Android', 'android', 'android'],
+    ['Folven Day CLI', 'linux', 'cli'],
+  ] as const)('maps %s (%s) to %s', (deviceName, platform, expected) => {
+    expect(getSessionDeviceType(deviceName, platform)).toBe(expected);
+  });
+});
 
 describe('getDeviceKind', () => {
   it.each([
