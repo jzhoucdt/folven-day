@@ -386,7 +386,10 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const card = (
       <section className="auth-card w-full max-w-sm p-5 sm:p-7">
         <header className="flex items-center gap-3 mb-6">
-          <img src={`${import.meta.env.BASE_URL}icons/folven-mark-ceramic.svg`} alt="" className="size-10 shrink-0 rounded-xl" />
+          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-[color:var(--fv-border-hair)] bg-[color:var(--surface)] p-1.5">
+            <img src={`${import.meta.env.BASE_URL}icons/folven-mark-glyph.svg`} alt="" className="folven-mark-light size-full" />
+            <img src={`${import.meta.env.BASE_URL}icons/folven-mark-glyph-dark.svg`} alt="" className="folven-mark-dark size-full" />
+          </span>
           <h1 id="auth-title" className="min-w-0 flex-1 text-20 font-semibold">{t('suite.idName')}</h1>
           {onClose ? <button type="button" aria-label={t('app.close')} onClick={onClose} className={iconButton}>
             <X className="size-4" aria-hidden />

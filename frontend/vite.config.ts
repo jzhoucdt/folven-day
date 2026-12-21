@@ -11,7 +11,11 @@ import { inlineThemeBoot } from './vite.themeBoot.ts';
 function offlineShell(): Plugin {
   const publicAssets = [
     'manifest.webmanifest', 'favicon.ico', 'icons/png/folven-day/192.png', 'icons/png/folven-day/512.png',
+    'icons/folven-day-favicon-light.svg', 'icons/folven-day-favicon-dark.svg',
     'icons/folven-day-ceramic.svg', 'icons/folven-canvas-ceramic.svg', 'icons/folven-mark-ceramic.svg',
+    'icons/folven-day-glyph.svg', 'icons/folven-day-glyph-dark.svg',
+    'icons/folven-canvas-glyph.svg', 'icons/folven-canvas-glyph-dark.svg',
+    'icons/folven-mark-glyph.svg', 'icons/folven-mark-glyph-dark.svg',
   ];
 
   return {
