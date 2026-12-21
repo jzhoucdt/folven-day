@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build",
+    "check:bundle": "node scripts/check-bundle-split.mjs",
     "check:reminder-css": "node scripts/check-reminder-css.mjs",
     "check:legacy-css": "node scripts/check-legacy-css.mjs",
     "preview": "vite preview"

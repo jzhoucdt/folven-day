@@ -8,6 +8,45 @@ import { demoHtmlMeta } from './vite.demoMeta.ts';
 import { legacyCssCompat } from './vite.cssCompat.ts';
 import { inlineThemeBoot } from './vite.themeBoot.ts';
 
+function collectBootShellFiles(bundle: Record<string, { type: string; isEntry?: boolean; imports?: string[]; viteMetadata?: { importedCss?: Set<string> } }>): {
+  shellFiles: string[];
+  runtimeFiles: string[];
+} {
+  const allFiles = Object.keys(bundle).filter((file) => !file.endsWith('.map'));
+  const shellSet = new Set<string>();
+  const queue: string[] = [];
+
+  for (const file of allFiles) {
+    const output = bundle[file]!;
+    if (file === 'index.html' || file.endsWith('/index.html')) {
+      shellSet.add(file);
+    } else if (output.type === 'chunk' && output.isEntry) {
+      shellSet.add(file);
+      queue.push(file);
+    }
+  }
+
+  // Walk only static imports from entry chunks so lazy view and locale chunks stay out of install precache.
+  while (queue.length > 0) {
+    const current = queue.pop()!;
+    const output = bundle[current];
+    if (!output || output.type !== 'chunk') continue;
+    for (const cssFile of output.viteMetadata?.importedCss ?? []) {
+      if (bundle[cssFile]) shellSet.add(cssFile);
+    }
+    for (const imported of output.imports ?? []) {
+      if (!shellSet.has(imported) && bundle[imported]) {
+        shellSet.add(imported);
+        queue.push(imported);
+      }
+    }
+  }
+
+  const shellFiles = allFiles.filter((file) => shellSet.has(file)).sort();
+  const runtimeFiles = allFiles.filter((file) => !shellSet.has(file)).sort();
+  return { shellFiles, runtimeFiles };
+}
+
 function offlineShell(): Plugin {
   const publicAssets = [
     'manifest.webmanifest', 'favicon.ico', 'icons/png/folven-day/192.png', 'icons/png/folven-day/512.png',
@@ -20,12 +59,15 @@ function offlineShell(): Plugin {
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {
-        const files = Object.keys(bundle).filter((file) => !file.endsWith('.map'));
+        const { shellFiles, runtimeFiles } = collectBootShellFiles(bundle);
         const worker = readFileSync(new URL('./src/service-worker.js', import.meta.url), 'utf8');
         const hash = createHash('sha256').update(worker);
-        for (const file of files.sort()) {
+        for (const file of shellFiles) {
           const output = bundle[file]!;
           hash.update(file).update(output.type === 'asset' ? output.source : output.code);
+        }
+        for (const file of runtimeFiles) {
+          hash.update(file);
         }
         for (const file of publicAssets) {
           hash.update(readFileSync(new URL(`./public/${file}`, import.meta.url)));
@@ -35,7 +77,8 @@ function offlineShell(): Plugin {
           type: 'asset',
           fileName: 'sw.js',
           source: `const revision = ${JSON.stringify(hash.digest('hex').slice(0, 16))};\n`
-            + `const buildFiles = ${JSON.stringify([...files, ...publicAssets])};\n${worker}`,
+            + `const buildFiles = ${JSON.stringify([...shellFiles, ...publicAssets])};\n`
+            + `const runtimeFiles = ${JSON.stringify(runtimeFiles)};\n${worker}`,
         });
       },
     },
@@ -50,7 +93,33 @@ export default defineConfig(({ mode }) => {
     build: {
       target: ['es2020', 'chrome83'],
       cssTarget: 'chrome83',
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-dexie',
+                test: /[\\/]node_modules[\\/]dexie[\\/]/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-motion',
+                test: /[\\/]node_modules[\\/](motion|motion-dom|motion-utils|framer-motion)[\\/]/,
+                priority: 20,
+              },
+            ],
+          },
+        },
+      },
     },
-    test: { environment: 'jsdom' },
+    test: {
+      environment: 'jsdom',
+      setupFiles: ['./src/test/setupI18n.ts'],
+    },
   };
 });
