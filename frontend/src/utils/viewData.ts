@@ -1,4 +1,5 @@
 import { formatDate, formatWeekday, getLocale, t } from '../i18n';
+import { sha256Digest } from '../polyfills';
 import type { DailyFocusStat, FocusLog, Habit, Task } from '../types';
 import type { Attachment, FocusSession, Habit as HabitRecord, HabitCheckin, Subtask, Tag, Task as TaskRecord, TaskComment } from '../types/domain';
 import { formatTaskActivity, localDateTime, taskDay, tagLabel, timezone } from '../features/tasks/taskData';
@@ -111,7 +112,7 @@ export function habitView(habit: HabitRecord, rows: HabitCheckin[], days: Date[]
 }
 
 export async function habitCheckin(habit: HabitRecord, date: string, existing: HabitCheckin | undefined) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`dailyos:habit-checkin:${habit.id}:${date}`));
+  const digest = await sha256Digest(new TextEncoder().encode(`dailyos:habit-checkin:${habit.id}:${date}`));
   const bytes = new Uint8Array(digest).slice(0, 16);
   bytes[6] = (bytes[6]! & 0x0f) | 0x80;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
