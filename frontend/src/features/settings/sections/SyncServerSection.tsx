@@ -1,13 +1,16 @@
+import { liveQuery } from 'dexie';
 import { Check, Cloud, Laptop, Server } from 'lucide-react';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
 import { apiClient, syncEngine } from '../../../runtime';
+import type { SyncConflictItem } from '../../../storage/syncEngine';
 import { exportWorkspaceBackup, importLocalWorkspaceBackup, type BackupFormat } from '../../../storage/workspaceBackup';
 import type { AuthUser } from '../admin/useCurrentUser';
 import { messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { SafeOfflineModal } from '../components/SafeOfflineModal';
 import { caption, field, heading, input, quietButton } from '../styles';
+import { SyncConflictsCard } from './SyncConflictsCard';
 import './sync-server.css';
 
 const modes = [
@@ -26,18 +29,67 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
     const configured = apiClient.getConfiguredBaseUrl?.() ?? '';
     return configured === apiClient.getOfficialBaseUrl?.() ? '' : configured;
   });
+  const [conflicts, setConflicts] = useState<SyncConflictItem[]>([]);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmOffline, setConfirmOffline] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (typeof syncEngine.listSyncConflicts !== 'function') return;
+    const subscription = liveQuery(() => syncEngine.listSyncConflicts()).subscribe({
+      next: (items) => setConflicts(items),
+      error: (reason) => setError(messageFor(reason)),
+    });
+    return () => subscription.unsubscribe();
+  }, [user?.id, mode]);
+
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError('');
+    setNotice('');
     try { await action(); }
     catch (reason) { setError(messageFor(reason)); }
     finally { setBusy(false); }
   };
+
+  const announce = (message: string) => {
+    setNotice(message);
+    notify(message);
+  };
+
+  const syncAfterResolution = async (successMessage: string) => {
+    await syncEngine.pushOutbox();
+    await syncEngine.pullDelta();
+    const remaining = typeof syncEngine.listSyncConflicts === 'function'
+      ? await syncEngine.listSyncConflicts()
+      : [];
+    setConflicts(remaining);
+    if (remaining.length > 0 && successMessage === t('settings.sync.conflicts.resolvedKeep')) {
+      announce(t('settings.sync.conflicts.stillConflicting'));
+      return;
+    }
+    announce(successMessage);
+  };
+
+  const handleKeepLocal = (conflict: SyncConflictItem) => void run(async () => {
+    await syncEngine.keepLocalConflict(conflict.entityType, conflict.entityId);
+    await syncAfterResolution(t('settings.sync.conflicts.resolvedKeep'));
+  });
+
+  const handleUseServer = (conflict: SyncConflictItem) => void run(async () => {
+    await syncEngine.useServerVersion(conflict.entityType, conflict.entityId);
+    await syncAfterResolution(t('settings.sync.conflicts.resolvedServer'));
+  });
+
+  const handleBulkResolve = (strategy: 'keep-local' | 'use-server') => void run(async () => {
+    const result = await syncEngine.resolveAllConflicts(strategy);
+    const message = result.skipped > 0
+      ? t('settings.sync.conflicts.resolvedBulkPartial', { count: result.resolved, skipped: result.skipped })
+      : t('settings.sync.conflicts.resolvedBulk', { count: result.resolved });
+    await syncAfterResolution(message);
+  });
 
   function submitServer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -97,9 +149,17 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
       <button type="button" className={quietButton} disabled={busy} onClick={() => void run(async () => {
         await syncEngine.pushOutbox();
         await syncEngine.pullDelta();
-        notify(t('settings.sync.syncDone'));
+        announce(t('settings.sync.syncDone'));
       })}>{t('settings.sync.syncNow')}</button>
     </SettingsCard>}
+    {conflicts.length > 0 && <SyncConflictsCard
+      conflicts={conflicts}
+      busy={busy}
+      onKeepLocal={handleKeepLocal}
+      onUseServer={handleUseServer}
+      onBulkResolve={handleBulkResolve}
+    />}
+    {notice && <p role="status" className="sync-conflict-notice">{notice}</p>}
     <SettingsCard id="sync-server-backups">
       <h3 id="sync-server-backups" className={heading}>{t('settings.sync.backups')}</h3>
       <p className={caption}>{t('settings.sync.backupDescription')}</p>

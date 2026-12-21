@@ -2,7 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type { SyncEntities, SyncEntityType } from '../types/domain';
 import { db, type DailyOSDB, type OutboxEntry, type SyncMeta, type TaskAttachmentUpload } from './db';
 
-export type LocalSafetyBackupReason = 'pre-snapshot-reconcile' | 'owner-switch' | 'local-merge';
+export type LocalSafetyBackupReason = 'pre-snapshot-reconcile' | 'owner-switch' | 'local-merge' | 'conflict-resolution';
 
 export interface LocalSafetyBackup {
   id: string;

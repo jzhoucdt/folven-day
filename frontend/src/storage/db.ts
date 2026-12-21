@@ -26,7 +26,9 @@ export interface OutboxEntry extends SyncMutation {
   retryCount: number;
   conflictVersion?: number;
   remoteChange?: SyncChange;
+  reason?: string;
   error?: string;
+  payload: (Partial<SyncEntities[SyncEntityType]> & { restore?: boolean }) | null;
 }
 
 export interface SyncMeta {

@@ -22,13 +22,28 @@ type MutationInput<T extends SyncEntityType> = {
 
 interface PushResult {
   clientMutationId: string;
-  status: 'applied' | 'duplicate' | 'conflict' | 'rejected' | 'retry';
+  status: 'applied' | 'duplicate' | 'conflict' | 'rejected' | 'retry' | 'invalid_entity' | 'invalid_op' | 'not_found' | 'mutation_id_conflict' | 'invalid_payload';
   version?: number;
   change?: SyncChange;
   entity?: Record<string, unknown>;
   canonicalEntityId?: string;
   error?: string;
   reason?: string;
+}
+
+export interface SyncConflictItem {
+  entityType: SyncEntityType;
+  entityId: string;
+  head: OutboxEntry;
+  entries: OutboxEntry[];
+  localEntity?: SyncEntities[SyncEntityType];
+  remoteChange?: SyncChange;
+  status: 'conflict' | 'failed';
+  reason?: string;
+  conflictVersion?: number;
+  error?: string;
+  canKeepLocal: boolean;
+  updatedAt: string;
 }
 
 interface SyncEngineOptions {
@@ -79,6 +94,27 @@ function isResyncRequired(error: unknown): boolean {
 
 function isRetryable(error: unknown): boolean {
   return !(error instanceof ApiError) || error.status >= 500 || [408, 425, 429].includes(error.status);
+}
+
+function isServerDeleted(head: OutboxEntry, remoteChange?: SyncChange): boolean {
+  if (head.reason === 'deleted') return true;
+  if (!remoteChange) return false;
+  return remoteChange.op === 'delete' || Boolean(remoteChange.payload.deletedAt);
+}
+
+function effectiveChainOp(entries: OutboxEntry[]): 'upsert' | 'delete' {
+  let op: 'upsert' | 'delete' = entries[0]?.op ?? 'upsert';
+  for (const entry of entries) op = entry.op;
+  return op;
+}
+
+function canKeepLocalConflict(head: OutboxEntry, entries: OutboxEntry[], remoteChange?: SyncChange): boolean {
+  if (head.status === 'failed') return false;
+  const reason = head.reason;
+  if (reason === 'focus_already_active' || reason === 'habit_already_checked_in') return false;
+  const op = effectiveChainOp(entries);
+  if (op === 'delete' && (reason === 'missing' || isServerDeleted(head, remoteChange))) return false;
+  return true;
 }
 
 function toWireMutation({ clientMutationId, entityType, entityId, op, baseVersion, payload, createdAt }: OutboxEntry) {
@@ -379,6 +415,153 @@ export class SyncEngine {
     });
   }
 
+  async listSyncConflicts(): Promise<SyncConflictItem[]> {
+    const entries = await this.db.outbox.orderBy('queueId').toArray();
+    const groups = new Map<string, OutboxEntry[]>();
+    for (const entry of entries) {
+      const key = entityKey(entry);
+      const list = groups.get(key) ?? [];
+      list.push(entry);
+      groups.set(key, list);
+    }
+    const items: SyncConflictItem[] = [];
+    for (const chain of groups.values()) {
+      const head = chain.find((entry) => entry.status === 'conflict' || entry.status === 'failed');
+      if (!head || (head.status !== 'conflict' && head.status !== 'failed')) continue;
+      const remoteChange = chain.reduce<SyncChange | undefined>((acc, entry) => latestChange(acc, entry.remoteChange), undefined);
+      const localEntity = await this.db.entityTable(head.entityType).get(head.entityId);
+      const conflictVersion = remoteChange ? changeVersion(remoteChange) : head.conflictVersion;
+      const lastEntry = chain[chain.length - 1] ?? head;
+      items.push({
+        entityType: head.entityType,
+        entityId: head.entityId,
+        head,
+        entries: chain,
+        localEntity,
+        remoteChange,
+        status: head.status,
+        reason: head.reason,
+        conflictVersion,
+        error: head.error,
+        canKeepLocal: canKeepLocalConflict(head, chain, remoteChange),
+        updatedAt: localEntity?.updatedAt ?? lastEntry.createdAt,
+      });
+    }
+    return items;
+  }
+
+  async keepLocalConflict(entityType: SyncEntityType, entityId: string): Promise<void> {
+    this.assertWorkspace();
+    const table = this.db.entityTable(entityType);
+    let updated = false;
+    await this.db.transaction('rw', table, this.db.outbox, async () => {
+      this.assertWorkspace();
+      const entries = await this.db.outbox.where('[entityType+entityId]').equals([entityType, entityId]).sortBy('queueId');
+      const head = entries.find((entry) => entry.status === 'conflict' || entry.status === 'failed');
+      if (!head) return;
+      const remoteChange = entries.reduce<SyncChange | undefined>((acc, entry) => latestChange(acc, entry.remoteChange), undefined);
+      let op: 'upsert' | 'delete' = entries[0]!.op;
+      let mergedPayload: Record<string, unknown> = {};
+      for (const entry of entries) {
+        if (entry.op === 'upsert') {
+          op = 'upsert';
+          if (entry.payload) mergedPayload = { ...mergedPayload, ...entry.payload };
+        } else {
+          op = 'delete';
+          mergedPayload = {};
+        }
+      }
+      const serverVersion = remoteChange ? changeVersion(remoteChange) : head.conflictVersion;
+      const baseVersion = head.reason === 'missing'
+        ? null
+        : isVersion(serverVersion) ? serverVersion : (head.baseVersion ?? null);
+      if (op === 'upsert') {
+        if (head.reason === 'missing') {
+          const localEntity = await table.get(entityId);
+          if (localEntity) {
+            const { id: _id, version: _version, deletedAt: _deletedAt, ...localFields } = localEntity;
+            mergedPayload = { ...localFields, ...mergedPayload };
+          }
+        }
+        if (isServerDeleted(head, remoteChange)) {
+          mergedPayload = { ...mergedPayload, restore: true };
+        }
+      }
+      await this.db.outbox.bulkDelete(entries.map((entry) => entry.queueId!));
+      await this.db.outbox.add({
+        clientMutationId: crypto.randomUUID(),
+        entityType,
+        entityId,
+        op,
+        baseVersion,
+        payload: op === 'upsert' ? mergedPayload : null,
+        createdAt: new Date().toISOString(),
+        status: 'pending',
+        retryCount: 0,
+      });
+      updated = true;
+    });
+    if (updated) await this.syncNativeOutbox();
+  }
+
+  async useServerVersion(
+    entityType: SyncEntityType,
+    entityId: string,
+    options: { skipBackup?: boolean } = {},
+  ): Promise<void> {
+    this.assertWorkspace();
+    const existingEntries = await this.db.outbox.where('[entityType+entityId]').equals([entityType, entityId]).sortBy('queueId');
+    if (existingEntries.length === 0) return;
+    if (!options.skipBackup) {
+      await createLocalSafetyBackup({ reason: 'conflict-resolution', ownerUserId: this.api.getUserId() }, this.db);
+    }
+    const table = this.db.entityTable(entityType);
+    await this.db.transaction('rw', [this.db.syncMeta, this.db.outbox, table], async () => {
+      this.assertWorkspace();
+      const entries = await this.db.outbox.where('[entityType+entityId]').equals([entityType, entityId]).sortBy('queueId');
+      if (entries.length === 0) return;
+      const remoteChange = entries.reduce<SyncChange | undefined>((acc, entry) => latestChange(acc, entry.remoteChange), undefined);
+      await this.db.outbox.bulkDelete(entries.map((entry) => entry.queueId!));
+      const local = await table.get(entityId);
+      if (remoteChange) {
+        if (remoteChange.op === 'upsert') {
+          await table.put(remoteChange.payload as SyncEntities[typeof entityType]);
+        } else if (local) {
+          await table.put({ ...local, version: remoteChange.version, deletedAt: remoteChange.deletedAt });
+        }
+      } else {
+        if (local && local.version === 0) {
+          await table.delete(entityId);
+        }
+        await this.db.syncMeta.put({ id: 'sync', lastSeq: 0 });
+      }
+    });
+    await this.syncNativeOutbox();
+  }
+
+  async resolveAllConflicts(strategy: 'keep-local' | 'use-server'): Promise<{ resolved: number; skipped: number }> {
+    this.assertWorkspace();
+    const conflicts = await this.listSyncConflicts();
+    if (conflicts.length === 0) return { resolved: 0, skipped: 0 };
+    await createLocalSafetyBackup({ reason: 'conflict-resolution', ownerUserId: this.api.getUserId() }, this.db);
+    let resolved = 0;
+    let skipped = 0;
+    for (const conflict of conflicts) {
+      if (strategy === 'keep-local') {
+        if (!conflict.canKeepLocal) {
+          skipped += 1;
+          continue;
+        }
+        await this.keepLocalConflict(conflict.entityType, conflict.entityId);
+        resolved += 1;
+      } else {
+        await this.useServerVersion(conflict.entityType, conflict.entityId, { skipBackup: true });
+        resolved += 1;
+      }
+    }
+    return { resolved, skipped };
+  }
+
   private async pullSnapshot(signal?: AbortSignal): Promise<void> {
     const snapshot = await this.api.request<{ entities: Record<string, unknown[]>; latest_seq?: number; last_seq?: number }>(
       `${syncPath}/snapshot`, { cache: 'no-store', signal },
@@ -504,11 +687,12 @@ export class SyncEngine {
             }
             continue;
           } else if (result && (result.status === 'conflict' ||
-              ['invalid_entity', 'invalid_op', 'not_found', 'mutation_id_conflict'].includes(result.status))) {
+              ['invalid_entity', 'invalid_op', 'not_found', 'mutation_id_conflict', 'invalid_payload'].includes(result.status))) {
             await this.db.outbox.update(entry.queueId!, {
               status: result.status === 'conflict' ? 'conflict' : 'failed',
               conflictVersion: result.version ?? (result.change && changeVersion(result.change)),
               remoteChange: latestChange(entry.remoteChange, result.change),
+              reason: result.reason ?? (result.status === 'conflict' ? undefined : result.status),
               error: result.error,
             });
             continue;
