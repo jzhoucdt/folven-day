@@ -712,7 +712,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       <div className="text-15 font-semibold tracking-tight text-[color:var(--text-primary)] truncate group-hover:text-[color:var(--accent)] transition-colors">
                         {greeting.headline}
                       </div>
-                      <div className="text-11 text-[#8C8880] dark:text-[#8E8A82] truncate mt-0.5">
+                      <div className="text-11 text-[color:var(--text-muted)] truncate mt-0.5">
                         {greeting.subtitle}
                       </div>
                     </button>
@@ -795,7 +795,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                             className={`w-4 h-4 shrink-0 ${
                               active
                                 ? 'text-[color:var(--accent)]'
-                                : 'text-[#8C8880] dark:text-[#7D7A73]'
+                                : 'text-[color:var(--text-muted)]'
                             }`}
                           />
                           <span className="truncate">{item.label}</span>
@@ -927,7 +927,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   return (
     <div className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
       <a href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById('workspace')?.focus(); }}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-white focus:p-2 focus:text-[color:var(--text-primary)]">{t('app.nav.skip')}</a>
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-[color:var(--accent)] focus:p-2 focus:text-[color:var(--on-accent)]">{t('app.nav.skip')}</a>
       {!isMobile && <WindowControls />}
       {(announcements.length > 0 || (connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt)) && <div className="shrink-0 grid gap-1.5 px-3 pt-2">
         {announcements.length > 0 && <AnnouncementBanner announcements={announcements} />}
@@ -1000,7 +1000,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   setDeletingProject(null);
                 }).catch(report);
               }}
-              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--priority-high)_40%,transparent)] active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
+              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-[color:var(--on-danger)] text-xs font-medium hover:opacity-90 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--priority-high)_40%,transparent)] active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
           </div>
         </div>}
       </HalfSheet>
@@ -1033,7 +1033,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   setDeletingTag(null);
                 }).catch(report);
               }}
-              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--priority-high)_40%,transparent)] active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
+              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-[color:var(--on-danger)] text-xs font-medium hover:opacity-90 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--priority-high)_40%,transparent)] active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
           </div>
         </div>}
       </HalfSheet>
