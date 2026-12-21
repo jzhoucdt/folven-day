@@ -43,7 +43,8 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
   useCloseTopOverlay(!docked && drawerOpen && form === null, () => setDrawerOpen(false));
 
   const visible = habits.filter((habit) => Boolean(habit.archived) === (tab === 'archived'));
-  const selected = visible.find((habit) => habit.id === selectedId) ?? (docked ? visible[0] : undefined);
+  const showSplit = docked && visible.length > 0;
+  const selected = visible.find((habit) => habit.id === selectedId) ?? (showSplit ? visible[0] : undefined);
 
   const select = (id: string) => { setSelectedId(id); setDrawerOpen(true); };
   const archive = (habit: Habit) => { onSetArchived(habit.id, !habit.archived); setDrawerOpen(false); };
@@ -57,13 +58,15 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
 
   return (
     <div className={`flex-1 flex h-full min-w-0 ${isMobile ? 'pb-20' : ''}`}>
-      <div className={`flex-1 min-w-0 overflow-y-auto ${isMobile ? 'px-4 pt-3 pb-6' : 'px-7 py-6'} ${docked ? 'max-w-[460px] border-r border-[color:var(--border-hairline)]' : ''}`}>
-        <HabitListPane habits={visible} days={days} checkins={checkins} selectedId={selected?.id ?? null} tab={tab}
-          onTab={(next) => { setTab(next); setSelectedId(null); }} onSelect={select} onToggleDate={onToggleDate}
-          onAdd={() => setForm({})} />
+      <div className={`flex-1 min-w-0 overflow-y-auto ${isMobile ? 'px-4 pt-3 pb-6' : 'px-7 py-6'} ${showSplit ? 'max-w-[460px] border-r border-[color:var(--border-hairline)]' : ''}`}>
+        <div className={visible.length === 0 ? 'max-w-xl mx-auto w-full' : undefined}>
+          <HabitListPane habits={visible} days={days} checkins={checkins} selectedId={selected?.id ?? null} tab={tab}
+            onTab={(next) => { setTab(next); setSelectedId(null); }} onSelect={select} onToggleDate={onToggleDate}
+            onAdd={() => setForm({})} />
+        </div>
       </div>
 
-      {docked && (
+      {showSplit && (
         <div className="flex-1 min-w-0 overflow-y-auto bg-[#FAFAFA]/60 dark:bg-[#1C1B19]">
           {selected ? detail() : (
             <div className="h-full flex items-center justify-center text-sm text-[color:var(--text-muted)]">{t('views.habits.selectHabit')}</div>

@@ -2,6 +2,7 @@ import { useI18n } from '../i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, GripVertical, Plus, RotateCcw, Settings2, Undo2, X } from 'lucide-react';
 import { useFlipList } from '../lib/useFlipList';
+import type { SyncMode } from '../lib/apiClient';
 import type { CustomList, FocusLog, Habit, Task } from '../types';
 import type { HabitCheckin, StatsWidgetConfig, StatsWidgetType } from '../types/domain';
 import { BarWidget, DonutWidget, HeatmapWidget, KpiWidget } from '../features/stats/StatsWidgets';
@@ -18,6 +19,7 @@ interface StatsViewProps {
   checkins: HabitCheckin[];
   now: Date;
   isMobile?: boolean;
+  syncMode?: SyncMode;
   /** Canvas synced through user_preferences.prefs_json.statsCanvas. */
   savedCanvas?: StatsWidgetConfig[];
   onSaveCanvas?: (canvas: StatsWidgetConfig[]) => void;
@@ -27,7 +29,7 @@ const toolBtn = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs
 const iconBtn = 'p-1.5 rounded-lg text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] hover:text-[color:var(--text-primary)] disabled:opacity-30 disabled:pointer-events-none transition-colors';
 
 export const StatsView: React.FC<StatsViewProps> = ({
-  tasks, habits, focusLogs, customLists, checkins, now, isMobile = false, savedCanvas, onSaveCanvas,
+  tasks, habits, focusLogs, customLists, checkins, now, isMobile = false, syncMode, savedCanvas, onSaveCanvas,
 }) => {
   const { t } = useI18n();
   const [canvas, setCanvas] = useState<StatsWidgetConfig[]>(() => loadLocalCanvas() ?? normalizeCanvas(savedCanvas) ?? defaultCanvas());
@@ -143,7 +145,9 @@ export const StatsView: React.FC<StatsViewProps> = ({
       <div className="flex flex-wrap items-start justify-between gap-3 mb-5 shrink-0">
         <div>
           <h1 className="text-22 font-semibold tracking-tight text-[color:var(--text-primary)]">{t('views.stats.reports')}</h1>
-          <p className="text-13 text-[color:var(--text-secondary)] mt-0.5">{t('views.stats.description')}</p>
+          <p className="text-13 text-[color:var(--text-secondary)] mt-0.5">
+            {syncMode === 'local' ? t('views.stats.descriptionLocal') : t('views.stats.description')}
+          </p>
         </div>
         <div className="relative flex items-center gap-2">
           <button type="button" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((open) => !open)}
