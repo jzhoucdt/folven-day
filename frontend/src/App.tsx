@@ -390,6 +390,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           checkins={data.checkins}
           now={now}
           isMobile={isMobile}
+          syncMode={syncMode}
+          onNavigate={setActiveTab}
           savedCanvas={preferences.statsCanvas}
           onSaveCanvas={(canvas) => { void updatePreferences({ statsCanvas: canvas }).catch(report); }}
         />

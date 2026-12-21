@@ -71,7 +71,6 @@ pub fn run() {
 
     let app = builder
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -98,7 +97,6 @@ pub fn run() {
             updater::check_desktop_update,
             updater::predownload_desktop_update,
             updater::install_predownloaded_update,
-            updater::check_for_updates,
             updater::open_trusted_release_url,
             updater::open_external_action_url
         ])
