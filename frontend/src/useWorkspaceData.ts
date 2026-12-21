@@ -1,9 +1,9 @@
-import { t } from './i18n';
-import { useEffect, useRef, useState } from 'react';
+import { t, useI18nStore } from './i18n';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient, db, describeError, syncEngine, useEntities, useTaskEntities, useUserId } from './runtime';
 import { currentDate, logTaskStatusActivity, nextSortOrder, tagLabel, taskDraft } from './features/tasks/taskData';
 import { emptyTaskRange, rescheduleTaskDay, timingPatch } from './features/tasks/taskTiming';
-import { dayKey, habitCheckin, habitView, priorities, recentDays, toTaskView } from './utils/viewData';
+import { createHabitViewIndex, createTaskViewIndex, dayKey, habitCheckin, habitView, priorities, recentDays, toTaskView } from './utils/viewData';
 import { encodeSchedule, type HabitSchedule } from './features/habits/habitSchedule';
 import type { DateTimeRangeValue } from './components/DateTimeRangeSheet';
 import type { ProjectPlacement } from './components/ProjectFormDialog';
@@ -38,6 +38,7 @@ function mapRecordsSafely<TInput extends { id?: unknown }, TOutput>(
 
 export function useWorkspaceData(now: Date) {
   const userId = useUserId();
+  const locale = useI18nStore((state) => state.locale);
   const database = db;
   const sync = syncEngine;
   const workspace = apiClient.getWorkspaceKey();
@@ -48,32 +49,68 @@ export function useWorkspaceData(now: Date) {
     return sync.enqueueMutation({ entityType, entityId, op: 'delete' });
   }
   const { entities: taskEntities, ready: tasksReady } = useTaskEntities();
-  const records = [...taskEntities].sort((a, b) => (a?.sortOrder ?? 0) - (b?.sortOrder ?? 0));
-  const projects = [...useEntities('project')].sort((a, b) => (a?.sortOrder ?? 0) - (b?.sortOrder ?? 0));
+  const projectEntities = useEntities('project');
   const tags = useEntities('tag');
   const subtasks = useEntities('subtask');
   const comments = useEntities('taskComment');
   const attachments = useEntities('attachment');
   const filters = useEntities('smartFilter');
-  const allHabitRecords = [...useEntities('habit')].sort((a, b) => (a?.sortOrder ?? 0) - (b?.sortOrder ?? 0));
-  const habitRecords = allHabitRecords.filter((habit) => !habit?.archivedAt);
+  const habitEntities = useEntities('habit');
   const checkins = useEntities('habitCheckin');
   const [notice, setNotice] = useState('');
-  const habitDays = recentDays(now, 7);
-  const skippedRecords: SkippedRecord[] = [];
-  const allHabits = mapRecordsSafely(allHabitRecords, 'habit', (habit) => habitView(habit, checkins, habitDays), skippedRecords);
-  const habits = allHabits.filter((habit) => !habit.archived);
-  const tasks = mapRecordsSafely(records, 'task', (task) => toTaskView(task, tags, subtasks, comments, attachments, now), skippedRecords);
-  const customLists = projects.map(({ id, name, colorHex }) => ({ id, name, color: colorHex ?? '#5E8BC7', description: '' }));
-  const tagColors = Object.fromEntries(
-    tags.filter((tag) => Boolean(tag?.colorHex) && typeof tag?.name === 'string')
-      .map(({ name, colorHex }) => [tagLabel(name), colorHex!]),
+
+  const records = useMemo(() => [...taskEntities].sort((a, b) => (a?.sortOrder ?? 0) - (b?.sortOrder ?? 0)), [taskEntities]);
+  const projects = useMemo(() => [...projectEntities].sort((a, b) => (a?.sortOrder ?? 0) - (b?.sortOrder ?? 0)), [projectEntities]);
+  const allHabitRecords = useMemo(() => [...habitEntities].sort((a, b) => (a?.sortOrder ?? 0) - (b?.sortOrder ?? 0)), [habitEntities]);
+  const habitRecords = useMemo(() => allHabitRecords.filter((habit) => !habit?.archivedAt), [allHabitRecords]);
+
+  const todayKey = dayKey(now);
+  const dayAnchor = useMemo(() => new Date(`${todayKey}T12:00:00`), [todayKey]);
+  const habitDays = useMemo(() => recentDays(dayAnchor, 7), [dayAnchor]);
+
+  const { allHabits, skippedHabits } = useMemo(() => {
+    const skipped: SkippedRecord[] = [];
+    const index = createHabitViewIndex(checkins, habitDays);
+    const items = mapRecordsSafely(
+      allHabitRecords,
+      'habit',
+      (habit) => habitView(habit, checkins, habitDays, index),
+      skipped,
+    );
+    return { allHabits: items, skippedHabits: skipped };
+  }, [allHabitRecords, checkins, habitDays, locale]);
+
+  const habits = useMemo(() => allHabits.filter((habit) => !habit.archived), [allHabits]);
+
+  const { tasks, skippedTasks } = useMemo(() => {
+    const skipped: SkippedRecord[] = [];
+    const index = createTaskViewIndex(tags, subtasks, comments, attachments, dayAnchor);
+    const items = mapRecordsSafely(
+      records,
+      'task',
+      (task) => toTaskView(task, tags, subtasks, comments, attachments, dayAnchor, index),
+      skipped,
+    );
+    return { tasks: items, skippedTasks: skipped };
+  }, [records, tags, subtasks, comments, attachments, dayAnchor, locale]);
+
+  const customLists = useMemo(
+    () => projects.map(({ id, name, colorHex }) => ({ id, name, color: colorHex ?? '#5E8BC7', description: '' })),
+    [projects],
+  );
+  const tagColors = useMemo(
+    () => Object.fromEntries(
+      tags.filter((tag) => Boolean(tag?.colorHex) && typeof tag?.name === 'string')
+        .map(({ name, colorHex }) => [tagLabel(name), colorHex!]),
+    ),
+    [tags],
   );
 
+  const skippedRecords = useMemo(() => [...skippedHabits, ...skippedTasks], [skippedHabits, skippedTasks]);
   const warnedSkippedRef = useRef<Set<string>>(new Set());
   const lastSkippedSignatureRef = useRef('');
   const skippedCount = skippedRecords.length;
-  const skippedSignature = skippedRecords.map((item) => item.key).sort().join(',');
+  const skippedSignature = useMemo(() => skippedRecords.map((item) => item.key).sort().join(','), [skippedRecords]);
 
   useEffect(() => {
     for (const item of skippedRecords) {
@@ -89,7 +126,7 @@ export function useWorkspaceData(now: Date) {
       lastSkippedSignatureRef.current = skippedSignature;
       setNotice(t('workspace.malformedRecordsSkipped', { count: skippedCount }));
     }
-  }, [skippedCount, skippedSignature]);
+  }, [skippedRecords, skippedCount, skippedSignature]);
 
   function report(error: unknown) {
     setNotice(describeError(error));
