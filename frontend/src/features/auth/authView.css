@@ -1,11 +1,15 @@
-.auth-dialog {
+dialog.auth-dialog[open] {
   position: fixed;
-  inset: 0;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
   box-sizing: border-box;
   width: min(24rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem);
-  margin: auto;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: var(--fv-r-lg);
@@ -36,26 +40,10 @@
   max-width: none;
 }
 
-.auth-primary {
-  background: var(--fv-accent-fill);
-  color: var(--fv-accent-text-on);
-}
-
-.auth-primary:hover:not(:disabled) {
-  background: var(--fv-accent-fill-hover);
-}
-
 .auth-icon-button {
   display: grid;
   width: 2rem;
   height: 2rem;
   flex: none;
   place-items: center;
-  border-radius: var(--fv-r-sm);
-  color: var(--fv-ink-secondary);
-}
-
-.auth-icon-button:hover {
-  background: var(--fv-bg-subtle);
-  color: var(--fv-ink-primary);
 }
