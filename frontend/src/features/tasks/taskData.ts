@@ -11,23 +11,45 @@ export const priorityOptions = [
 
 export const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+const localDateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getLocalDateTimeFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = localDateTimeFormatters.get(timeZone);
+  if (formatter) return formatter;
+  const options: Intl.DateTimeFormatOptions = {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  };
+  try {
+    formatter = new Intl.DateTimeFormat('en-US', options);
+  } catch {
+    formatter = localDateTimeFormatters.get(timezone) ?? new Intl.DateTimeFormat('en-US', { ...options, timeZone: timezone });
+    localDateTimeFormatters.set(timezone, formatter);
+  }
+  if (localDateTimeFormatters.size >= 32) localDateTimeFormatters.clear();
+  localDateTimeFormatters.set(timeZone, formatter);
+  return formatter;
+}
+
 export function localDateTime(iso: string | null, timeZone = timezone): string {
   if (!iso) return '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  const options: Intl.DateTimeFormatOptions = {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  };
-  let parts: Intl.DateTimeFormatPart[];
-  try {
-    parts = new Intl.DateTimeFormat('en-US', options).formatToParts(date);
-  } catch {
-    parts = new Intl.DateTimeFormat('en-US', { ...options, timeZone: timezone }).formatToParts(date);
+  const parts = getLocalDateTimeFormatter(timeZone).formatToParts(date);
+  let year = '';
+  let month = '';
+  let day = '';
+  let hour = '';
+  let minute = '';
+  for (const part of parts) {
+    if (part.type === 'year') year = part.value;
+    else if (part.type === 'month') month = part.value;
+    else if (part.type === 'day') day = part.value;
+    else if (part.type === 'hour') hour = part.value;
+    else if (part.type === 'minute') minute = part.value;
   }
-  const value = (part: Intl.DateTimeFormatPartTypes) => parts.find(({ type }) => type === part)?.value;
-  return `${value('year')}-${value('month')}-${value('day')}T${value('hour')}:${value('minute')}`;
+  return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
 export function toIso(value: string): string | null {

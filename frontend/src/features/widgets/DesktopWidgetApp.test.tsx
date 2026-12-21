@@ -52,7 +52,7 @@ function makeTodayTask(title: string): Task {
     isAllDay: true,
     startAt: null,
     endAt: null,
-    dueAt: `${today}T12:00:00Z`,
+    dueAt: today,
     completedAt: null,
     timezone: null,
     rrule: null,
