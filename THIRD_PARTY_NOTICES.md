@@ -111,7 +111,6 @@ Python ≥ 3.11. `dailyos-cli` is packaged under `cli/` and installed independen
 | `serde_json` | Runtime — JSON serialization | `1` (locked 1.0.154) | MIT OR Apache-2.0 | [github.com/serde-rs/json](https://github.com/serde-rs/json) |
 | `tauri` | Runtime — desktop application framework and shell | `2` (locked 2.12.7) | Apache-2.0 OR MIT | [github.com/tauri-apps/tauri](https://github.com/tauri-apps/tauri) |
 | `tauri-plugin-autostart` | Runtime — launch-at-login integration | `2` (locked 2.7.0) | Apache-2.0 OR MIT | [github.com/tauri-apps/plugins-workspace](https://github.com/tauri-apps/plugins-workspace) |
-| `tauri-plugin-dialog` | Runtime — native file and message dialogs | `2` (locked 2.8.4) | Apache-2.0 OR MIT | [github.com/tauri-apps/plugins-workspace](https://github.com/tauri-apps/plugins-workspace) |
 | `tauri-plugin-http` | Runtime — native HTTP client bridge | `2` (locked 2.9.0) | Apache-2.0 OR MIT | [github.com/tauri-apps/plugins-workspace](https://github.com/tauri-apps/plugins-workspace) |
 | `tauri-plugin-notification` | Runtime — native desktop notifications | `2` (locked 2.8.1) | Apache-2.0 OR MIT | [github.com/tauri-apps/plugins-workspace](https://github.com/tauri-apps/plugins-workspace) |
 | `tauri-plugin-updater` | Runtime — in-app update mechanism | `2.14` (locked 2.14.1) | Apache-2.0 OR MIT | [github.com/tauri-apps/plugins-workspace](https://github.com/tauri-apps/plugins-workspace) |
