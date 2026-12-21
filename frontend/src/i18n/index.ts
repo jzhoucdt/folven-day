@@ -218,6 +218,39 @@ export function initializeI18n(title: MessageKey = 'app.title'): () => void {
   };
 }
 
+export type DateFormatPreset = 'day' | 'shortDateTime' | 'monthYear' | 'weekdayLong' | 'weekdayShort' | 'weekdayNarrow';
+
+const datePresetOptions: Record<DateFormatPreset, Intl.DateTimeFormatOptions> = {
+  day: { month: 'long', day: 'numeric', weekday: 'short' },
+  shortDateTime: { dateStyle: 'short', timeStyle: 'short' },
+  monthYear: { year: 'numeric', month: 'long' },
+  weekdayLong: { weekday: 'long' },
+  weekdayShort: { weekday: 'short' },
+  weekdayNarrow: { weekday: 'narrow' },
+};
+
+const presetFormatters: Record<ResolvedLocale, Partial<Record<DateFormatPreset, Intl.DateTimeFormat>>> = {
+  'zh-CN': {},
+  'en-US': {},
+};
+
+const weekdayPresets = {
+  long: 'weekdayLong',
+  short: 'weekdayShort',
+  narrow: 'weekdayNarrow',
+} as const;
+
+export function formatDatePreset(date: Date | number, preset: DateFormatPreset): string {
+  const locale = getIntlLocale();
+  const cache = presetFormatters[locale];
+  let formatter = cache[preset];
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, datePresetOptions[preset]);
+    cache[preset] = formatter;
+  }
+  return formatter.format(date);
+}
+
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
 export function formatDate(date: Date | number, options?: Intl.DateTimeFormatOptions): string {
@@ -233,11 +266,11 @@ export function formatDate(date: Date | number, options?: Intl.DateTimeFormatOpt
 }
 
 export function formatWeekday(date: Date | number, width: 'long' | 'short' | 'narrow' = 'short'): string {
-  return formatDate(date, { weekday: width });
+  return formatDatePreset(date, weekdayPresets[width]);
 }
 
 export function formatMonthYear(date: Date | number): string {
-  return formatDate(date, { year: 'numeric', month: 'long' });
+  return formatDatePreset(date, 'monthYear');
 }
 
 export function formatRelativeDate(value: number, unit: Intl.RelativeTimeFormatUnit): string {

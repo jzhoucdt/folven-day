@@ -33,7 +33,7 @@ from app.services.lunar_holiday import date_metadata
 from app.services.reminders import default_reminder_offsets
 from app.services.sync_engine import (
     TaskStatus, acquire_user_sync_lock, commit_changes, commit_entity, find_active_focus,
-    find_habit_checkin, habit_checkin_id, normalize_task_completion, record_change, record_task_recurrence,
+    find_habit_checkin, find_or_prepare_habit_checkin, normalize_task_completion, record_change, record_task_recurrence,
 )
 from app.services.time_preferences import (
     DEFAULT_TIMEZONE, TIME_PREFERENCE_KEYS, active_hours, time_zone as _time_zone, validate_time_preferences,
@@ -1430,14 +1430,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
                 return {"error": "habit_archived"}
             checkin = await find_habit_checkin(session, principal.user_id, habit.id, day)
             if checkin is None:
-                checkin_id = habit_checkin_id(habit.id, day)
-                checkin = await session.get(HabitCheckin, checkin_id)
-                if checkin is None:
-                    checkin = HabitCheckin(id=checkin_id, user_id=principal.user_id, habit_id=habit.id, checkin_date=day)
-                    session.add(checkin)
-                else:
-                    checkin.deleted_at = None
-                    _bump(checkin)
+                checkin = await find_or_prepare_habit_checkin(session, principal.user_id, habit.id, day)
             else:
                 _bump(checkin)
             checkin.count, checkin.note, checkin.timezone = count, note, zone.key
