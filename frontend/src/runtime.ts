@@ -10,6 +10,7 @@ import { reconcileAndroidReminders, scheduleForegroundReminders, taskReminders }
 import type { ReminderStyle } from './native/reminderChannel';
 import { reminderNotificationBody, taskReminderTiming } from './native/reminderTiming';
 import { db } from './storage/db';
+import { isIndexedDbStorageError, reportStorageError } from './storage/idbResilience';
 import { LOCAL_USER_ID } from './storage/localWorkspace';
 import { syncEngine } from './storage/syncEngine';
 import { useAppearanceStore } from './theme/appearanceStore';
@@ -137,13 +138,17 @@ export function startNativeWorkspace(userId: string): () => void {
     reminderSignature = signature;
   }).catch((error: unknown) => {
     console.error('DailyOS widget or reminder update failed', error);
+    if (isIndexedDbStorageError(error)) reportStorageError(error, database.name);
   });
   const subscription = liveQuery(async () => userId ? Promise.all([
     database.tasks.where('userId').equals(userId).toArray(),
     database.focusSessions.where('userId').equals(userId).toArray(),
   ]) : []).subscribe({
     next: () => { void refresh(); },
-    error: (error: unknown) => console.error('DailyOS native data subscription failed', error),
+    error: (error: unknown) => {
+      console.error('DailyOS native data subscription failed', error);
+      if (isIndexedDbStorageError(error)) reportStorageError(error, database.name);
+    },
   });
   const dateCheck = setInterval(refresh, 60_000);
   const stopLocaleSubscription = useI18nStore.subscribe((state, previous) => {
@@ -186,7 +191,10 @@ function useEntitySnapshot<T extends SyncEntityType>(entityType: T, initialSyncC
             owned.userId === userId || (userId === LOCAL_USER_ID && !owned.userId && owned.version === 0)) && !owned.deletedAt;
         }),
       }),
-      error: (error: unknown) => console.error('DailyOS local data subscription failed', error),
+      error: (error: unknown) => {
+        console.error('DailyOS local data subscription failed', error);
+        if (isIndexedDbStorageError(error)) reportStorageError(error, db.name);
+      },
     });
     return () => subscription.unsubscribe();
   }, [entityType, initialSyncComplete, table, userId]);
@@ -209,14 +217,24 @@ export function usePreferences(): UserPreferences {
     setPreferences(toPreferenceRecord(userId));
     if (!userId) return;
     const refreshLocal = () => {
-      void database.userPreferences.get(userId).then((saved) => { if (active && saved) setPreferences(saved); });
+      void database.userPreferences.get(userId)
+        .then((saved) => { if (active && saved) setPreferences(saved); })
+        .catch((error: unknown) => {
+          console.error('DailyOS failed to refresh local preferences', error);
+          reportStorageError(error, database.name);
+        });
     };
     globalThis.addEventListener(preferenceEvent, refreshLocal);
     void (async () => {
-      const cached = await database.userPreferences.get(userId);
-      if (active && cached) {
-        setPreferences(cached);
-        useAppearanceStore.getState().applyAppearancePreferences(cached);
+      try {
+        const cached = await database.userPreferences.get(userId);
+        if (active && cached) {
+          setPreferences(cached);
+          useAppearanceStore.getState().applyAppearancePreferences(cached);
+        }
+      } catch (error) {
+        console.error('DailyOS failed to read cached preferences', error);
+        reportStorageError(error, database.name);
       }
       if (!active || userId !== apiClient.getUserId()) return;
       try {
@@ -224,7 +242,12 @@ export function usePreferences(): UserPreferences {
         if (!active) return;
         const pending = readPendingPreferences(apiClient.getWorkspaceKey());
         const remote = toPreferenceRecord(userId, { ...response.prefs_json, ...pending } as Partial<UserPreferences>, response.version);
-        await database.userPreferences.put(remote);
+        try {
+          await database.userPreferences.put(remote);
+        } catch (error) {
+          console.error('DailyOS failed to persist synced preferences', error);
+          reportStorageError(error, database.name);
+        }
         if (!active) return;
         setPreferences(remote);
         useAppearanceStore.getState().applyAppearancePreferences(remote);

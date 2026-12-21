@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import { demoLocalKey } from '../demo/demoMode';
+import { safeLocalStorage } from '../lib/safeStorage';
 import type { UserPreferences } from '../types/domain';
 
 export const appearanceStorageKey = demoLocalKey('dailyos-appearance');
@@ -20,6 +21,7 @@ export const useAppearanceStore = create<AppearanceStore>()(
     }),
     {
       name: appearanceStorageKey,
+      storage: createJSONStorage(() => safeLocalStorage),
       partialize: ({ theme, sleepModeEnabled }) => ({ theme, sleepModeEnabled }),
       merge: (persisted, current) => {
         const saved = persisted as Partial<AppearancePreferences> | undefined;

@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import { isDemoMode } from '../demo/demoMode';
 import { apiClient } from '../lib/apiClient';
+import { reportStorageError } from './idbResilience';
 import type {
   Attachment,
   FocusSession,
@@ -109,6 +110,12 @@ export class DailyOSDB extends Dexie {
       habit: this.habits,
       habitCheckin: this.habitCheckins,
     };
+
+    this.on('blocked', () => {
+      const error = new Error('IndexedDB database upgrade or open is blocked by another connection.');
+      error.name = 'BlockedError';
+      reportStorageError(error, this.name);
+    });
   }
 
   entityTable<T extends SyncEntityType>(entityType: T): Table<SyncEntities[T], string> {

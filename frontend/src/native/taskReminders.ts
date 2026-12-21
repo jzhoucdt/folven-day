@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { safeLocalStorage } from '../lib/safeStorage';
 import type { Task } from '../types/domain';
 import { splitReminderOffsets } from '../features/tasks/reminderMeta';
 import { cancelTaskNotification, scheduleTaskNotification } from './androidBridge';
@@ -43,9 +44,17 @@ export function reconcileAndroidReminders(reminders: Reminder[]): Promise<void> 
 }
 
 async function updateAndroidReminders(reminders: Reminder[]): Promise<void> {
-  const previous = JSON.parse(localStorage.getItem(reminderKey) ?? '{}') as Record<string, string>;
+  let previous: Record<string, string> = {};
+  try {
+    const parsed: unknown = JSON.parse(safeLocalStorage.getItem(reminderKey) ?? '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      previous = parsed as Record<string, string>;
+    }
+  } catch {
+    previous = {};
+  }
   const nextIds = new Set(reminders.map(({ id }) => id));
-  const save = () => localStorage.setItem(reminderKey, JSON.stringify(previous));
+  const save = () => safeLocalStorage.setItem(reminderKey, JSON.stringify(previous));
   const cancel = async (id: string) => {
     await cancelTaskNotification(id);
     delete previous[id];

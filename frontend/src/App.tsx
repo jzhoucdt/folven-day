@@ -44,12 +44,23 @@ import { deliverWebTaskReminder } from './native/webNotifications';
 import { VersionHintBanner } from './components/VersionHintBanner';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
 import { CloudSyncRestrictedBanner } from './components/CloudSyncRestrictedBanner';
+import { StorageRecoveryScreen } from './components/StorageRecoveryScreen';
 import type { CloudSyncRestriction } from './lib/serverActionError';
+import { safeLocalStorage } from './lib/safeStorage';
 import { useActiveAnnouncements } from './lib/useActiveAnnouncements';
 import { ReminderLayer } from './components/ReminderLayer';
 import { DesktopUpdatePill } from './components/DesktopUpdatePill';
 import { useFlipList } from './lib/useFlipList';
 import { apiClient, db, deleteEntity, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncEngine, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
+import {
+  continueInEphemeralMode,
+  ensureDatabaseReady,
+  isIndexedDbStorageError,
+  reportStorageError,
+  resetLocalDatabaseAfterConfirmation,
+  retryDatabaseOpen,
+  useStorageHealth,
+} from './storage/idbResilience';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
@@ -77,10 +88,16 @@ function useSyncStatus(userId: string, connected: boolean) {
   const [counts, setCounts] = useState({ pending: 0, conflicts: 0 });
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
-    const subscription = liveQuery(() => db.outbox.toArray()).subscribe({ next: (entries) => setCounts({
-      pending: entries.filter((entry) => entry.status === 'pending').length,
-      conflicts: entries.filter((entry) => entry.status === 'conflict' || entry.status === 'failed').length,
-    }) });
+    const subscription = liveQuery(() => db.outbox.toArray()).subscribe({
+      next: (entries) => setCounts({
+        pending: entries.filter((entry) => entry.status === 'pending').length,
+        conflicts: entries.filter((entry) => entry.status === 'conflict' || entry.status === 'failed').length,
+      }),
+      error: (error: unknown) => {
+        console.error('DailyOS outbox subscription failed', error);
+        if (isIndexedDbStorageError(error)) reportStorageError(error, db.name);
+      },
+    });
     return () => subscription.unsubscribe();
   }, [userId]);
   useEffect(() => {
@@ -122,7 +139,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const settingsSection = mobileHistory?.page === 'settings-detail' ? mobileHistory.section : syncRoute ? 'syncServer' : null;
   const isTaskWorkspace = activeTab === 'tasks' || activeTab === 'filters';
   const [activeList, setActiveList] = useState<ListId>('today');
-  const [welcomeDismissed, setWelcomeDismissed] = useState(() => localStorage.getItem(welcomeDismissedKey) === '1');
+  const [welcomeDismissed, setWelcomeDismissed] = useState(() => safeLocalStorage.getItem(welcomeDismissedKey) === '1');
   const [authServer, setAuthServer] = useState<string | null>(null);
   const closeAuth = useCallback(() => setAuthServer(null), []);
   useCloseTopOverlay(authServer !== null, closeAuth);
@@ -445,7 +462,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           syncMode={syncMode} isSyncHydrating={!inDemoShell && !data.tasksReady}
           onOpenSync={openSyncSettings}
           showWelcome={activeTab === 'tasks' && !inDemoShell && !welcomeDismissed && !activeFilter && openTasks.length === 0 && (activeList === 'today' || activeList === 'inbox')}
-          onDismissWelcome={() => { localStorage.setItem(welcomeDismissedKey, '1'); setWelcomeDismissed(true); }} />
+          onDismissWelcome={() => { safeLocalStorage.setItem(welcomeDismissedKey, '1'); setWelcomeDismissed(true); }} />
       </TaskWorkspaceLayout>}
       {activeTab === 'calendar' && <>
         <CalendarView isDark={isDark} isMobile={isMobile} onCreateTask={requestTask} onOpenTask={openTask} onRestoreTask={data.reopenTask} onToggleTask={data.toggleTask} customLists={customLists} onAddTask={handleAddTask} availableTags={tagItems} onUpsertTag={data.upsertTag} />
@@ -1072,7 +1089,19 @@ export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) 
   const userId = useUserId();
   const oidc = useOidcCallback();
   const revoked = useSyncExternalStore(subscribeRevocationNotice, hasRevocationNotice, () => false);
+  const storageHealth = useStorageHealth();
+  useEffect(() => { void ensureDatabaseReady(db); }, [authenticated]);
   useEffect(() => startNativeWorkspace(userId), [authenticated, userId]);
+  if (storageHealth.status === 'error' && storageHealth.error) {
+    return (
+      <StorageRecoveryScreen
+        error={storageHealth.error}
+        onRetry={() => retryDatabaseOpen(db)}
+        onContinueEphemeral={continueInEphemeralMode}
+        onResetConfirmed={() => resetLocalDatabaseAfterConfirmation(db)}
+      />
+    );
+  }
   const content = <>
     <Workspace key={authenticated} inDemoShell={inDemoShell} />
     {oidc.error && <div className="fixed right-4 top-4 z-[75] max-w-sm rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-3 shadow-sm">
