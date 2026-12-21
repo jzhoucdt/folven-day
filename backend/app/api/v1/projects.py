@@ -1,81 +1,89 @@
-from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.crud_helpers import create_row, dump_model, owned, update_row
+from app.api.crud_helpers import dump_model, raise_http_for_domain_error
 from app.api.deps import get_current_user
-from app.db.models import Project, SmartFilter
 from app.db.session import get_session
-from app.services.sync_engine import commit_entity
+from app.services import projects as project_service
+from app.services.domain_common import DomainError
 
 router = APIRouter(tags=["projects"])
 
 
 @router.get("/projects")
 async def list_projects(user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    rows = (await db.scalars(select(Project).where(Project.user_id == user.id, Project.deleted_at.is_(None)).order_by(Project.sort_order, Project.name))).all()
+    rows = await project_service.list_projects(db, user.id, order_by_name=True)
     return [dump_model(row) for row in rows]
 
 
 @router.post("/projects", status_code=201)
 async def create_project(data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    return dump_model(await create_row(db, Project, user.id, data))
+    try:
+        return dump_model(await project_service.create_project_from_dict(db, user.id, data))
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
 
 
 @router.get("/projects/{project_id}")
 async def get_project(project_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    return dump_model(await owned(db, Project, user.id, project_id))
+    try:
+        return dump_model(await project_service.get_project(db, user.id, project_id))
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
 
 
 @router.patch("/projects/{project_id}")
 async def patch_project(project_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, Project, user.id, project_id, for_write=True)
-    update_row(row, data)
-    await commit_entity(db, row)
-    return dump_model(row)
+    try:
+        return dump_model(await project_service.update_project_from_dict(db, user.id, project_id, data))
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
 
 
 @router.delete("/projects/{project_id}", status_code=204)
 async def delete_project(project_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, Project, user.id, project_id, for_write=True)
-    row.deleted_at = datetime.now(UTC)
-    row.version += 1
-    await commit_entity(db, row, "delete")
+    try:
+        await project_service.delete_project(db, user.id, project_id)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
 
 
 @router.get("/smart-filters")
 async def list_smart_filters(user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    rows = (await db.scalars(select(SmartFilter).where(SmartFilter.user_id == user.id, SmartFilter.deleted_at.is_(None)).order_by(SmartFilter.sort_order))).all()
+    rows = await project_service.list_smart_filters(db, user.id)
     return [dump_model(row) for row in rows]
 
 
 @router.post("/smart-filters", status_code=201)
 async def create_smart_filter(data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    if "query_json" not in data:
-        raise HTTPException(422, "query_json is required")
-    return dump_model(await create_row(db, SmartFilter, user.id, data))
+    try:
+        return dump_model(await project_service.create_smart_filter(db, user.id, data))
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
 
 
 @router.get("/smart-filters/{filter_id}")
 async def get_smart_filter(filter_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    return dump_model(await owned(db, SmartFilter, user.id, filter_id))
+    try:
+        return dump_model(await project_service.get_smart_filter(db, user.id, filter_id))
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
 
 
 @router.patch("/smart-filters/{filter_id}")
 async def patch_smart_filter(filter_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, SmartFilter, user.id, filter_id, for_write=True)
-    update_row(row, data)
-    await commit_entity(db, row)
-    return dump_model(row)
+    try:
+        return dump_model(await project_service.update_smart_filter(db, user.id, filter_id, data))
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
 
 
 @router.delete("/smart-filters/{filter_id}", status_code=204)
 async def delete_smart_filter(filter_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, SmartFilter, user.id, filter_id, for_write=True)
-    row.deleted_at = datetime.now(UTC)
-    row.version += 1
-    await commit_entity(db, row, "delete")
+    try:
+        await project_service.delete_smart_filter(db, user.id, filter_id)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)

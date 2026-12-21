@@ -1,19 +1,17 @@
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.crud_helpers import create_row, dump_model, owned, update_row
+from app.api.crud_helpers import dump_model, raise_http_for_domain_error
 from app.api.deps import get_current_user
-from app.db.models import FocusSession, Project, Subtask, Tag, Task, TaskComment, UserPreference
 from app.db.session import get_session
-from app.services.lunar_holiday import date_metadata
-from app.services.reminders import default_reminder_offsets
-from app.services.sync_engine import TaskStatus, commit_entity
+from app.services import tasks as task_service
+from app.services.domain_common import DomainError
+from app.services.sync_engine import TaskStatus
 
 router = APIRouter(tags=["tasks"])
 
@@ -30,91 +28,100 @@ async def list_tasks(
     status: TaskStatus | None = None, project_id: UUID | None = None, include_completed: bool = False,
     user=Depends(get_current_user), db: AsyncSession = Depends(get_session),
 ):
-    query = select(Task).where(Task.user_id == user.id, Task.deleted_at.is_(None))
-    if status is not None:
-        query = query.where(Task.status == status)
-    elif not include_completed:
-        query = query.where(Task.status != "abandoned")
-    if project_id:
-        query = query.where(Task.project_id == project_id)
-    rows = (await db.scalars(query.order_by(Task.sort_order, Task.created_at))).all()
+    rows = await task_service.list_tasks(
+        db, user.id, status=status, project_id=project_id, include_completed=include_completed,
+    )
     return [dump_model(row) for row in rows]
 
 
 @router.post("/tasks", status_code=201)
 async def create_task(data: TaskWrite, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    values = data.model_dump(exclude_unset=True)
-    if not values.get("title"):
-        raise HTTPException(422, "title is required")
-    if "reminder_offsets_json" not in values:
-        values["reminder_offsets_json"] = default_reminder_offsets(values.get("start_at"), values.get("due_at"))
-    return dump_model(await create_row(db, Task, user.id, values))
+    try:
+        row = await task_service.create_task_from_dict(db, user.id, data.model_dump(exclude_unset=True))
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
+    return dump_model(row)
 
 
 @router.get("/tasks/{task_id}")
 async def get_task(task_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    task = await owned(db, Task, user.id, task_id)
+    try:
+        task, subtasks, comments = await task_service.get_task_with_relations(db, user.id, task_id)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
     result = dump_model(task)
-    result["subtasks"] = [dump_model(row) for row in (await db.scalars(select(Subtask).where(Subtask.user_id == user.id, Subtask.task_id == task.id, Subtask.deleted_at.is_(None)).order_by(Subtask.sort_order))).all()]
-    result["comments"] = [dump_model(row) for row in (await db.scalars(select(TaskComment).where(TaskComment.user_id == user.id, TaskComment.task_id == task.id, TaskComment.deleted_at.is_(None)).order_by(TaskComment.created_at))).all()]
+    result["subtasks"] = [dump_model(row) for row in subtasks]
+    result["comments"] = [dump_model(row) for row in comments]
     return result
 
 
 @router.patch("/tasks/{task_id}")
 async def patch_task(task_id: UUID, data: TaskWrite, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, Task, user.id, task_id, for_write=True)
-    was_completed = row.status == "completed"
-    update_row(row, data.model_dump(exclude_unset=True))
-    await commit_entity(db, row, repeat_task=row.status == "completed" and not was_completed)
+    try:
+        row = await task_service.update_task_from_dict(db, user.id, task_id, data.model_dump(exclude_unset=True))
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
     return dump_model(row)
 
 
 @router.post("/tasks/{task_id}/abandon")
 async def abandon_task(task_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, Task, user.id, task_id, for_write=True)
-    update_row(row, {"status": "abandoned"})
-    await commit_entity(db, row)
+    try:
+        row = await task_service.abandon_task(db, user.id, task_id)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
     return dump_model(row)
 
 
 @router.delete("/tasks/{task_id}", status_code=204)
 async def delete_task(task_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, Task, user.id, task_id, for_write=True)
-    row.deleted_at, row.version = datetime.now(UTC), row.version + 1
-    await commit_entity(db, row, "delete")
+    try:
+        await task_service.delete_task(db, user.id, task_id)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
 
 
 @router.post("/tasks/{task_id}/subtasks", status_code=201)
 async def create_subtask(task_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    await owned(db, Task, user.id, task_id)
-    data["task_id"] = task_id
-    return dump_model(await create_row(db, Subtask, user.id, data))
+    try:
+        row = await task_service.create_subtask_from_dict(db, user.id, task_id, data)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
+    return dump_model(row)
 
 
 @router.patch("/subtasks/{subtask_id}")
 async def patch_subtask(subtask_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, Subtask, user.id, subtask_id, for_write=True)
-    update_row(row, data)
-    await commit_entity(db, row)
+    try:
+        row = await task_service.update_subtask_from_dict(db, user.id, subtask_id, data)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
     return dump_model(row)
 
 
 @router.get("/subtasks/{subtask_id}")
 async def get_subtask(subtask_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    return dump_model(await owned(db, Subtask, user.id, subtask_id))
+    try:
+        row = await task_service.get_subtask(db, user.id, subtask_id)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
+    return dump_model(row)
 
 
 @router.delete("/subtasks/{subtask_id}", status_code=204)
 async def delete_subtask(subtask_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, Subtask, user.id, subtask_id, for_write=True)
-    row.deleted_at, row.version = datetime.now(UTC), row.version + 1
-    await commit_entity(db, row, "delete")
+    try:
+        await task_service.delete_subtask(db, user.id, subtask_id)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
 
 
 async def _create_comment(task_id: UUID, data: dict[str, Any], kind: str, user, db: AsyncSession):
-    await owned(db, Task, user.id, task_id)
-    data.update(task_id=task_id, kind=kind)
-    return dump_model(await create_row(db, TaskComment, user.id, data))
+    try:
+        row = await task_service.create_comment_from_dict(db, user.id, task_id, data, kind=kind)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
+    return dump_model(row)
 
 
 @router.post("/tasks/{task_id}/comments", status_code=201)
@@ -129,49 +136,39 @@ async def create_task_log(task_id: UUID, data: dict[str, Any], user=Depends(get_
 
 @router.patch("/task-comments/{comment_id}")
 async def patch_comment(comment_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, TaskComment, user.id, comment_id, for_write=True)
-    update_row(row, data)
-    await commit_entity(db, row)
+    try:
+        row = await task_service.update_comment(db, user.id, comment_id, data)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
     return dump_model(row)
 
 
 @router.get("/task-comments/{comment_id}")
 async def get_comment(comment_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    return dump_model(await owned(db, TaskComment, user.id, comment_id))
+    try:
+        row = await task_service.get_comment(db, user.id, comment_id)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
+    return dump_model(row)
 
 
 @router.delete("/task-comments/{comment_id}", status_code=204)
 async def delete_comment(comment_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, TaskComment, user.id, comment_id, for_write=True)
-    row.deleted_at, row.version = datetime.now(UTC), row.version + 1
-    await commit_entity(db, row, "delete")
+    try:
+        await task_service.delete_comment(db, user.id, comment_id)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
 
 
 @router.get("/calendar/week")
 async def week_view(start: date = Query(...), user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    start_day = start - timedelta(days=start.weekday())
-    end_day = start_day + timedelta(days=7)
-    start_dt = datetime.combine(start_day, time.min)
-    end_dt = datetime.combine(end_day, time.min)
-    tasks = (await db.scalars(select(Task).where(
-        Task.user_id == user.id,
-        Task.deleted_at.is_(None),
-        Task.status != "abandoned",
-        or_(
-            and_(Task.start_at >= start_dt, Task.start_at < end_dt),
-            and_(Task.due_at >= start_dt, Task.due_at < end_dt),
-            and_(Task.start_at.is_(None), Task.due_at.is_(None)),
-        ),
-    ).order_by(Task.start_at, Task.sort_order))).all()
-    mode = "tag"
-    preference = await db.get(UserPreference, user.id)
-    if preference:
-        mode = preference.prefs_json.get("weekColorMode", "tag")
-    projects = {row.id: row for row in (await db.scalars(select(Project).where(Project.user_id == user.id, Project.deleted_at.is_(None)))).all()}
-    tags = {str(row.id): row for row in (await db.scalars(select(Tag).where(Tag.user_id == user.id, Tag.deleted_at.is_(None)))).all()}
+    view = await task_service.get_calendar_week_view(db, user.id, start)
+    mode = view["color_mode"]
+    projects = view["projects"]
+    tags = view["tags"]
     palette = {0: "#8A8A8A", 1: "#3B82F6", 2: "#F59E0B", 3: "#EF4444"}
     task_rows = []
-    for task in tasks:
+    for task in view["tasks"]:
         record = dump_model(task)
         color, opacity = None, 1.0
         if mode == "priority":
@@ -185,5 +182,11 @@ async def week_view(start: date = Query(...), user=Depends(get_current_user), db
         record["resolved_color"] = color
         record["resolved_opacity"] = opacity
         task_rows.append(record)
-    sessions = (await db.scalars(select(FocusSession).where(FocusSession.user_id == user.id, FocusSession.deleted_at.is_(None), FocusSession.started_at >= start_dt, FocusSession.started_at < end_dt))).all()
-    return {"start": start_day.isoformat(), "end": (end_day - timedelta(days=1)).isoformat(), "color_mode": mode, "tasks": task_rows, "timeblocks": [dump_model(row) for row in sessions], "days": [date_metadata(start_day + timedelta(days=i)) for i in range(7)]}
+    return {
+        "start": view["start_day"].isoformat(),
+        "end": (view["end_day"] - timedelta(days=1)).isoformat(),
+        "color_mode": mode,
+        "tasks": task_rows,
+        "timeblocks": [dump_model(row) for row in view["sessions"]],
+        "days": view["days"],
+    }

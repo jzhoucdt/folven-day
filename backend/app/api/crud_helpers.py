@@ -9,7 +9,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Task
+from app.services.domain_common import DomainError
 from app.services.sync_engine import SYNC_MANAGED_FIELDS, acquire_user_sync_lock, commit_entity, serialize_entity
+
+
+def raise_http_for_domain_error(exc: DomainError):
+    raise HTTPException(exc.status_code, exc.message) from None
 
 
 def dump_model(model) -> dict:

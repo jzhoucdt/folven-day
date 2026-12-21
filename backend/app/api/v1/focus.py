@@ -2,19 +2,18 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, BeforeValidator, Field
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.crud_helpers import create_row, dump_model, owned, update_row
+from app.api.crud_helpers import dump_model, raise_http_for_domain_error
 from app.api.deps import get_current_user
-from app.db.models import FocusSession, Task
 from app.db.session import get_session
-from app.services.sync_engine import ACTIVE_FOCUS_STATUSES, acquire_user_sync_lock, commit_entity, find_active_focus
+from app.services import focus as focus_service
+from app.services.domain_common import DomainError
+from app.services.focus import MAX_ACTUAL_SECONDS
 
 router = APIRouter(prefix="/focus", tags=["focus"])
-MAX_ACTUAL_SECONDS = 2_147_483_647  # PostgreSQL integer column limit.
 FocusDuration = Annotated[int, Field(strict=True, ge=0, le=MAX_ACTUAL_SECONDS)]
 
 
@@ -52,7 +51,7 @@ class FocusLog(BaseModel):
     actual_seconds: FocusDuration = 0
 
 
-async def _broadcast(request: Request, user_id: UUID, session: FocusSession):
+async def _broadcast(request: Request, user_id: UUID, session):
     hub = getattr(request.app.state, "ws_hub", None)
     if hub is None:
         from app.ws.hub import hub as hub_instance
@@ -62,80 +61,61 @@ async def _broadcast(request: Request, user_id: UUID, session: FocusSession):
 
 @router.post("/start", status_code=201)
 async def start_focus(data: FocusStart, request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    await acquire_user_sync_lock(db, user.id)
-    if await find_active_focus(db, user.id):
-        raise HTTPException(409, "A focus session is already active")
-    if data.task_id is not None:
-        task_id = await db.scalar(select(Task.id).where(
-            Task.id == data.task_id, Task.user_id == user.id, Task.deleted_at.is_(None),
-        ))
-        if task_id is None:
-            raise HTTPException(404, "Task not found")
-    session = await create_row(db, FocusSession, user.id, {**data.model_dump(), "status": "running"})
+    try:
+        session = await focus_service.start_focus(db, user.id, **data.model_dump())
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
     await _broadcast(request, user.id, session)
     return dump_model(session)
 
 
 @router.post("/{session_id}/pause")
 async def pause_focus(session_id: UUID, request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    session = await owned(db, FocusSession, user.id, session_id, for_write=True)
-    if session.status != "running":
-        raise HTTPException(409, "Session is not running")
-    now = datetime.now(UTC)
-    started = session.started_at if session.started_at.tzinfo else session.started_at.replace(tzinfo=UTC)
-    session.actual_seconds += max(0, int((now - started).total_seconds()))
-    session.status = "paused"
-    session.version += 1
-    await commit_entity(db, session)
+    try:
+        session = await focus_service.pause_focus(db, user.id, session_id)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
     await _broadcast(request, user.id, session)
     return dump_model(session)
 
 
 @router.post("/{session_id}/resume")
 async def resume_focus(session_id: UUID, request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    session = await owned(db, FocusSession, user.id, session_id, for_write=True)
-    if session.status != "paused":
-        raise HTTPException(409, "Session is not paused")
-    session.status, session.started_at = "running", datetime.now(UTC)
-    session.version += 1
-    await commit_entity(db, session)
+    try:
+        session = await focus_service.resume_focus(db, user.id, session_id)
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
     await _broadcast(request, user.id, session)
     return dump_model(session)
 
 
 @router.post("/{session_id}/stop")
 async def stop_focus(session_id: UUID, request: Request, data: FocusStop | None = None, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    session = await owned(db, FocusSession, user.id, session_id, for_write=True)
-    if session.status == "completed":
-        return dump_model(session)
-    if session.status not in ACTIVE_FOCUS_STATUSES:
-        raise HTTPException(409, "Cannot stop an abandoned focus session")
-
-    ended_at = data.ended_at if data and data.ended_at is not None else datetime.now(UTC)
-    if session.status == "running":
-        started = session.started_at if session.started_at.tzinfo else session.started_at.replace(tzinfo=UTC)
-        actual_seconds = session.actual_seconds + max(0, int((ended_at - started).total_seconds()))
-        if actual_seconds > MAX_ACTUAL_SECONDS:
-            raise HTTPException(422, "Focus duration exceeds the maximum actual_seconds")
-        session.actual_seconds = actual_seconds
-    session.status, session.ended_at = "completed", ended_at
-    if data and data.note:
-        session.note = data.note
-    session.version += 1
-    await commit_entity(db, session)
-    await _broadcast(request, user.id, session)
+    try:
+        session, changed = await focus_service.stop_focus(
+            db,
+            user.id,
+            session_id,
+            ended_at=data.ended_at if data else None,
+            note=data.note if data else None,
+        )
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
+    if changed:
+        await _broadcast(request, user.id, session)
     return dump_model(session)
 
 
 @router.post("/{session_id}/log", status_code=201)
 async def log_focus(session_id: UUID, data: FocusLog, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    session = await owned(db, FocusSession, user.id, session_id, for_write=True)
-    update_row(session, data.model_dump(exclude_unset=True))
-    await commit_entity(db, session)
+    try:
+        session = await focus_service.update_focus_log(db, user.id, session_id, data.model_dump(exclude_unset=True))
+    except DomainError as exc:
+        raise_http_for_domain_error(exc)
     return dump_model(session)
 
 
 @router.get("/stats")
 async def focus_stats(user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    rows = (await db.execute(select(func.count(FocusSession.id), func.coalesce(func.sum(FocusSession.actual_seconds), 0)).where(FocusSession.user_id == user.id, FocusSession.status == "completed", FocusSession.deleted_at.is_(None)))).one()
-    return {"sessions": rows[0], "actual_seconds": int(rows[1])}
+    sessions_count, total_seconds = await focus_service.get_focus_totals(db, user.id)
+    return {"sessions": sessions_count, "actual_seconds": total_seconds}
