@@ -10,8 +10,10 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker
+from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import Settings
+from app.core.security import verify_pat
 from app.db.models import Base
 from app.db.session import create_db_engine
 from app.main import create_app
@@ -376,6 +378,144 @@ def test_disabled_user_cannot_login_refresh_or_use_existing_access_tokens(tmp_pa
         assert client.get(f"{AUTH}/me", headers=member_headers).status_code == 403
         assert client.get("/api/v1/tasks", headers=member_headers).status_code == 403
         assert client.get("/mcp", headers=mcp_headers).status_code == 403
+
+
+def test_disabled_user_loses_caldav_ical_feed_and_websocket_and_recovers_on_reactivation(tmp_path):
+    propfind_body = (
+        '<d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>'
+    )
+
+    def _vtodo(uid: str, summary: str) -> str:
+        return (
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//DailyOS Test//CalDAV//EN\r\n"
+            f"BEGIN:VTODO\r\nUID:{uid}\r\nDTSTAMP:20260701T000000Z\r\n"
+            f"SUMMARY:{summary}\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+        )
+
+    with _client(tmp_path) as client:
+        _, admin_headers = _login(client)
+        member, member_headers = _login(client, "member")
+        member_id = member["user"]["id"]
+        member_url = f"{USERS}/{member_id}"
+
+        pat_response = client.post(
+            f"{AUTH}/pats",
+            headers=member_headers,
+            json={"name": "CalDAV client", "scopes": ["read", "write"]},
+        )
+        assert pat_response.status_code == 201, pat_response.text
+        pat_token = pat_response.json()["token"]
+        caldav_auth = (member_id, pat_token)
+
+        feed_response = client.post("/api/v1/calendar/feed-token", headers=member_headers)
+        assert feed_response.status_code == 200, feed_response.text
+        feed_path = feed_response.json()["feed_path"]
+
+        oauth_client = client.post(
+            "/oauth/register",
+            json={"redirect_uris": ["http://localhost:9999/callback"], "token_endpoint_auth_method": "none"},
+        )
+        assert oauth_client.status_code == 201, oauth_client.text
+        oauth_client_id = oauth_client.json()["client_id"]
+
+        # Verify active user has working CalDAV, iCal feed, and live WebSocket access.
+        assert client.request(
+            "PROPFIND", "/caldav/", auth=caldav_auth, headers={"Depth": "0"}, content=propfind_body
+        ).status_code == 207
+        assert client.put(
+            f"/caldav/calendars/{member_id}/tasks/active-canary.ics",
+            auth=caldav_auth,
+            headers={"Content-Type": "text/calendar"},
+            content=_vtodo("active-canary@dailyos.test", "Active canary"),
+        ).status_code == 201
+        active_feed = client.get(feed_path)
+        assert active_feed.status_code == 200, active_feed.text
+        assert "BEGIN:VCALENDAR" in active_feed.text
+
+        with client.websocket_connect(f"/ws?token={member['access_token']}") as ws:
+            live_task = client.post("/api/v1/tasks", headers=member_headers, json={"title": "WS live check"})
+            assert live_task.status_code == 201, live_task.text
+            assert ws.receive_json()["type"] == "sync_available"
+
+            # Disable the account while the WebSocket is open.
+            disable = client.patch(member_url, headers=admin_headers, json={"is_active": False})
+            assert disable.status_code == 200, disable.text
+            assert disable.json()["is_active"] is False
+
+            with pytest.raises(WebSocketDisconnect) as disconnect_info:
+                ws.receive_text()
+            assert disconnect_info.value.code == 4001
+
+        # Reconnecting /ws while disabled is rejected.
+        with pytest.raises(WebSocketDisconnect) as reconnect_info:
+            with client.websocket_connect(f"/ws?token={member['access_token']}"):
+                pass
+        assert reconnect_info.value.code == 4403
+
+        # CalDAV PROPFIND and PUT are rejected for disabled users.
+        disabled_propfind = client.request(
+            "PROPFIND", "/caldav/", auth=caldav_auth, headers={"Depth": "0"}, content=propfind_body
+        )
+        assert disabled_propfind.status_code in {401, 403}, disabled_propfind.text
+        disabled_put = client.put(
+            f"/caldav/calendars/{member_id}/tasks/disabled-canary.ics",
+            auth=caldav_auth,
+            headers={"Content-Type": "text/calendar"},
+            content=_vtodo("disabled-canary@dailyos.test", "Disabled canary"),
+        )
+        assert disabled_put.status_code in {401, 403}, disabled_put.text
+
+        # iCal feed returns 404 without leaking suspension status.
+        disabled_feed = client.get(feed_path)
+        assert disabled_feed.status_code == 404, disabled_feed.text
+
+        # verify_pat rejects disabled users by default, while active_only=False preserves MCP OAuth 403.
+        async def _check_verify_pat():
+            async with client.app.state.session_factory() as db:
+                assert await verify_pat(pat_token, db) is None
+                assert await verify_pat(pat_token, db, active_only=False) is not None
+
+        client.portal.call(_check_verify_pat)
+
+        oauth_disabled = client.post(
+            "/oauth/authorize",
+            data={
+                "response_type": "code",
+                "client_id": oauth_client_id,
+                "redirect_uri": "http://localhost:9999/callback",
+                "code_challenge": "challenge-value",
+                "code_challenge_method": "S256",
+                "scope": "read write",
+                "credential": pat_token,
+            },
+        )
+        assert oauth_disabled.status_code == 403, oauth_disabled.text
+        assert oauth_disabled.json() == {"detail": "Account is disabled"}
+
+        # Reactivating the account restores existing credentials cleanly.
+        reactivate = client.patch(member_url, headers=admin_headers, json={"is_active": True})
+        assert reactivate.status_code == 200, reactivate.text
+        assert reactivate.json()["is_active"] is True
+
+        assert client.request(
+            "PROPFIND", "/caldav/", auth=caldav_auth, headers={"Depth": "0"}, content=propfind_body
+        ).status_code == 207
+        assert client.put(
+            f"/caldav/calendars/{member_id}/tasks/reactivated-canary.ics",
+            auth=caldav_auth,
+            headers={"Content-Type": "text/calendar"},
+            content=_vtodo("reactivated-canary@dailyos.test", "Reactivated canary"),
+        ).status_code == 201
+        reactivated_feed = client.get(feed_path)
+        assert reactivated_feed.status_code == 200, reactivated_feed.text
+        assert "BEGIN:VCALENDAR" in reactivated_feed.text
+
+        with client.websocket_connect(f"/ws?token={member['access_token']}") as ws:
+            reactivated_task = client.post(
+                "/api/v1/tasks", headers=member_headers, json={"title": "WS reactivated check"}
+            )
+            assert reactivated_task.status_code == 201, reactivated_task.text
+            assert ws.receive_json()["type"] == "sync_available"
 
 
 def test_announcement_crud_validation_and_active_windows(tmp_path):

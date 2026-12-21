@@ -25,13 +25,31 @@ describe('StatsWidgets accessibility', () => {
     const widget: StatsWidgetConfig = {
       id: 'w-bar', type: 'bar', metric: 'tasks_completed', color: '#4A7BD0', range: 7, span: 1, title: 'Completed',
     };
-    const { container } = render(<BarWidget widget={widget} ctx={ctx} />);
+    const barCtx: StatsContext = {
+      ...ctx,
+      tasks: [{
+        id: 't-1',
+        title: 'Ship merge',
+        description: '',
+        completed: true,
+        priority: 'none',
+        listId: 'inbox',
+        dueDate: '2026-12-21',
+        dueLabel: '',
+        lunarTag: '',
+        tags: [],
+        subtasks: [],
+        comments: [],
+        attachments: [],
+      }],
+    };
+    const { container } = render(<BarWidget widget={widget} ctx={barCtx} />);
 
     const liveRegion = container.querySelector('[aria-live="polite"]');
     expect(liveRegion).not.toBeNull();
     expect(liveRegion?.textContent).toBe('');
 
-    const barButtons = screen.getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === null);
+    const barButtons = screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-label'));
     expect(barButtons).toHaveLength(7);
 
     // Hovering updates visual readout without spamming aria-live
@@ -64,7 +82,7 @@ describe('StatsWidgets accessibility', () => {
     expect(liveRegion).not.toBeNull();
     expect(liveRegion?.textContent).toBe('');
 
-    const cellButtons = screen.getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === null);
+    const cellButtons = screen.getAllByRole('button').filter((b) => b.hasAttribute('aria-label'));
     expect(cellButtons.length).toBe(16 * 7);
 
     // Hovering does not spam aria-live

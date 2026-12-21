@@ -20,41 +20,89 @@ export function KpiWidget({ widget, ctx }: Props) {
   );
 }
 
-export function BarWidget({ widget, ctx }: Props) {
+function useDaySelection(days: Date[]) {
+  const [preview, setPreview] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [announced, setAnnounced] = useState<string | null>(null);
+  const keys = days.map(dayKey);
+  const previewIndex = preview === null ? -1 : keys.indexOf(preview);
+  const selectedIndex = selected === null ? -1 : keys.indexOf(selected);
+  const announcedIndex = announced === null ? -1 : keys.indexOf(announced);
+  useEffect(() => {
+    if (preview !== null && previewIndex < 0) setPreview(null);
+    if (selected !== null && selectedIndex < 0) setSelected(null);
+    if (announced !== null && announcedIndex < 0) setAnnounced(null);
+  }, [preview, previewIndex, selected, selectedIndex, announced, announcedIndex]);
+
+  const activeIndex = previewIndex < 0 ? selectedIndex : previewIndex;
+  const dayProps = (key: string) => ({
+    'aria-pressed': selected === key,
+    onMouseEnter: () => setPreview(key),
+    onMouseLeave: () => setPreview(null),
+    onFocus: () => {
+      setPreview(key);
+      setAnnounced(key);
+    },
+    onBlur: () => {
+      setPreview(null);
+      setAnnounced((current) => (current === key ? null : current));
+    },
+    onClick: () => {
+      setPreview(null);
+      const nextSelected = selected === key ? null : key;
+      setSelected(nextSelected);
+      setAnnounced(nextSelected);
+    },
+  });
+  return { keys, activeIndex, announcedIndex, dayProps };
+}
+
+const emptyBars = {
+  focus_minutes: { tab: 'focus', message: 'views.stats.emptyBarFocus', action: 'views.stats.openFocus' },
+  tasks_completed: { tab: 'tasks', message: 'views.stats.emptyBarTasks', action: 'views.stats.openTasks' },
+  habit_checkins: { tab: 'habits', message: 'views.stats.emptyBarHabits', action: 'views.stats.openHabits' },
+} as const;
+
+type BarProps = Props & { onNavigate?: (tab: 'focus' | 'tasks' | 'habits') => void };
+
+export function BarWidget({ widget, ctx, onNavigate }: BarProps) {
   const { t } = useI18n();
-  const [hovered, setHovered] = useState<number | null>(null);
-  const [focused, setFocused] = useState<number | null>(null);
   const [showTable, setShowTable] = useState(false);
   const range = widget.range ?? 7;
   const days = recentDays(ctx.now, range);
   const values = dailyValues(widget.metric, days, ctx);
+  const hasData = values.some((value) => value > 0);
   const max = Math.max(...values, 1);
   const unit = unitOf(widget.metric);
   const metricTitle = metricLabel('bar', widget.metric);
-  const activeIndex = hovered ?? focused;
-  const activeDay = activeIndex === null ? undefined : days[activeIndex];
-  const focusedDay = focused === null ? undefined : days[focused];
-  const liveAnnouncement = focusedDay ? `${formatDay(focusedDay)} · ${values[focused!]} ${unit}` : '';
+  const { keys, activeIndex, announcedIndex, dayProps } = useDaySelection(hasData ? days : []);
+  const activeDate = days[activeIndex];
+  const announcedDate = days[announcedIndex];
+  const liveAnnouncement = announcedDate ? t('views.stats.heatTooltip', { date: formatDay(announcedDate), value: values[announcedIndex]!, unit }) : '';
+  const empty = emptyBars[widget.metric as keyof typeof emptyBars];
   return (
     <div>
       <div className={`min-h-5 flex items-center justify-between gap-2 text-xs tabular-nums ${muted}`}>
         <span className="truncate">
-          {activeDay ? `${formatDay(activeDay)} · ${values[activeIndex!]} ${unit}` : `${metricTitle} · ${t('views.stats.hoverForDetails')}`}
+          {activeDate ? `${formatDay(activeDate)} · ${values[activeIndex]} ${unit}` : metricTitle}
+          {hasData && !activeDate && ` · ${t('views.stats.selectForDetails')}`}
         </span>
-        <button
-          type="button"
-          onClick={() => setShowTable((prev) => !prev)}
-          aria-pressed={showTable}
-          className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-11 text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] transition-colors"
-        >
-          {showTable ? <BarChart3 className="w-3 h-3" aria-hidden="true" /> : <Table2 className="w-3 h-3" aria-hidden="true" />}
-          <span>{showTable ? t('views.stats.viewChart') : t('views.stats.viewTable')}</span>
-        </button>
+        {hasData && (
+          <button
+            type="button"
+            onClick={() => setShowTable((prev) => !prev)}
+            aria-pressed={showTable}
+            className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-11 text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] transition-colors"
+          >
+            {showTable ? <BarChart3 className="w-3 h-3" aria-hidden="true" /> : <Table2 className="w-3 h-3" aria-hidden="true" />}
+            <span>{showTable ? t('views.stats.viewChart') : t('views.stats.viewTable')}</span>
+          </button>
+        )}
       </div>
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         {liveAnnouncement}
       </span>
-      {showTable ? (
+      {hasData && showTable ? (
         <div className="mt-2 max-h-52 overflow-y-auto rounded-lg border border-[color:var(--border-hairline)]">
           <table className="w-full text-xs text-left border-collapse">
             <caption className="sr-only">{metricTitle}</caption>
@@ -77,28 +125,30 @@ export function BarWidget({ widget, ctx }: Props) {
       ) : (
         <>
           <div className="h-44 flex items-end gap-1.5 border-b border-[color:var(--border-hairline)]">
-            {values.map((value, index) => {
-              const date = days[index]!;
-              const label = formatDay(date);
+            {hasData ? days.map((date, index) => {
+              const key = keys[index]!;
+              const value = values[index]!;
               return (
-                <button
-                  key={dayKey(date)}
-                  type="button"
-                  aria-label={t('views.stats.heatTooltip', { date: label, value, unit })}
-                  onMouseEnter={() => setHovered(index)}
-                  onMouseLeave={() => setHovered(null)}
-                  onFocus={() => setFocused(index)}
-                  onBlur={() => setFocused((current) => (current === index ? null : current))}
-                  onClick={() => setFocused(index)}
-                  className="flex-1 h-full flex items-end cursor-pointer rounded-t-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] focus-visible:ring-offset-1"
-                >
-                  <span
-                    className="block w-full rounded-t-lg transition-all duration-300"
-                    style={{ height: `${Math.max(4, Math.round((value / max) * 100))}%`, backgroundColor: widget.color, opacity: activeIndex === index || index === values.length - 1 ? 1 : 0.4 }}
-                  />
+                <button key={key} type="button" {...dayProps(key)}
+                  aria-label={t('views.stats.heatTooltip', { date: formatDay(date), value, unit })}
+                  className="flex-1 h-full flex items-end cursor-pointer rounded-t-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]">
+                  {value > 0 && (
+                    <span data-bar-value={value} className="w-full rounded-t-lg transition-all duration-300"
+                      style={{ height: `${Math.max(4, Math.round((value / max) * 100))}%`, backgroundColor: widget.color, opacity: activeIndex === index || index === values.length - 1 ? 1 : 0.4 }} />
+                  )}
                 </button>
               );
-            })}
+            }) : (
+              <div className="m-auto text-center">
+                <p className={`text-13 ${muted}`}>{t(empty?.message ?? 'views.stats.noData')}</p>
+                {empty && onNavigate && (
+                  <button type="button" onClick={() => onNavigate(empty.tab)}
+                    className="mt-2 px-3 py-2 rounded-xl text-sm font-medium bg-[color:var(--accent)] text-[color:var(--on-accent)]">
+                    {t(empty.action)}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex gap-1.5 pt-1.5" aria-hidden="true">
             {days.map((date) => (
@@ -154,13 +204,11 @@ export function DonutWidget({ widget, ctx }: Props) {
   );
 }
 
-const HEAT_CELL = 14;
+const HEAT_CELL = 24;
 const HEAT_GAP = 4;
 
 export function HeatmapWidget({ widget, ctx }: Props) {
   const { t } = useI18n();
-  const [hovered, setHovered] = useState<{ date: Date; value: number } | null>(null);
-  const [focused, setFocused] = useState<{ date: Date; value: number } | null>(null);
   const [showTable, setShowTable] = useState(false);
   const [containerWidth, setContainerWidth] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -180,17 +228,22 @@ export function HeatmapWidget({ widget, ctx }: Props) {
     ? Math.max(6, Math.min(52, Math.floor((containerWidth + HEAT_GAP) / (HEAT_CELL + HEAT_GAP))))
     : 16;
   const days = recentDays(ctx.now, weeks * 7);
+  const { keys, activeIndex, announcedIndex, dayProps } = useDaySelection(days);
+  const activeDate = days[activeIndex];
+  const announcedDate = days[announcedIndex];
+  const tabStop = activeIndex < 0 ? days.length - 1 : activeIndex;
   const values = dailyValues(widget.metric, days, ctx);
   const max = widget.metric === 'task_completion_rate' ? 100 : Math.max(...values, 1);
   const unit = unitOf(widget.metric);
   const metricTitle = metricLabel('heatmap', widget.metric);
   const opacities = [0.3, 0.5, 0.75, 1];
-  const active = hovered ?? focused;
-  const liveAnnouncement = focused ? `${formatDay(focused.date)} · ${focused.value} ${unit}` : '';
+  const liveAnnouncement = announcedDate ? t('views.stats.heatTooltip', { date: formatDay(announcedDate), value: values[announcedIndex]!, unit }) : '';
   return (
     <div>
       <div className={`min-h-5 flex items-center justify-between gap-2 text-xs tabular-nums ${muted}`}>
-        <span className="truncate">{active ? `${formatDay(active.date)} · ${active.value} ${unit}` : metricTitle}</span>
+        <span className="truncate">{activeDate
+          ? `${formatDay(activeDate)} · ${values[activeIndex]} ${unit}`
+          : `${metricTitle} · ${t('views.stats.selectForDetails')}`}</span>
         <div className="shrink-0 flex items-center gap-2">
           <span className="text-11 opacity-80">{t('views.stats.lastWeeks', { count: weeks })}</span>
           <button
@@ -207,7 +260,7 @@ export function HeatmapWidget({ widget, ctx }: Props) {
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         {liveAnnouncement}
       </span>
-      <div ref={wrapRef} className="w-full pb-1">
+      <div ref={wrapRef} className="w-full overflow-x-auto p-[2px]">
         {showTable ? (
           <div className="mt-2 max-h-52 overflow-y-auto rounded-lg border border-[color:var(--border-hairline)]">
             <table className="w-full text-xs text-left border-collapse">
@@ -229,27 +282,27 @@ export function HeatmapWidget({ widget, ctx }: Props) {
             </table>
           </div>
         ) : (
-          <div className="grid grid-flow-col grid-rows-7 gap-[calc(4*var(--u))] w-max">
+          <div className="grid grid-flow-col grid-rows-7 w-max" style={{ gap: HEAT_GAP }}>
             {days.map((date, index) => {
               const value = values[index]!;
               const level = value <= 0 ? 0 : Math.min(4, Math.ceil((value / max) * 4));
-              const label = formatDay(date);
-              const key = dayKey(date);
-              const tooltip = t('views.stats.heatTooltip', { date: label, value, unit });
+              const key = keys[index]!;
+              const label = t('views.stats.heatTooltip', { date: formatDay(date), value, unit });
               return (
-                <button
-                  key={key}
-                  type="button"
-                  title={tooltip}
-                  aria-label={tooltip}
-                  onMouseEnter={() => setHovered({ date, value })}
-                  onMouseLeave={() => setHovered(null)}
-                  onFocus={() => setFocused({ date, value })}
-                  onBlur={() => setFocused((current) => (current && dayKey(current.date) === key ? null : current))}
-                  onClick={() => setFocused({ date, value })}
-                  className={`w-[calc(14*var(--u))] h-[calc(14*var(--u))] rounded-[calc(3*var(--u))] cursor-pointer transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] focus-visible:ring-offset-1 ${level === 0 ? 'bg-[#F0EEE8] dark:bg-[#2A2926]' : ''}`}
-                  style={level ? { backgroundColor: widget.color, opacity: opacities[level - 1] } : undefined}
-                />
+                <button key={key} type="button" title={label} aria-label={label} {...dayProps(key)}
+                  tabIndex={index === tabStop ? 0 : -1}
+                  onKeyDown={(event) => {
+                    const offset = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[event.key];
+                    if (!offset) return;
+                    event.preventDefault();
+                    const target = event.currentTarget.parentElement?.children[index + offset];
+                    if (target instanceof HTMLButtonElement) target.focus();
+                  }}
+                  className="rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]"
+                  style={{ width: HEAT_CELL, height: HEAT_CELL }}>
+                  <span className={`block h-full w-full rounded transition-transform hover:scale-105 ${level === 0 ? 'bg-[#F0EEE8] dark:bg-[#2A2926]' : ''}`}
+                    style={level ? { backgroundColor: widget.color, opacity: opacities[level - 1] } : undefined} />
+                </button>
               );
             })}
           </div>
