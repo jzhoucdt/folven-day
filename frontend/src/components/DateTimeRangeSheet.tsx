@@ -181,7 +181,7 @@ function RangePanel({ value, onChange, onDismiss, title }: Omit<Props, 'open'>) 
                   const label = holiday ? t(holiday) : lunar(date);
                   const selected = key === draft.date;
                   return <button type="button" key={key} aria-pressed={selected} aria-label={`${key} ${label}`}
-                    className={`w-10 h-10 rounded-full mx-auto flex flex-col items-center justify-center gap-0.5 outline-none focus:outline-none leading-none transition-colors active:scale-[0.97] ${selected
+                    className={`w-10 h-10 rounded-full mx-auto flex flex-col items-center justify-center gap-0.5 fv-focus-ring leading-none transition-colors active:scale-[0.97] ${selected
                       ? 'bg-[color:var(--accent)] text-[color:var(--on-accent)]'
                       : 'hover:bg-[color:var(--surface-hover)]'}`}
                     onClick={() => setDraft((current) => ({
@@ -311,10 +311,10 @@ function TimeEditor({ date, endDate, value, onChange, onDismiss, onSave, onAllDa
     <div className="grid justify-items-center gap-1 pt-3 pb-2">
       <div className="flex items-center justify-center gap-1 font-mono-num text-4xl font-semibold tabular-nums" role="group" aria-label={t('calendar.time')}>
         <button type="button" aria-label={t('tasks.chooseHour')} aria-pressed={mode === 'dial' && unit === 'hour'} onClick={() => setUnit('hour')}
-          className={`rounded-lg px-2 py-0.5 outline-none active:scale-[0.97] transition-colors ${mode === 'wheel' || unit === 'hour' ? 'text-[color:var(--accent)]' : 'text-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] dark:text-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]'}`}>{pad(Math.floor(minutes / 60))}</button>
+          className={`rounded-lg px-2 py-0.5 fv-focus-ring active:scale-[0.97] transition-colors ${mode === 'wheel' || unit === 'hour' ? 'text-[color:var(--accent)]' : 'text-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] dark:text-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]'}`}>{pad(Math.floor(minutes / 60))}</button>
         <span className="text-[color:var(--text-secondary)]">:</span>
         <button type="button" aria-label={t('tasks.chooseMinute')} aria-pressed={mode === 'dial' && unit === 'minute'} onClick={() => setUnit('minute')}
-          className={`rounded-lg px-2 py-0.5 outline-none active:scale-[0.97] transition-colors ${mode === 'wheel' || unit === 'minute' ? 'text-[color:var(--accent)]' : 'text-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] dark:text-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]'}`}>{pad(minutes % 60)}</button>
+          className={`rounded-lg px-2 py-0.5 fv-focus-ring active:scale-[0.97] transition-colors ${mode === 'wheel' || unit === 'minute' ? 'text-[color:var(--accent)]' : 'text-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] dark:text-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]'}`}>{pad(minutes % 60)}</button>
       </div>
       <span className="text-11 text-[color:var(--text-secondary)] tabular-nums">{date} · {Math.floor(duration / 60)}h{pad(duration % 60)}</span>
     </div>
@@ -453,7 +453,7 @@ function ClockDial({ minutes, unit, onUnitChange, onChange }: {
   }
 
   return <div className="flex items-center justify-center">
-    <svg viewBox="0 0 240 240" className="w-full max-w-[260px] min-w-0 touch-none select-none outline-none focus:outline-none"
+    <svg viewBox="0 0 240 240" className="w-full max-w-[260px] min-w-0 touch-none select-none rounded-full fv-focus-ring"
       role="slider" tabIndex={0} aria-label={unit === 'hour' ? t('tasks.hourDial') : t('tasks.minuteDial')}
       aria-valuemin={0} aria-valuemax={unit === 'hour' ? 23 : 59} aria-valuenow={unit === 'hour' ? hour : minute}
       onPointerDown={dialDown}

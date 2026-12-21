@@ -49,7 +49,7 @@
     --radius-control: var(--fv-r-sm);
     --radius-card: var(--fv-r-md);
     --border-strong: #D5D5D8;
-    --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px var(--fv-focus-ring);
+    --focus-ring: 0 0 0 2px var(--fv-focus-inner), 0 0 0 4px var(--fv-focus-outer);
     --sage: #2DBE60;
     --sage-soft: rgba(45,190,96, 0.12);
     --priority-high: #E54D42;
@@ -322,9 +322,27 @@ input[type="range"].morandi-slider::-webkit-slider-thumb:hover {
   }
 }
 
-/* Global keyboard focus ring: hairline offset ring in the brand accent. */
-:focus-visible {
-  outline: 2px solid var(--accent);
+/* Shared two-color keyboard focus ring (WCAG 2.2 Technique C40: native outline + contrasting inner halo). */
+.fv-focus-ring:focus-visible {
+  outline: 2px solid var(--fv-focus-outer);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--fv-focus-inner);
+}
+
+/* Global keyboard focus ring: two-color offset ring with >=3:1 contrast across light, dark, and image backdrops. */
+:focus-visible {
+  outline: 2px solid var(--fv-focus-outer);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--fv-focus-inner);
   border-radius: 4px;
+}
+
+/* Windows High Contrast / Forced Colors mode: native Highlight outline stays visible when box-shadow is stripped. */
+@media (forced-colors: active) {
+  :focus-visible,
+  .fv-focus-ring:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
 }

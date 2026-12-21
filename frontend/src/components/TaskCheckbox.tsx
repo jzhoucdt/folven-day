@@ -35,7 +35,7 @@ export const TaskCheckbox: React.FC<TaskCheckboxProps> = ({
       whileTap={reduced ? undefined : { scale: 0.88 }}
       animate={checked && !reduced ? { scale: [0.82, 1.12, 1] } : { scale: 1 }}
       transition={{ duration: reduced ? 0 : 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className={`group relative flex items-center justify-center rounded-full transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)] ${dim}`}
+      className={`group relative flex items-center justify-center rounded-full transition-colors duration-150 shrink-0 fv-focus-ring ${dim}`}
       style={{
         borderWidth: '1.75px',
         borderStyle: 'solid',

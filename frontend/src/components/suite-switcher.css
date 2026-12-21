@@ -81,13 +81,23 @@
 
 .suite-switcher-trigger:focus-visible,
 .suite-switcher-item:focus-visible {
-  outline: 2px solid var(--fv-focus-ring);
+  outline: 2px solid var(--fv-focus-outer);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--fv-focus-inner);
 }
 
 .suite-switcher-trigger:focus:not(:focus-visible),
 .suite-switcher-item:focus:not(:focus-visible) {
   outline: none;
+}
+
+@media (forced-colors: active) {
+  .suite-switcher-trigger:focus-visible,
+  .suite-switcher-item:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
 }
 
 .suite-switcher-popover {

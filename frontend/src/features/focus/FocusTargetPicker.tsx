@@ -48,7 +48,7 @@ export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, clas
       <label className="mt-2 flex items-center gap-1.5 rounded-lg bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-2.5 py-1.5">
         <Search className="w-3.5 h-3.5 text-[color:var(--text-muted)]" />
         <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tab === 'task' ? t('views.focus.searchTasks') : t('views.focus.searchHabits')}
-          className="flex-1 min-w-0 bg-transparent text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none" />
+          className="flex-1 min-w-0 bg-transparent text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded" />
       </label>
       <div className="mt-1.5 max-h-56 overflow-y-auto">
         <button type="button" onClick={() => { onPick(null); onClose(); }}

@@ -12,7 +12,7 @@ interface Props {
 }
 
 const caption = 'text-xs font-medium text-[color:var(--text-secondary)]';
-const field = 'w-full px-3 py-2 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-sm text-[color:var(--text-primary)] focus:outline-none focus:border-[color:var(--accent)]';
+const field = 'w-full px-3 py-2 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-sm text-[color:var(--text-primary)] fv-focus-ring focus:border-[color:var(--accent)]';
 const chip = (on: boolean) => `px-3 py-1.5 rounded-full text-xs transition-colors ${on ? 'bg-[color:var(--accent)] text-[color:var(--on-accent)]' : 'bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)]'}`;
 
 export function StatsWidgetEditor({ widget, onSave, onDismiss }: Props) {

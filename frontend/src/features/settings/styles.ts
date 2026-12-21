@@ -20,7 +20,7 @@ export function useIconScale() {
 }
 
 export const field = 'grid min-w-0 gap-1.5 text-xs font-medium text-[color:var(--text-secondary)]';
-export const input = 'w-full min-w-0 px-3 py-2 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-13 font-normal text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors';
+export const input = 'w-full min-w-0 px-3 py-2 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-13 font-normal text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors';
 export const button = 'inline-flex w-fit min-h-9 items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-all active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed';
 export const primaryButton = `${button} bg-[color:var(--accent)] text-[color:var(--on-accent)] hover:opacity-90`;
 export const quietButton = `${button} bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] hover:border-[#DEE0E3] dark:hover:border-[#423F39]`;
@@ -36,4 +36,4 @@ export const cardClass = 'min-w-0 rounded-2xl bg-[color:var(--surface)] border b
 export const strongText = 'text-13 font-medium text-[color:var(--text-primary)]';
 export const minRow = 'min-h-[calc(52px*var(--ui-scale))]';
 export const minTap = 'min-h-[calc(44px*var(--ui-scale))] min-w-[calc(44px*var(--ui-scale))]';
-export const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]';
+export const focusRing = 'fv-focus-ring';

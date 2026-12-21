@@ -539,14 +539,14 @@ export const TasksView: React.FC<TasksViewProps> = ({
     <form onSubmit={(event) => void handleQuickAdd(event)} className='flex flex-col gap-3'>
       <div className='relative'>
         <input ref={quickInput} type='text' value={quickTitle} {...hashTags.bind} placeholder={t('tasks.quickPrompt')} aria-label={t('tasks.taskTitle')} enterKeyHint='send'
-          className='w-full bg-transparent py-1 text-17 font-medium text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none' />
+          className='w-full bg-transparent py-1 text-17 font-medium text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md' />
         {hashTags.popover}
       </div>
       {parsedChip}
       {showNote && (
         <div className='relative'>
           <input ref={noteHashTags.ref} type='text' value={quickNote} {...noteHashTags.bind} placeholder={t('tasks.optionalNote')} aria-label={t('tasks.note')}
-            className='w-full bg-transparent text-14 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none' />
+            className='w-full bg-transparent text-14 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md' />
           {noteHashTags.popover}
         </div>
       )}
@@ -571,7 +571,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         <button type='button' aria-label={t('tasks.changePriority')} onClick={() => { const order: Priority[] = ['none', 'low', 'medium', 'high']; setQuickPriority(order[(order.indexOf(quickPriority) + 1) % order.length] ?? 'none'); }}
           className='grid size-10 shrink-0 place-items-center rounded-xl active:bg-[color:var(--surface-hover)]' style={{ color: PRIORITY_CONFIG[quickPriority].color }}><Flag className='w-[calc(18*var(--u))] h-[calc(18*var(--u))]' /></button>
         <select value={String(currentListId)} onChange={(event) => setQuickList(event.target.value as Task['listId'])} aria-label={t('tasks.parentList')}
-          className='h-10 min-w-0 max-w-[26%] rounded-xl bg-transparent px-1 text-13 text-[color:var(--text-secondary)] focus:outline-none'>
+          className='h-10 min-w-0 max-w-[26%] rounded-xl bg-transparent px-1 text-13 text-[color:var(--text-secondary)] fv-focus-ring'>
           <option value='inbox'>{t('tasks.inbox')}</option>
           {customLists.map((list) => <option key={list.id} value={list.id}>{list.name}</option>)}
         </select>
@@ -616,7 +616,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
           value={quickTitle}
           {...hashTags.bind}
           placeholder={t('tasks.addToList', { list: headerInfo.title })}
-          className="flex-1 bg-transparent text-14 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none min-w-0"
+          className="flex-1 bg-transparent text-14 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md min-w-0"
         />
 
         {hashTags.popover}
@@ -654,7 +654,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
             aria-expanded={tagPickerOpen}
             onClick={() => setTagPickerOpen((open) => !open)}
             title={t('tasks.addTag')}
-            className={`grid size-7 place-items-center rounded-lg outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all ${pickedTags.length > 0 ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}
+            className={`grid size-7 place-items-center rounded-lg fv-focus-ring hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all ${pickedTags.length > 0 ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}
           >
             <Tag className="w-3.5 h-3.5" />
           </button>
@@ -665,7 +665,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 const on = isPicked(tag.label);
                 return (
                   <button key={tag.id} type="button" role="option" aria-selected={on} onClick={() => togglePickedTag(tag.label)}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors text-[color:var(--text-primary)] ${on ? 'bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_15%,transparent)]' : 'hover:bg-[color:var(--surface-hover)]'}`}>
+                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs fv-focus-ring transition-colors text-[color:var(--text-primary)] ${on ? 'bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_15%,transparent)]' : 'hover:bg-[color:var(--surface-hover)]'}`}>
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: resolveTagColor(tag.id, tag.color) }} />
                     <span className="flex-1 truncate">{tag.label}</span>
                     {on && <Check className="h-3.5 w-3.5 shrink-0 text-[color:var(--accent)]" />}
@@ -682,7 +682,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
           aria-pressed={showNote}
           onClick={() => setShowNote((open) => !open)}
           title={t('tasks.addNote')}
-          className={`grid size-7 shrink-0 place-items-center rounded-lg outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all ${showNote || quickNote.trim() ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}
+          className={`grid size-7 shrink-0 place-items-center rounded-lg fv-focus-ring hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all ${showNote || quickNote.trim() ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}
         >
           <FileText className="w-3.5 h-3.5" />
         </button>
@@ -708,7 +708,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
               {...noteHashTags.bind}
               placeholder={t('tasks.optionalNote')}
               aria-label={t('tasks.note')}
-              className="w-full bg-transparent text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none min-w-0"
+              className="w-full bg-transparent text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md min-w-0"
             />
             {noteHashTags.popover}
           </div>
@@ -723,7 +723,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 <span key={name} className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-11 font-medium" style={{ backgroundColor: `${color}22`, color }}>
                   {name}
                   <button type="button" aria-label={t('tasks.removeTag', { name })} onClick={() => togglePickedTag(name)}
-                    className="grid place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] hover:opacity-70">
+                    className="grid place-items-center rounded-full fv-focus-ring hover:opacity-70">
                     <X className="h-3 w-3" />
                   </button>
                 </span>
@@ -757,7 +757,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
             <div className="relative mt-2">
               <Search className="w-4 h-4 text-[color:var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input type="text" autoFocus value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={t('tasks.searchPlaceholder')} aria-label={t('tasks.search')}
-                className="w-full pl-9 pr-3 py-2 text-14 rounded-xl bg-[#F5F6F8] dark:bg-[#17181B] border border-transparent text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors" />
+                className="w-full pl-9 pr-3 py-2 text-14 rounded-xl bg-[#F5F6F8] dark:bg-[#17181B] border border-transparent text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors" />
             </div>
           )}
         </div>
@@ -774,7 +774,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
             {activeTagItem && onEditTag && onDeleteTag && (
               <div className="relative self-center">
                 <button type="button" aria-label={t('tasks.tagActions')} aria-haspopup="menu" aria-expanded={tagMenuOpen} onClick={() => setTagMenuOpen((open) => !open)}
-                  className="p-1 rounded-lg text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+                  className="p-1 rounded-lg text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
                   <MoreHorizontal className="w-4 h-4" />
                 </button>
                 {tagMenuOpen && (
@@ -782,11 +782,11 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     <div className="fixed inset-0 z-30" aria-hidden="true" {...tagMenuBackdrop} />
                     <div role="menu" className="absolute left-0 top-full mt-1 z-40 min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg">
                       <button type="button" role="menuitem" onClick={() => { setTagMenuOpen(false); onEditTag(activeTagItem.id); }}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
                         <Pencil className="w-3.5 h-3.5" />{t('tasks.editTag')}
                       </button>
                       <button type="button" role="menuitem" onClick={() => { setTagMenuOpen(false); onDeleteTag(activeTagItem.id); }}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
                         <Trash2 className="w-3.5 h-3.5" />{t('tasks.deleteTag')}
                       </button>
                     </div>
@@ -809,7 +809,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('tasks.searchPlaceholder')}
-              className="w-full pl-8 pr-3 py-1.5 text-13 rounded-xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors"
+              className="w-full pl-8 pr-3 py-1.5 text-13 rounded-xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors"
             />
           </div>
         )}

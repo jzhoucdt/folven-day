@@ -155,7 +155,7 @@ export default function DesktopWidgetApp() {
             <form className="mx-4 mb-3 mt-1 flex items-center gap-2 rounded-2xl border border-white/70 bg-white/30 px-3 py-2" onSubmit={(event) => void quickAdd(event)}>
               <Plus size={16 * UI_SCALE} className="shrink-0 text-[#849587]" />
               <input
-                aria-label={t('views.widget.addTaskToday')} className="min-w-0 flex-1 border-0 bg-transparent text-13 text-[#4e504a] outline-none placeholder:text-[#aaa99f]"
+                aria-label={t('views.widget.addTaskToday')} className="min-w-0 flex-1 border-0 bg-transparent text-13 text-[#4e504a] fv-focus-ring rounded placeholder:text-[#aaa99f]"
                 placeholder={t('views.widget.addTaskTodayPlaceholder')} value={title} onChange={(event) => setTitle(event.currentTarget.value)}
               />
               {title.trim() && <button type="submit" className="rounded-full px-2 py-1 text-xs font-medium text-[#688171] hover:bg-white/55">{t('views.common.add')}</button>}

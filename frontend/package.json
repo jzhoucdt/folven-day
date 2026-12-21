@@ -8,9 +8,10 @@
   },
   "scripts": {
     "dev": "vite",
-    "lint": "tsc --noEmit",
+    "lint": "tsc --noEmit && npm run check:focus-outlines",
     "test": "vitest run",
     "build": "vite build",
+    "check:focus-outlines": "node scripts/check-focus-outlines.mjs",
     "check:reminder-css": "node scripts/check-reminder-css.mjs",
     "check:legacy-css": "node scripts/check-legacy-css.mjs",
     "preview": "vite preview"

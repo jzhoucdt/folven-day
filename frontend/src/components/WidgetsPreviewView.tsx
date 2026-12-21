@@ -268,7 +268,7 @@ export const WidgetsPreviewView: React.FC<WidgetsPreviewViewProps> = ({
                   value={widgetQuickTitle}
                   onChange={(e) => setWidgetQuickTitle(e.target.value)}
                   placeholder={t('views.widget.quickAdd')}
-                  className="flex-1 bg-transparent text-xs focus:outline-none placeholder:opacity-60"
+                  className="flex-1 bg-transparent text-xs fv-focus-ring rounded placeholder:opacity-60"
                   style={{ color: widgetTextPrimary }}
                 />
                 {widgetQuickTitle.trim() && (
