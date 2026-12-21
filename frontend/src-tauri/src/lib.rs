@@ -52,8 +52,8 @@ fn set_desktop_locale(app: AppHandle, locale: String) -> Result<(), String> {
     }
     for (label, title) in [
         (MAIN_LABEL, desktop_text(is_zh, "行板 · Folven Day", "Folven Day")),
-        (WIDGET_LABEL, desktop_text(is_zh, "DailyOS 桌面小组件", "DailyOS Desktop Widget")),
-        (REMINDER_LABEL, desktop_text(is_zh, "DailyOS 提醒", "DailyOS Reminders")),
+        (WIDGET_LABEL, desktop_text(is_zh, "行板 · Folven Day 桌面小组件", "Folven Day Desktop Widget")),
+        (REMINDER_LABEL, desktop_text(is_zh, "行板 · Folven Day 提醒", "Folven Day Reminders")),
     ] {
         if let Some(window) = app.get_webview_window(label) {
             window.set_title(title).map_err(|error| error.to_string())?;
@@ -289,7 +289,7 @@ fn get_widget_pinned(app: AppHandle) -> bool {
 fn show_main_window(app: AppHandle) -> Result<(), String> {
     let window = app
         .get_webview_window(MAIN_LABEL)
-        .ok_or_else(|| "DailyOS 主窗口不可用".to_string())?;
+        .ok_or_else(|| "行板 · Folven Day 主窗口不可用".to_string())?;
     window.show().map_err(|error| error.to_string())?;
     window.unminimize().map_err(|error| error.to_string())?;
     window.set_focus().map_err(|error| error.to_string())
@@ -419,7 +419,7 @@ fn ensure_reminder_window<R: Runtime>(
     }
 
     let window = WebviewWindowBuilder::new(app, REMINDER_LABEL, WebviewUrl::App(REMINDER_URL.into()))
-        .title(desktop_text(desktop_is_zh(app), "DailyOS 提醒", "DailyOS Reminders"))
+        .title(desktop_text(desktop_is_zh(app), "行板 · Folven Day 提醒", "Folven Day Reminders"))
         .decorations(false)
         .transparent(true)
         .always_on_top(true)
@@ -517,7 +517,7 @@ fn remove_reminder_card(
 fn get_main_window_state(app: AppHandle) -> Result<MainWindowState, String> {
     let window = app
         .get_webview_window(MAIN_LABEL)
-        .ok_or_else(|| "DailyOS 主窗口不可用".to_string())?;
+        .ok_or_else(|| "行板 · Folven Day 主窗口不可用".to_string())?;
     Ok(MainWindowState {
         minimized: window
             .is_minimized()
@@ -971,7 +971,7 @@ fn quit<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn desktop_tray_menu(app: &AppHandle, is_zh: bool) -> tauri::Result<Menu<tauri::Wry>> {
-    let open = MenuItem::with_id(app, "open", desktop_text(is_zh, "打开 DailyOS", "Open DailyOS"), true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", desktop_text(is_zh, "打开 行板 · Folven Day", "Open Folven Day"), true, None::<&str>)?;
     let widget = MenuItem::with_id(app, "widget", desktop_text(is_zh, "显示或隐藏桌面小组件", "Show or Hide Desktop Widget"), true, None::<&str>)?;
     let sleep = MenuItem::with_id(app, "sleep", desktop_text(is_zh, "晚安 Sleep 模式", "Toggle Sleep Mode"), true, None::<&str>)?;
     let updates = MenuItem::with_id(app, "updates", desktop_text(is_zh, "检查更新", "Check for Updates"), true, None::<&str>)?;
@@ -985,7 +985,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let icon = tauri::image::Image::from_bytes(icon_bytes)?;
     TrayIconBuilder::with_id("dailyos-tray")
         .icon(icon)
-        .tooltip("DailyOS")
+        .tooltip("行板 · Folven Day")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {

@@ -1,6 +1,6 @@
 [data-windows-titlebar='true'] {
   --window-controls-width: 132px;
-  --window-drag-height: 14px;
+  --window-drag-height: 34px;
 }
 
 .window-titlebar-chrome {
@@ -8,7 +8,7 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 32px;
+  height: 34px;
   background: transparent;
   pointer-events: none;
   user-select: none;
@@ -20,8 +20,9 @@
   top: 0;
   left: 62px;
   right: var(--window-controls-width, 132px);
-  height: var(--window-drag-height, 14px);
+  height: var(--window-drag-height, 34px);
   pointer-events: auto;
+  touch-action: none;
 }
 
 .window-controls {
@@ -32,10 +33,10 @@
   pointer-events: auto;
 }
 
-/* Reserve the drag strip inside the canvas while keeping both sidebars flush. */
+/* Reserve the top drag strip cleanly inside the canvas while keeping both sidebars flush. */
 [data-windows-titlebar='true'] .window-titlebar-workspace,
 [data-windows-titlebar='true'] .window-titlebar-banners {
-  padding-top: var(--window-drag-height);
+  padding-top: 22px;
 }
 
 [data-windows-titlebar='true'] .window-titlebar-safe-header,

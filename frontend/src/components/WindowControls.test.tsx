@@ -75,17 +75,18 @@ describe('WindowControls', () => {
     const controls = chrome!.querySelector('.window-controls')!;
     expect(dragRegion.parentElement).toBe(controls.parentElement);
     expect(declarationsFor('.window-titlebar-chrome')).toMatchObject({
-      position: 'fixed', top: '0', left: '0', right: '0', height: '32px',
+      position: 'fixed', top: '0', left: '0', right: '0', height: '34px',
       background: 'transparent', 'pointer-events': 'none', 'z-index': '50',
     });
     expect(declarationsFor('.window-titlebar-drag-region')).toMatchObject({
       position: 'absolute', top: '0', left: '62px', 'pointer-events': 'auto',
-      right: 'var(--window-controls-width, 132px)', height: 'var(--window-drag-height, 14px)',
+      right: 'var(--window-controls-width, 132px)', height: 'var(--window-drag-height, 34px)',
+      'touch-action': 'none',
     });
     expect(declarationsFor('.window-controls')).toMatchObject({
       position: 'absolute', top: '0', right: '0', 'pointer-events': 'auto',
     });
-    expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-workspace")['padding-top']).toBe('var(--window-drag-height)');
+    expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-workspace")['padding-top']).toBe('22px');
     expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-safe-header")['padding-right']).toBe('calc(var(--window-controls-width) + 8px)');
     expect(chrome?.querySelectorAll('.window-controls button')).toHaveLength(3);
     expect(container.querySelector('[data-tauri-drag-region]')?.tagName).toBe('SPAN');
