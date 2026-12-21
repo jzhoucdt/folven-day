@@ -16,6 +16,7 @@ import wallpaperDark from '../assets/images/wallpaper_morandi_dark_1795956949250
 import wallpaperLight from '../assets/images/wallpaper_morandi_light_1795956948488.jpg';
 import { dayKey, formatDay, lunarDay } from '../utils/viewData';
 import { TaskCheckbox } from './TaskCheckbox';
+import { FormField } from './ui/FormField';
 
 interface WidgetsPreviewViewProps {
   tasks: Task[];
@@ -262,15 +263,21 @@ export const WidgetsPreviewView: React.FC<WidgetsPreviewViewProps> = ({
                 <Plus
                   className="w-3.5 h-3.5 shrink-0"
                   style={{ color: widgetTextSecondary }}
+                  aria-hidden="true"
                 />
-                <input
-                  type="text"
-                  value={widgetQuickTitle}
-                  onChange={(e) => setWidgetQuickTitle(e.target.value)}
-                  placeholder={t('views.widget.quickAdd')}
-                  className="flex-1 bg-transparent text-xs focus:outline-none placeholder:opacity-60"
-                  style={{ color: widgetTextPrimary }}
-                />
+                <FormField label={t('tasks.quickAdd')} srOnly>
+                  {(fieldId) => (
+                    <input
+                      id={fieldId}
+                      type="text"
+                      value={widgetQuickTitle}
+                      onChange={(e) => setWidgetQuickTitle(e.target.value)}
+                      placeholder={t('views.widget.quickAdd')}
+                      className="flex-1 bg-transparent text-xs focus:outline-none placeholder:opacity-60"
+                      style={{ color: widgetTextPrimary }}
+                    />
+                  )}
+                </FormField>
                 {widgetQuickTitle.trim() && (
                   <button
                     type="submit"

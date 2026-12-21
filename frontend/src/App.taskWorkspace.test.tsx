@@ -345,3 +345,15 @@ it('returns to the previous tab when mobile Settings is opened from the drawer',
   expect(window.location.hash).toBe('#/filters');
   expect(screen.queryByRole('dialog', { name: 'Navigation menu' })).toBeNull();
 });
+
+it('exposes accessible names for profile popover display name, save, and avatar reset controls', async () => {
+  localStorage.setItem('dailyos-avatar:layout-user', 'data:image/png;base64,iVBORw0KGgo=');
+  await renderWorkspace('today', 1280, 'en-US');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Open profile settings' }));
+  expect(screen.getByRole('button', { name: 'Restore default avatar' })).toBeTruthy();
+  expect(screen.getByLabelText('Display name / username')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+  localStorage.removeItem('dailyos-avatar:layout-user');
+});
+

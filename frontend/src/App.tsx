@@ -20,6 +20,8 @@ import { StatsView } from './components/StatsView';
 import { TaskDetailDrawer } from './components/TaskDetailDrawer';
 import { TaskWorkspaceLayout, useTaskWorkspaceViewport } from './components/TaskWorkspaceLayout';
 import { TasksView } from './components/TasksView';
+import { FormField } from './components/ui/FormField';
+import { IconButton } from './components/ui/IconButton';
 import { AuthView } from './features/auth/AuthView';
 import { hasRevocationNotice, subscribeRevocationNotice } from './sessionLifecycle';
 import { completeLogout } from './sessionLifecycle';
@@ -637,37 +639,40 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                           />
                         </label>
                         {isCustomAvatar && (
-                          <button
-                            type="button"
+                          <IconButton
                             onClick={handleResetAvatar}
-                            title={t('app.profile.resetAvatar')}
+                            label={t('app.profile.resetAvatar')}
+                            icon={<RotateCcw className="w-3.5 h-3.5" />}
                             className="px-2.5 py-1.5 rounded-xl border border-[color:var(--border-hairline)] text-xs text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] transition-colors"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
+                          />
                         )}
                       </div>
 
                       <form onSubmit={handleSaveUserName} className="space-y-2 pt-1 border-t border-[color:var(--border-hairline)]">
-                        <label className="block text-11 text-[color:var(--text-secondary)]">
-                          {t('app.profile.displayName')}
-                        </label>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            value={draftUserName}
-                            onChange={(e) => setDraftUserName(e.target.value)}
-                            maxLength={12}
-                            placeholder={t('app.profile.namePlaceholder')}
-                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-xs text-[color:var(--text-primary)] focus:outline-none focus:border-[color:var(--accent)]"
-                          />
-                          <button
-                            type="submit"
-                            className="px-2.5 py-1.5 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium inline-flex items-center gap-1 hover:opacity-95 shrink-0"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        <FormField
+                          label={t('app.profile.displayName')}
+                          labelClassName="block text-11 text-[color:var(--text-secondary)]"
+                        >
+                          {(fieldId) => (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                id={fieldId}
+                                type="text"
+                                value={draftUserName}
+                                onChange={(e) => setDraftUserName(e.target.value)}
+                                maxLength={12}
+                                placeholder={t('app.profile.namePlaceholder')}
+                                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-xs text-[color:var(--text-primary)] focus:outline-none focus:border-[color:var(--accent)]"
+                              />
+                              <IconButton
+                                type="submit"
+                                label={t('tasks.save')}
+                                icon={<Check className="w-3.5 h-3.5" />}
+                                className="px-2.5 py-1.5 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium inline-flex items-center gap-1 hover:opacity-95 shrink-0"
+                              />
+                            </div>
+                          )}
+                        </FormField>
                       </form>
                       {!connected && !inDemoShell && <button type="button" className="text-xs font-medium text-[color:var(--text-primary)] underline underline-offset-4" onClick={() => {
                         setProfileMenuOpen(false);
