@@ -201,12 +201,19 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (typeof element.showModal === 'function') {
-      element.showModal();
-      return () => element.close();
-    }
     element.open = true;
-  }, [modal]);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.getElementById('aliyunCaptcha-window-popup')) return;
+      event.preventDefault();
+      onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      element.open = false;
+    };
+  }, [modal, onClose]);
 
   useEffect(() => {
     if (!seconds) return;
@@ -488,10 +495,14 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   );
 
   return onClose ? (
-    <dialog ref={dialog} className="auth-dialog" aria-labelledby="auth-title" aria-modal="true"
-      onCancel={(event) => { event.preventDefault(); onClose(); }}>
-      {card}
-    </dialog>
+    <div className="auth-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <dialog ref={dialog} className="auth-dialog" aria-labelledby="auth-title" aria-modal="true"
+        onCancel={(event) => { event.preventDefault(); onClose(); }}>
+        {card}
+      </dialog>
+    </div>
   ) : (
     <main className="grid min-h-dvh place-items-center bg-[color:var(--surface-inset)] p-4" aria-labelledby="auth-title">
       {card}
