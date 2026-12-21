@@ -224,10 +224,10 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const signupAllowed = signupMode !== 'closed';
   const inviteRequired = signupMode === 'invite';
   const captchaAction = !setup && (sms || signup);
-  const aliyun = useAliyunCaptcha(captchaAction && config?.provider === 'aliyun', async (token) => {
-    const { ok, errorKey } = await authenticate(sms ? 'send' : 'signup', token);
+  const aliyun = useAliyunCaptcha(captchaAction && config?.provider === 'aliyun', async (token, meta) => {
+    const { ok, errorKey } = await authenticate(sms ? 'send' : 'signup', token, meta);
     return { captchaResult: errorKey !== 'auth.captchaRequired' && errorKey !== 'auth.captchaFailed', bizResult: ok };
-  }, config?.aliyunCaptcha);
+  }, config?.aliyunCaptcha, () => setFeedback({ error: true, message: 'auth.captchaFailed' }));
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -303,7 +303,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     if (useSelfHosted && apiClient.getOfficialBaseUrl()) discover('', false);
   }
 
-  async function authenticate(action: 'send' | 'login' | 'signup', token?: string): Promise<{ ok: boolean; errorKey?: MessageKey }> {
+  async function authenticate(action: 'send' | 'login' | 'signup', token?: string, options?: { silentCaptchaFail?: boolean }): Promise<{ ok: boolean; errorKey?: MessageKey }> {
     setBusy(true);
     setFeedback(undefined);
     let useFolvenId = folvenId;
@@ -364,7 +364,9 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
       const key = authErrorKey(error);
       const isPhoneExists = useFolvenId && action === 'signup' && key === 'auth.accountExists';
       const errorKey = isPhoneExists ? 'auth.phoneExists' : key;
-      setFeedback({ error: true, message: errorKey });
+      if (!(errorKey === 'auth.captchaFailed' && options?.silentCaptchaFail === true)) {
+        setFeedback({ error: true, message: errorKey });
+      }
       return { ok: false, errorKey };
     } finally {
       if (action !== 'login') {
