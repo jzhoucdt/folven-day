@@ -36,6 +36,7 @@ function readInviteParam(): string {
 
 interface AuthConfig {
   auth_mode: 'password' | 'sms';
+  folvenId?: boolean;
   allow_signup: boolean;
   signup_mode?: 'closed' | 'invite' | 'open';
   needs_setup?: boolean;
@@ -43,6 +44,8 @@ interface AuthConfig {
   provider: 'none' | 'aliyun' | 'turnstile';
   site_key: string;
   aliyunCaptcha?: CaptchaConfig;
+  terms_version?: string;
+  privacy_version?: string;
 }
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {
@@ -85,18 +88,21 @@ async function loadAuthConfig(signal: AbortSignal): Promise<AuthConfig> {
     };
   }
 
-  const { signup_mode, captcha_enabled, captcha_prefix, captcha_scene_id } = idConfig;
+  const { signup_mode, captcha_enabled, captcha_prefix, captcha_scene_id, terms_version, privacy_version } = idConfig;
   const aliyunCaptcha = captcha_enabled === true && typeof captcha_prefix === 'string' && captcha_prefix
     && typeof captcha_scene_id === 'string' && captcha_scene_id
     ? { enabled: true, prefix: captcha_prefix, scene_id: captcha_scene_id, region: 'cn' }
     : undefined;
   return {
     auth_mode: 'sms',
+    folvenId: true,
     allow_signup: typeof next.allow_signup === 'boolean' ? next.allow_signup : false,
     signup_mode: signup_mode === 'closed' || signup_mode === 'invite' || signup_mode === 'open' ? signup_mode : undefined,
     provider: captcha_enabled === true ? 'aliyun' : 'none',
     site_key: '',
     aliyunCaptcha,
+    terms_version: typeof terms_version === 'string' ? terms_version : undefined,
+    privacy_version: typeof privacy_version === 'string' ? privacy_version : undefined,
   };
 }
 
@@ -117,7 +123,21 @@ const authDetails: Record<string, MessageKey> = {
   'Account signup is disabled': 'auth.signupDisabled',
   'Account is disabled': 'auth.accountDisabled',
   'An invite code is required': 'auth.inviteRequired',
+  'INVITE_REQUIRED': 'auth.inviteRequired',
+  'INVITE_INVALID': 'auth.inviteInvalid',
+  'INVITE_REVOKED': 'auth.inviteRevoked',
+  'INVITE_EXPIRED': 'auth.inviteExpired',
+  'INVITE_EXHAUSTED': 'auth.inviteExhausted',
+  'SIGNUP_CLOSED': 'auth.signupDisabled',
+  'TERMS_REQUIRED': 'auth.termsRequired',
+  'ACCOUNT_EXISTS': 'auth.accountExists',
+  'Phone is already registered': 'auth.phoneExists',
+  'Account already exists': 'auth.phoneExists',
+  'OTP_INVALID': 'auth.invalidCode',
   'Invalid invite code': 'auth.inviteInvalid',
+  'Invite code was revoked': 'auth.inviteRevoked',
+  'Invite code expired': 'auth.inviteExpired',
+  'Invite code has no uses remaining': 'auth.inviteExhausted',
   'Invite code has been revoked': 'auth.inviteRevoked',
   'Invite code has expired': 'auth.inviteExpired',
   'Invite code is exhausted': 'auth.inviteExhausted',
@@ -139,7 +159,10 @@ function authErrorKey(error: unknown): MessageKey {
   if (error instanceof AuthCredentialsError) return 'auth.credentialsMissing';
   if (error instanceof ApiError) {
     const { body } = error;
-    const detail = typeof body === 'string' ? body : body && typeof body === 'object' && 'detail' in body ? body.detail : undefined;
+    const detail = typeof body === 'string' ? body : body && typeof body === 'object' && 'detail' in body
+      ? typeof body.detail === 'string' ? body.detail
+        : body.detail && typeof body.detail === 'object' && 'code' in body.detail ? body.detail.code : undefined
+      : undefined;
     if (typeof detail === 'string' && Object.hasOwn(authDetails, detail)) {
       const key = authDetails[detail];
       if (key) return key;
@@ -178,6 +201,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const [confirmPassword, setConfirmPassword] = useState('');
   const [code, setCode] = useState('');
   const [signup, setSignup] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [inviteCode, setInviteCode] = useState(readInviteParam);
   const [busy, setBusy] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -188,6 +212,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const configRequest = useRef<AbortController | undefined>(undefined);
   const formRequest = useRef<AbortController | undefined>(undefined);
   const sms = config?.auth_mode === 'sms';
+  const folvenId = sms && config?.folvenId === true;
   const setup = config?.needs_setup === true && !isDemoMode();
   const signupMode = config?.signup_mode ?? (config?.allow_signup ? 'open' : 'closed');
   const signupAllowed = signupMode !== 'closed';
@@ -275,23 +300,42 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   async function authenticate(action: 'send' | 'login' | 'signup', token?: string) {
     setBusy(true);
     setFeedback(undefined);
+    let useFolvenId = folvenId;
     try {
       const settings = config ?? await connect(server);
       const smsMode = settings.auth_mode === 'sms';
+      useFolvenId = smsMode && settings.folvenId === true;
+      const isSignup = action === 'signup' || (useFolvenId && action === 'send' && signup);
       if (smsMode && action === 'login' && !sms) return false;
       const number = smsMode ? normalizePhone(phone) : null;
       if (smsMode && !number) throw new AuthInputError('auth.invalidPhone');
-      if (action === 'signup' && settings.signup_mode === 'invite' && !inviteCode.trim()) throw new AuthInputError('auth.inviteRequired');
-      if ((action === 'send' || action === 'signup') && settings.provider !== 'none' && !token) {
+      if (isSignup && settings.signup_mode === 'invite' && !inviteCode.trim()) throw new AuthInputError('auth.inviteRequired');
+      if ((action === 'send' || (action === 'signup' && !smsMode)) && settings.provider !== 'none' && !token) {
         throw new AuthInputError('auth.captchaRequired');
       }
-      const endpoint = action === 'send' ? '/sms/send' : action === 'signup' ? '/signup' : smsMode ? '/verify-code' : '/login';
-      const credentials = action === 'send' ? { phone: number, captcha_verify_param: token }
+      if (useFolvenId && action === 'signup' && !acceptedTerms) throw new AuthInputError('auth.termsRequired');
+      if (useFolvenId && isSignup && settings.signup_mode === 'invite') {
+        await apiClient.request('/api/id/invites/validate', {
+          method: 'POST', auth: false, allowLocal: true, cache: 'no-store',
+          json: { code: inviteCode.trim() },
+        });
+      }
+      const endpoint = useFolvenId
+        ? action === 'send' ? '/api/id/sms/send-code' : action === 'signup' ? '/api/id/register' : '/api/id/login'
+        : authPath + (action === 'send' ? '/sms/send' : action === 'signup' ? '/signup' : smsMode ? '/verify-code' : '/login');
+      const credentials = action === 'send' ? useFolvenId
+        ? { phone: number, purpose: signup ? 'register' : 'login', invite_code: signup && settings.signup_mode === 'invite' ? inviteCode.trim() : undefined, captcha_verify_param: token }
+        : { phone: number, captcha_verify_param: token }
+        : useFolvenId && action === 'signup' ? {
+          phone: number, sms_code: code, invite_code: settings.signup_mode === 'invite' ? inviteCode.trim() : undefined,
+          terms_accepted: true, terms_version: settings.terms_version, privacy_version: settings.privacy_version,
+        }
         : action === 'signup' ? { username: username.trim() || undefined, email: email.trim() || undefined, password, captcha_verify_param: token, invite_code: settings.signup_mode === 'invite' ? inviteCode.trim() : undefined }
+        : useFolvenId ? { phone: number, sms_code: code }
         : smsMode ? { phone: number, code } : { identifier, password };
       const request = new AbortController();
       formRequest.current = request;
-      const result = await apiClient.request<LoginResult>(authPath + endpoint, {
+      const result = await apiClient.request<LoginResult>(endpoint, {
         method: 'POST', auth: false, allowLocal: true, cache: 'no-store', signal: request.signal,
         json: action === 'send' ? credentials : { ...credentials, ...getAuthDevice(), client_id: getClientId() },
       });
@@ -299,19 +343,21 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
       if (action === 'send') {
         setSeconds(60);
         setFeedback({ error: false, message: 'auth.smsSent' });
-      } else if (action === 'signup') {
+      } else if (action === 'signup' && !useFolvenId) {
         setIdentifier(username.trim() || email.trim());
         setSignup(false);
         setPassword('');
         setFeedback({ error: false, message: 'auth.accountCreated' });
       } else {
-        if (!result?.user?.id) throw new AuthCredentialsError();
+        if (!result?.user?.id || (useFolvenId && !result.access_token)) throw new AuthCredentialsError();
         storeAuthSession(result);
         onAuthenticated?.();
       }
       return true;
     } catch (error) {
-      setFeedback({ error: true, message: authErrorKey(error) });
+      const key = authErrorKey(error);
+      const isPhoneExists = useFolvenId && action === 'signup' && key === 'auth.accountExists';
+      setFeedback({ error: true, message: isPhoneExists ? 'auth.phoneExists' : key });
       return false;
     } finally {
       if (action !== 'login') {
@@ -369,7 +415,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
       await setupAdmin();
       return;
     }
-    if (signup && aliyun.enabled) {
+    if (signup && !sms && aliyun.enabled) {
       const error = await aliyun.open();
       if (error) setFeedback({ error: true, message: error });
       return;
@@ -380,6 +426,10 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   async function sendCode() {
     if (!normalizePhone(phone)) {
       setFeedback({ error: true, message: 'auth.invalidPhone' });
+      return;
+    }
+    if (folvenId && signup && inviteRequired && !inviteCode.trim()) {
+      setFeedback({ error: true, message: 'auth.inviteRequired' });
       return;
     }
     if (aliyun.enabled) {
@@ -432,6 +482,17 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
               <input className={input} name="confirm_password" type="password" required minLength={8} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
             </label>
           </> : sms ? <>
+            {signup && inviteRequired && <label className={field}><span>{t('auth.inviteCode')}</span>
+              <input className={input} name="invite_code" autoComplete="off" spellCheck={false} autoCapitalize="characters" required placeholder="DAILY-XXXX-XXXX"
+                value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} />
+              <a href={inviteRegistrationUrl} target="_blank" rel="noopener noreferrer"
+                className="justify-self-start text-xs text-[color:var(--fv-ink-secondary)] underline-offset-4 hover:underline"
+                onClick={(event) => {
+                  if (!isTauri()) return;
+                  event.preventDefault();
+                  void openExternalActionUrl(inviteRegistrationUrl, folvenIdOrigin);
+                }}>{t('auth.applyForInvite')}</a>
+            </label>}
             <label className={field}><span>{t('auth.phone')}</span>
               <input className={input} type="tel" autoComplete="tel" required value={phone} onChange={(event) => setPhone(event.target.value)} />
             </label>
@@ -444,6 +505,10 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
                 {seconds > 0 ? t('auth.resendCountdown', { count: seconds }) : t('auth.getCode')}
               </button>
             </div>
+            {folvenId && signup && <label className="flex items-start gap-2 text-xs leading-relaxed text-[color:var(--fv-ink-secondary)]">
+              <input className="mt-0.5" type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} />
+              <span>{t('auth.termsConsent', { terms: config?.terms_version || 'v1', privacy: config?.privacy_version || 'v1' })}</span>
+            </label>}
           </> : <>
             {signup ? <>
               <label className={field}><span>{t('auth.username')}</span>
@@ -478,13 +543,15 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
             aria-expanded={useSelfHosted} disabled={busy || aliyun.opening} onClick={toggleSelfHosted}>
             {t(useSelfHosted ? 'auth.useOfficialServer' : 'auth.useSelfHosted')}
           </button>}
-          {!setup && sms && inviteRequired && <a href={inviteRegistrationUrl} target="_blank" rel="noopener noreferrer"
-            className="justify-self-start text-xs text-[color:var(--fv-ink-secondary)] underline-offset-4 hover:underline"
-            onClick={(event) => {
-              if (!isTauri()) return;
-              event.preventDefault();
-              void openExternalActionUrl(inviteRegistrationUrl, folvenIdOrigin);
-            }}>{t('auth.applyForInvite')}</a>}
+          {!setup && folvenId && signup && <button type="button" className="justify-self-start text-xs text-[color:var(--text-secondary)]"
+            disabled={busy || aliyun.opening} onClick={() => { setSignup(false); setCode(''); setCaptchaToken(''); setFeedback(undefined); setAcceptedTerms(false); }}>
+            {t('auth.backToSignIn')}
+          </button>}
+          {!setup && folvenId && !signup && signupAllowed && <button type="button" className="justify-self-start text-xs text-[color:var(--text-secondary)]"
+            disabled={busy || aliyun.opening} onClick={() => { setSignup(true); setCode(''); setCaptchaToken(''); setFeedback(undefined); }}>
+            {t('auth.createAccount')}
+          </button>}
+          {!setup && folvenId && !signup && !signupAllowed && <p className="text-xs text-[color:var(--text-tertiary)]">{t('auth.signupDisabled')}</p>}
           {!setup && !sms && signupAllowed && <button type="button" className="text-xs text-[color:var(--text-secondary)]"
             disabled={busy || aliyun.opening} onClick={() => { setSignup(!signup); setCaptchaToken(''); setFeedback(undefined); }}>
             {signup ? t('auth.backToSignIn') : t('auth.createAccount')}

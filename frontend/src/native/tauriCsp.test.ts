@@ -8,7 +8,7 @@ describe('Tauri CSP', () => {
       return [name, sources] as const;
     }));
     expect(directives.get('connect-src')).toEqual(expect.arrayContaining([
-      "'self'", 'ipc:', 'http://ipc.localhost', 'https://ipc.localhost',
+      "'self'", 'data:', 'ipc:', 'http://ipc.localhost', 'https://ipc.localhost',
       'https:', 'wss:', 'http://127.0.0.1:*', 'http://localhost:*',
     ]));
     expect(directives.get('connect-src')).not.toContain('http:');
