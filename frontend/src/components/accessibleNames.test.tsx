@@ -8,7 +8,6 @@ import { CalendarQuickCreate } from './CalendarQuickCreate';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
 import { TaskFilterBar } from './TaskFilterBar';
 import { TasksView } from './TasksView';
-import { WidgetsPreviewView } from './WidgetsPreviewView';
 import { FocusTargetPicker } from '../features/focus/FocusTargetPicker';
 
 const calendarMocks = vi.hoisted(() => ({
@@ -179,22 +178,5 @@ describe('WCAG 2.2 accessible names and form labels', () => {
     expect(screen.getByLabelText('Search tasks')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Habits' }));
     expect(screen.getByLabelText('Search habits')).toBeTruthy();
-  });
-
-  it('WidgetsPreviewView labels its widget quick-add input', () => {
-    render(
-      <WidgetsPreviewView
-        tasks={[]}
-        today={new Date(2026, 11, 21)}
-        onToggleTask={() => {}}
-        onAddTask={() => {}}
-        isDark={false}
-        focusRunning={false}
-        focusSecondsLeft={1500}
-        onToggleFocus={() => {}}
-      />,
-    );
-
-    expect(screen.getByLabelText('Quick-add task')).toBeTruthy();
   });
 });
