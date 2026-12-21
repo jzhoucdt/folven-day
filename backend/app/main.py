@@ -103,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             async with mcp_asgi_app.lifespan():
                 yield
         finally:
+            await hub.shutdown()
             await engine.dispose()
 
     application = FastAPI(title="DailyOS API", version=APP_VERSION, lifespan=lifespan)
