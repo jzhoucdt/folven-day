@@ -149,17 +149,19 @@ def record_change(
 
 
 def serialize_change(change: models.SyncChangelog) -> dict[str, Any]:
+    payload = change.payload_json
+    if change.entity_type == "user_profile" and isinstance(payload, dict) and "password_hash" in payload:
+        payload = {key: value for key, value in payload.items() if key != "password_hash"}
     data = {
         "seq": change.seq,
         "entity_type": change.entity_type,
         "entity_id": str(change.entity_id),
         "op": change.op,
         "version": change.version,
-        "payload": change.payload_json,
+        "payload": payload,
         "created_at": change.created_at.isoformat(),
     }
     if change.op == "delete":
-        payload = change.payload_json
         deleted_at = payload.get("deleted_at") if isinstance(payload, dict) else None
         data["deleted_at"] = deleted_at or data["created_at"]
     return data
