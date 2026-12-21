@@ -73,11 +73,13 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
   return (
     <div className="flex flex-col gap-3 min-w-0">
       <div className="relative flex items-center justify-between">
-        <button type="button" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}
-          className="inline-flex items-center gap-1 text-22 font-semibold tracking-tight text-[color:var(--text-primary)]">
-          {t('views.nav.habits')}<ChevronDown className="w-4 h-4 text-[color:var(--text-secondary)]" />
-          <span className="ml-1.5 text-xs font-normal text-[color:var(--text-secondary)]">{t(TAB_LABEL[tab])}</span>
-        </button>
+        <h1 className="m-0 text-22 font-semibold tracking-tight text-[color:var(--text-primary)]">
+          <button type="button" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}
+            className="inline-flex items-center gap-1 text-22 font-semibold tracking-tight text-[color:var(--text-primary)]">
+            {t('views.nav.habits')}<ChevronDown className="w-4 h-4 text-[color:var(--text-secondary)]" aria-hidden="true" />
+            <span className="ml-1.5 text-xs font-normal text-[color:var(--text-secondary)]">{t(TAB_LABEL[tab])}</span>
+          </button>
+        </h1>
         <button type="button" onClick={onAdd} aria-label={t('views.habits.newHabit')} title={t('views.habits.newHabit')}
           className="w-8 h-8 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] flex items-center justify-center hover:opacity-95 active:scale-[0.95] transition-all">
           <Plus className="w-4 h-4" />

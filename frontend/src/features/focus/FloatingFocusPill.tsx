@@ -61,7 +61,7 @@ export function FloatingFocusPill({ session, onReturn }: { session: FocusSession
     else snap.current = animate(x, right ? maxX : 0, { type: 'spring', stiffness: 420, damping: 32 });
   }
 
-  return <motion.div ref={setFrame} className="pointer-events-none fixed inset-x-3 top-20 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[35] md:inset-x-5 md:bottom-5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+  return <motion.div ref={setFrame} className="pointer-events-none fixed inset-x-3 top-20 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[35] md:inset-x-5 md:bottom-5" initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={reduced ? undefined : { opacity: 0 }} transition={reduced ? { duration: 0 } : undefined}>
     <motion.button ref={setButton} type="button" className="pointer-events-auto absolute left-0 top-0 flex touch-none select-none items-center gap-2 rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-2.5 py-1.5 text-sm font-semibold text-[color:var(--text-primary)] shadow-[var(--card-shadow)]" style={{ x, y }} aria-label={t('views.focus.returnToTimer')}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;

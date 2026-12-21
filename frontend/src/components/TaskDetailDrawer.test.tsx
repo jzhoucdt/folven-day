@@ -199,4 +199,11 @@ describe('docked task detail panel', () => {
     await render(makeTask('a', '任务 A'), false);
     expect(aside()).toBeNull();
   });
+
+  it('renders sequential h2 and h3 headings without h4 headings', async () => {
+    await render(makeTask('a', '任务 A'));
+    const headings = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+    expect(headings.map((el) => el.tagName)).toEqual(['H2', 'H3', 'H3', 'H3']);
+    expect(headings[0]?.textContent).toBe('任务详情');
+  });
 });

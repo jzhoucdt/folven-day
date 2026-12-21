@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MotionConfig } from 'motion/react';
 import './workspace.css';
 import App from './App';
 import { initializeI18n, useI18nStore } from './i18n';
@@ -15,7 +16,9 @@ const stopI18n = initializeI18n();
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <MotionConfig reducedMotion="user">
+      <App />
+    </MotionConfig>
   </StrictMode>,
 );
 

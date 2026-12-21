@@ -48,6 +48,8 @@ import type { CloudSyncRestriction } from './lib/serverActionError';
 import { useActiveAnnouncements } from './lib/useActiveAnnouncements';
 import { ReminderLayer } from './components/ReminderLayer';
 import { DesktopUpdatePill } from './components/DesktopUpdatePill';
+import { LiveAnnouncer, announce } from './components/LiveAnnouncer';
+import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useFlipList } from './lib/useFlipList';
 import { apiClient, db, deleteEntity, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncEngine, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
@@ -161,6 +163,13 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     : t(syncMode === 'cloud' ? 'sidebar.sync.cloud' : 'sidebar.sync.selfHosted');
   const railSyncStatus = connected ? sidebarStatus : t('sidebar.sync.localRail');
   const SyncIcon = connected ? Cloud : CloudOff;
+  const syncStateKey = `${syncMode}|${syncStatus.online}|${syncStatus.conflicts}|${syncStatus.pending > 0 || !data.tasksReady}|${!syncStatus.online ? syncStatus.pending : 0}`;
+  const prevSyncStateKey = useRef(syncStateKey);
+  useEffect(() => {
+    if (prevSyncStateKey.current === syncStateKey) return;
+    prevSyncStateKey.current = syncStateKey;
+    if (!inDemoShell) announce(sidebarStatus, 'polite');
+  }, [syncStateKey, sidebarStatus, inDemoShell]);
   const announcements = useActiveAnnouncements();
   const [syncRestriction, setSyncRestriction] = useState<CloudSyncRestriction | null>(null);
   const [dismissedRestrictionAt, setDismissedRestrictionAt] = useState<string | null>(null);
@@ -410,6 +419,19 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     void updatePreferences({ tagOrder: order }).catch(report);
   };
   const activeTagLabel = activeList.startsWith('tag:') ? activeList.slice(4) : undefined;
+  const documentSectionTitle = mobileMoreOpen
+    ? t('app.nav.more')
+    : activeTab === 'tasks'
+      ? activeList === 'today' ? t('app.lists.today')
+        : activeList === 'next7' ? t('app.lists.next7')
+        : activeList === 'inbox' ? t('app.lists.inbox')
+        : activeList === 'filter' ? t('app.lists.filter')
+        : activeList === 'abandoned' ? t('app.lists.abandoned')
+        : activeTagLabel ? activeTagLabel
+        : activeFilter ? activeFilter.name
+        : customLists.find((list) => list.id === activeList)?.name ?? t('app.nav.tasks')
+      : t(railItems.find((item) => item.id === activeTab)?.labelKey ?? 'app.nav.tasks');
+  useDocumentTitle(documentSectionTitle);
   const editingTag = data.tags.find(({ id }) => id === editingTagId);
   const requestDeleteTag = (id: string) => {
     const tag = tagItems.find((item) => item.id === id);
@@ -1080,6 +1102,7 @@ export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) 
     </div>}
   </>;
   const appContent = <>
+    <LiveAnnouncer />
     {content}
     {revoked && <div role="alert" className="fixed inset-x-4 top-4 z-[100] mx-auto max-w-xl rounded-xl border border-[color:var(--priority-high)] bg-[color:var(--surface)] px-4 py-3 text-sm text-[color:var(--priority-high)] shadow-lg">{t('auth.sessionRevoked')}</div>}
   </>;

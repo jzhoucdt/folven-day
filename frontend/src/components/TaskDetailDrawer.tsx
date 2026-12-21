@@ -327,6 +327,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
       <div
         className={`flex h-full min-w-0 flex-col text-[color:var(--text-primary)]${docked ? '' : ' bg-[color:var(--surface)]'}`}
       >
+        <h2 className="sr-only">{t('tasks.details')}</h2>
         {/* Top Action Bar */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-[color:var(--border-hairline)] shrink-0">
           <div className="flex items-center gap-2.5">
@@ -623,9 +624,9 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
           {/* Subtasks Section */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-semibold text-[color:var(--text-secondary)]">
+              <h3 className="text-xs font-semibold text-[color:var(--text-secondary)]">
                 {t('tasks.subtaskChecklist')}
-              </h4>
+              </h3>
               {task.subtasks.length > 0 && (
                 <span className="text-xs text-[color:var(--text-muted)] tabular-nums">
                   {completedSubCount}/{task.subtasks.length}
@@ -701,10 +702,10 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
           {/* Attachments Section */}
           <div className="space-y-3 pt-2 border-t border-[color:var(--border-hairline)]">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-semibold text-[color:var(--text-secondary)] flex items-center gap-1.5">
+              <h3 className="text-xs font-semibold text-[color:var(--text-secondary)] flex items-center gap-1.5">
                 <Paperclip className="w-3.5 h-3.5" />
                 <span>{t('tasks.attachments')}</span>
-              </h4>
+              </h3>
               {onUploadAttachments && <button
                 type="button"
                 onClick={() => fileInput.current?.click()}
@@ -797,10 +798,10 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
 
           {/* Comments / Activity Log Timeline */}
           <div className="space-y-3.5 pt-2 border-t border-[color:var(--border-hairline)]">
-            <h4 className="text-xs font-semibold text-[color:var(--text-secondary)] flex items-center gap-1.5">
+            <h3 className="text-xs font-semibold text-[color:var(--text-secondary)] flex items-center gap-1.5">
               <MessageSquare className="w-3.5 h-3.5" />
               <span>{t('tasks.commentsCount', { count: task.comments.length })}</span>
-            </h4>
+            </h3>
 
             <div className="space-y-3.5">
               {task.comments.length === 0 ? (
