@@ -1,4 +1,5 @@
 import { compareSemver } from './appUpdater';
+import { readStorageItem, storageKeyPair, writeStorageItem } from './storageKeys';
 
 export type VersionState = 'server-upgrade' | 'client-upgrade' | 'client-ahead' | 'up-to-date' | 'unknown';
 
@@ -72,16 +73,16 @@ export async function fetchServerVersion(request: VersionRequest): Promise<strin
   return (await fetchServerInfo(request)).version;
 }
 
-const hintKey = 'dailyos-version-hint-dismissed';
+const hintKey = storageKeyPair('folven-day-version-hint-dismissed', 'dailyos-version-hint-dismissed');
 
 export const hintId = (state: VersionState, version: string) => `${state}:${version}`;
 
 export function isHintDismissed(id: string): boolean {
-  try { return globalThis.localStorage?.getItem(hintKey) === id; } catch { return false; }
+  return readStorageItem(hintKey) === id;
 }
 
 export function dismissHint(id: string): void {
-  try { globalThis.localStorage?.setItem(hintKey, id); } catch { /* shown again next session */ }
+  writeStorageItem(hintKey, id);
 }
 
 export const UPGRADE_COMMAND = 'git pull && docker compose up -d --build';

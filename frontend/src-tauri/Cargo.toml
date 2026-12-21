@@ -1,13 +1,13 @@
 [package]
-name = "dailyos"
+name = "folven-day"
 version = "1.0.0"
-description = "DailyOS Windows desktop"
-authors = ["DailyOS"]
+description = "Folven Day Windows desktop"
+authors = ["Folven Day"]
 edition = "2021"
 rust-version = "1.77.2"
 
 [lib]
-name = "dailyos_lib"
+name = "folven_day_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

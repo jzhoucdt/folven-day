@@ -1,18 +1,16 @@
 import { t } from '../i18n';
-import { demoLocalKey } from '../demo/demoMode';
+import { readStorageItem, removeStorageItem, storageKeyPair, writeStorageItem } from './storageKeys';
 const SIZE = 256;
 const MAX_BYTES = 40 * 1024;
-const storageKey = (userId: string) => demoLocalKey(`dailyos-avatar:${userId}`);
+const storageKey = (userId: string) => storageKeyPair(`folven-day-avatar:${userId}`, `dailyos-avatar:${userId}`, { demoScoped: true });
 
 export function readLocalAvatar(userId: string): string | undefined {
-  try { return globalThis.localStorage?.getItem(storageKey(userId)) || undefined; } catch { return undefined; }
+  return readStorageItem(storageKey(userId)) || undefined;
 }
 
 export function writeLocalAvatar(userId: string, dataUrl: string | null): void {
-  try {
-    if (dataUrl) globalThis.localStorage?.setItem(storageKey(userId), dataUrl);
-    else globalThis.localStorage?.removeItem(storageKey(userId));
-  } catch { /* The synced preference still carries the avatar. */ }
+  if (dataUrl) writeStorageItem(storageKey(userId), dataUrl);
+  else removeStorageItem(storageKey(userId));
 }
 
 function loadImage(file: File): Promise<HTMLImageElement> {

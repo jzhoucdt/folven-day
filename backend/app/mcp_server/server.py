@@ -1,4 +1,4 @@
-"""Construction of the DailyOS MCP server."""
+"""Construction of the Folven Day MCP server."""
 
 from base64 import b64encode
 

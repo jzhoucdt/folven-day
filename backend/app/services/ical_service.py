@@ -1,4 +1,4 @@
-"""Translate iCalendar components to and from the DailyOS task model."""
+"""Translate iCalendar components to and from the Folven Day task model."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -169,7 +169,7 @@ def _parse_item(
             raise ValueError("Inconsistent DATE and DATE-TIME values")
 
     if is_event and all_day:
-        # DailyOS stores the last day of a range; RFC 5545 DTEND is the next day.
+        # Folven Day stores the last day of a range; RFC 5545 DTEND is the next day.
         if end is not None and end <= start:
             raise ValueError("DTEND must follow DTSTART")
         end = end - _DAY if end is not None else start

@@ -1,4 +1,4 @@
-import { demoLocalKey } from '../../demo/demoMode';
+import { readStorageItem, storageKeyPair, writeStorageItem } from '../../lib/storageKeys';
 
 /** Helpers for drag-and-drop ordering of sidebar rows (projects and tags). */
 
@@ -22,16 +22,16 @@ export function moveId(ids: readonly string[], dragId: string, targetId: string)
   return next;
 }
 
-const tagOrderKey = (userId: string) => demoLocalKey(`dailyos-tag-order:${userId}`);
+const tagOrderKey = (userId: string) => storageKeyPair(`folven-day-tag-order:${userId}`, `dailyos-tag-order:${userId}`, { demoScoped: true });
 
 export function readLocalTagOrder(userId: string): string[] | undefined {
   try {
-    const raw = globalThis.localStorage?.getItem(tagOrderKey(userId));
+    const raw = readStorageItem(tagOrderKey(userId));
     const list: unknown = raw ? JSON.parse(raw) : undefined;
     return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : undefined;
   } catch { return undefined; }
 }
 
 export function writeLocalTagOrder(userId: string, order: string[]): void {
-  try { globalThis.localStorage?.setItem(tagOrderKey(userId), JSON.stringify(order)); } catch { /* synced prefs still carry the order */ }
+  writeStorageItem(tagOrderKey(userId), JSON.stringify(order));
 }

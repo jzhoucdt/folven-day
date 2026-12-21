@@ -126,7 +126,7 @@ describe('AuthView single sign-on', () => {
     const exchanges = mocks.request.mock.calls.filter(([path]) => path === '/api/v1/auth/oidc/exchange');
     expect(exchanges).toHaveLength(1);
     expect(exchanges[0]?.[1]).toMatchObject({ method: 'POST', auth: false, credentials: 'same-origin', json: {
-      code: 'code', platform: 'web', device_name: expect.stringMatching(/^DailyOS Web/), client_id: localStorage.getItem('dailyos.client_id'),
+      code: 'code', platform: 'web', device_name: expect.stringMatching(/^DailyOS Web/), client_id: localStorage.getItem('folven-day-client-id'),
     } });
     expect(mocks.setTokens).toHaveBeenCalledOnce();
     expect(mocks.setTokens).toHaveBeenCalledWith({ accessToken: 'a', refreshToken: 'r', userId: 'sso-user' });

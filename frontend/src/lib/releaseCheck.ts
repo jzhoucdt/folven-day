@@ -1,3 +1,4 @@
+import { readStorageItem, storageKeyPair, writeStorageItem } from './storageKeys';
 import { normalizeVersion } from './versionStatus';
 
 export type ReleaseSource = 'github' | 'gitee';
@@ -23,8 +24,10 @@ export interface ReleaseCheckOptions {
   timeoutMs?: number;
 }
 
-export const RELEASE_CACHE_KEY = 'dailyos-latest-release-cache';
-export const AUTO_RELEASE_CHECK_KEY = 'dailyos-auto-release-check';
+const releaseCacheKeyPair = storageKeyPair('folven-day-latest-release-cache', 'dailyos-latest-release-cache');
+const autoReleaseCheckKeyPair = storageKeyPair('folven-day-auto-release-check', 'dailyos-auto-release-check');
+export const RELEASE_CACHE_KEY = releaseCacheKeyPair.current;
+export const AUTO_RELEASE_CHECK_KEY = autoReleaseCheckKeyPair.current;
 export const RELEASE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const GITHUB_LATEST_API = 'https://api.github.com/repos/jzhoucdt/folven-day/releases/latest';
 export const GITEE_LATEST_API = 'https://gitee.com/api/v5/repos/jzhoucdt/DailyOS/releases/latest';
@@ -35,7 +38,7 @@ const DEFAULT_TIMEOUT_MS = 6000;
 
 /** Remote update checks are opt-in. Manual checks can still bypass this preference. */
 export function isAutomaticReleaseCheckEnabled(): boolean {
-  try { return globalThis.localStorage?.getItem(AUTO_RELEASE_CHECK_KEY) === 'true'; } catch { return false; }
+  return readStorageItem(autoReleaseCheckKeyPair) === 'true';
 }
 
 interface CacheEntry {
@@ -45,7 +48,7 @@ interface CacheEntry {
 
 function readCache(now: number): LatestRelease | null {
   try {
-    const raw = globalThis.localStorage?.getItem(RELEASE_CACHE_KEY);
+    const raw = readStorageItem(releaseCacheKeyPair);
     if (!raw) return null;
     const entry = JSON.parse(raw) as Partial<CacheEntry> | null;
     const release = entry?.release;
@@ -56,7 +59,7 @@ function readCache(now: number): LatestRelease | null {
 }
 
 function writeCache(release: LatestRelease, now: number): void {
-  try { globalThis.localStorage?.setItem(RELEASE_CACHE_KEY, JSON.stringify({ release, checkedAt: now } satisfies CacheEntry)); } catch { /* cache is optional */ }
+  writeStorageItem(releaseCacheKeyPair, JSON.stringify({ release, checkedAt: now } satisfies CacheEntry));
 }
 
 function parseRelease(body: unknown, source: ReleaseSource): LatestRelease | null {

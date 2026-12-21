@@ -759,7 +759,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "dailyos"
+name = "folven-day"
 version = "1.0.0"
 dependencies = [
  "reqwest 0.12.28",

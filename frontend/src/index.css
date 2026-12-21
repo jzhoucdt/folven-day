@@ -249,7 +249,7 @@ html {
   }
 }
 
-/* Custom DailyOS range slider */
+/* Custom Folven Day range slider */
 input[type="range"].morandi-slider {
   -webkit-appearance: none;
   appearance: none;

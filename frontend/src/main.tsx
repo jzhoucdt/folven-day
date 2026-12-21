@@ -10,7 +10,7 @@ import { startCustomThemeSync } from './theme/customThemeSync';
 import { ensureCacheOwner } from './sessionLifecycle';
 
 const root = document.getElementById('root');
-if (!root) throw new Error('DailyOS root element is missing');
+if (!root) throw new Error('Folven Day root element is missing');
 const stopI18n = initializeI18n();
 
 createRoot(root).render(
@@ -54,6 +54,6 @@ if (import.meta.hot) {
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch((error: unknown) => {
-    console.warn('DailyOS could not enable offline app loading.', error);
+    console.warn('Folven Day could not enable offline app loading.', error);
   });
 }

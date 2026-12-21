@@ -47,14 +47,14 @@ fn desktop_text(is_zh: bool, zh: &'static str, en: &'static str) -> &'static str
 fn set_desktop_locale(app: AppHandle, locale: String) -> Result<(), String> {
     let is_zh = locale == "zh-CN";
     app.state::<DesktopLocale>().0.store(is_zh, Ordering::Relaxed);
-    if let Some(tray) = app.tray_by_id("dailyos-tray") {
+    if let Some(tray) = app.tray_by_id("folven-day-tray") {
         let menu = desktop_tray_menu(&app, is_zh).map_err(|error| error.to_string())?;
         tray.set_menu(Some(menu)).map_err(|error| error.to_string())?;
     }
     for (label, title) in [
         (MAIN_LABEL, desktop_text(is_zh, "行板 · Folven Day", "Folven Day")),
-        (WIDGET_LABEL, desktop_text(is_zh, "DailyOS 桌面小组件", "DailyOS Desktop Widget")),
-        (REMINDER_LABEL, desktop_text(is_zh, "DailyOS 提醒", "DailyOS Reminders")),
+        (WIDGET_LABEL, desktop_text(is_zh, "Folven Day 桌面小组件", "Folven Day Desktop Widget")),
+        (REMINDER_LABEL, desktop_text(is_zh, "Folven Day 提醒", "Folven Day Reminders")),
     ] {
         if let Some(window) = app.get_webview_window(label) {
             window.set_title(title).map_err(|error| error.to_string())?;
@@ -240,7 +240,7 @@ fn get_desktop_widget(app: AppHandle) -> Result<WidgetSettings, String> {
 #[tauri::command]
 fn notify_desktop_widget(app: AppHandle, focus_status: String) -> Result<(), String> {
     widget_window(&app)?
-        .emit("dailyos://widget-update", focus_status)
+        .emit("folven-day://widget-update", focus_status)
         .map_err(|error| error.to_string())
 }
 
@@ -265,7 +265,7 @@ fn set_widget_opacity(app: AppHandle, opacity: f64) -> Result<(), String> {
     let window = widget_window(&app)?;
     apply_opacity(&window, opacity)?;
     update_saved_state(&app, |state| state.widget_opacity = opacity)?;
-    window.emit("dailyos://widget-opacity", opacity).map_err(|error| error.to_string())
+    window.emit("folven-day://widget-opacity", opacity).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -290,7 +290,7 @@ fn get_widget_pinned(app: AppHandle) -> bool {
 fn show_main_window(app: AppHandle) -> Result<(), String> {
     let window = app
         .get_webview_window(MAIN_LABEL)
-        .ok_or_else(|| "DailyOS 主窗口不可用".to_string())?;
+        .ok_or_else(|| "Folven Day 主窗口不可用".to_string())?;
     window.show().map_err(|error| error.to_string())?;
     window.unminimize().map_err(|error| error.to_string())?;
     window.set_focus().map_err(|error| error.to_string())
@@ -420,7 +420,7 @@ fn ensure_reminder_window<R: Runtime>(
     }
 
     let window = WebviewWindowBuilder::new(app, REMINDER_LABEL, WebviewUrl::App(REMINDER_URL.into()))
-        .title(desktop_text(desktop_is_zh(app), "DailyOS 提醒", "DailyOS Reminders"))
+        .title(desktop_text(desktop_is_zh(app), "Folven Day 提醒", "Folven Day Reminders"))
         .decorations(false)
         .transparent(true)
         .always_on_top(true)
@@ -499,7 +499,7 @@ fn remove_reminder_card(
         let dismiss = window
             .emit_to(
                 REMINDER_LABEL,
-                "dailyos://reminder-card-dismiss",
+                "folven-day://reminder-card-dismiss",
                 serde_json::json!({ "id": id }),
             )
             .map_err(|error| format!("无法发送提醒移除事件：{error}"));
@@ -518,7 +518,7 @@ fn remove_reminder_card(
 fn get_main_window_state(app: AppHandle) -> Result<MainWindowState, String> {
     let window = app
         .get_webview_window(MAIN_LABEL)
-        .ok_or_else(|| "DailyOS 主窗口不可用".to_string())?;
+        .ok_or_else(|| "Folven Day 主窗口不可用".to_string())?;
     Ok(MainWindowState {
         minimized: window
             .is_minimized()
@@ -568,7 +568,7 @@ fn show_desktop_reminder_card(
         Err(error) => eprintln!("{error}"),
     }
     window
-        .emit_to(REMINDER_LABEL, "dailyos://reminder-card", payload)
+        .emit_to(REMINDER_LABEL, "folven-day://reminder-card", payload)
         .map_err(|error| format!("无法发送桌面提醒：{error}"))?;
     window
         .show()
@@ -656,7 +656,7 @@ fn reminder_card_action(
     if action == "open" {
         app.emit_to(
             MAIN_LABEL,
-            "dailyos://task-reminder-open",
+            "folven-day://task-reminder-open",
             serde_json::json!({ "taskId": task_id }),
         )
         .map_err(|error| format!("无法发送提醒打开事件：{error}"))?;
@@ -664,7 +664,7 @@ fn reminder_card_action(
     } else {
         app.emit_to(
             MAIN_LABEL,
-            "dailyos://task-reminder-action",
+            "folven-day://task-reminder-action",
             serde_json::json!({ "taskId": task_id, "action": action }),
         )
         .map_err(|error| format!("无法发送提醒操作事件：{error}"))?;
@@ -695,7 +695,7 @@ fn install_task_reminder_actions(app: &AppHandle) -> tauri_plugin_notification::
         if let Some(task_id) = event.notification().and_then(|note| note.extra().get("taskId")) {
             let _ = handle.emit_to(
                 MAIN_LABEL,
-                "dailyos://task-reminder-action",
+                "folven-day://task-reminder-action",
                 serde_json::json!({ "taskId": task_id, "action": action }),
             );
         }
@@ -811,7 +811,7 @@ async fn check_for_updates(app: AppHandle, silent: Option<bool>) -> Result<Optio
         }
         let _ = app
             .dialog()
-            .message(desktop_text(is_zh, "DailyOS 已是最新版本。", "DailyOS is up to date."))
+            .message(desktop_text(is_zh, "Folven Day 已是最新版本。", "Folven Day is up to date."))
             .title(desktop_text(is_zh, "检查更新", "Check for Updates"))
             .buttons(MessageDialogButtons::OkCustom(ok))
             .blocking_show();
@@ -820,14 +820,14 @@ async fn check_for_updates(app: AppHandle, silent: Option<bool>) -> Result<Optio
 
     let version = update.version.clone();
     let message = if is_zh {
-        format!("发现 DailyOS {version}。现在下载并安装更新吗？")
+        format!("发现 Folven Day {version}。现在下载并安装更新吗？")
     } else {
-        format!("DailyOS {version} is available. Download and install it now?")
+        format!("Folven Day {version} is available. Download and install it now?")
     };
     let should_install = app
         .dialog()
         .message(message)
-        .title(desktop_text(is_zh, "DailyOS 更新", "DailyOS Update"))
+        .title(desktop_text(is_zh, "Folven Day 更新", "Folven Day Update"))
         .buttons(MessageDialogButtons::OkCancelCustom(ok, desktop_text(is_zh, "取消", "Cancel").to_string()))
         .blocking_show();
     if !should_install {
@@ -1004,7 +1004,7 @@ fn toggle_widget<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn emit_sleep_toggle<R: Runtime>(app: &AppHandle<R>) {
-    let _ = app.emit_to(MAIN_LABEL, "dailyos://toggle-sleep", ());
+    let _ = app.emit_to(MAIN_LABEL, "folven-day://toggle-sleep", ());
 }
 
 fn quit<R: Runtime>(app: &AppHandle<R>) {
@@ -1012,7 +1012,7 @@ fn quit<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn desktop_tray_menu(app: &AppHandle, is_zh: bool) -> tauri::Result<Menu<tauri::Wry>> {
-    let open = MenuItem::with_id(app, "open", desktop_text(is_zh, "打开 DailyOS", "Open DailyOS"), true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", desktop_text(is_zh, "打开 Folven Day", "Open Folven Day"), true, None::<&str>)?;
     let widget = MenuItem::with_id(app, "widget", desktop_text(is_zh, "显示或隐藏桌面小组件", "Show or Hide Desktop Widget"), true, None::<&str>)?;
     let sleep = MenuItem::with_id(app, "sleep", desktop_text(is_zh, "晚安 Sleep 模式", "Toggle Sleep Mode"), true, None::<&str>)?;
     let updates = MenuItem::with_id(app, "updates", desktop_text(is_zh, "检查更新", "Check for Updates"), true, None::<&str>)?;
@@ -1024,9 +1024,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = desktop_tray_menu(app, desktop_is_zh(app))?;
     let icon_bytes = include_bytes!("../../public/icons/dailyos-192.png");
     let icon = tauri::image::Image::from_bytes(icon_bytes)?;
-    TrayIconBuilder::with_id("dailyos-tray")
+    TrayIconBuilder::with_id("folven-day-tray")
         .icon(icon)
-        .tooltip("DailyOS")
+        .tooltip("Folven Day")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -1143,7 +1143,7 @@ pub fn run() {
     let context = tauri::generate_context!();
     #[cfg(windows)]
     let startup_lock = StartupLock::acquire(&context.config().identifier)
-        .expect("could not serialize DailyOS startup");
+        .expect("could not serialize Folven Day startup");
 
     let builder = tauri::Builder::default();
     #[cfg(windows)]
@@ -1197,7 +1197,7 @@ pub fn run() {
             Ok(())
         })
         .build(context)
-        .expect("DailyOS desktop shell failed to start");
+        .expect("Folven Day desktop shell failed to start");
     #[cfg(windows)]
     drop(startup_lock);
     app.run(|_, _| {});

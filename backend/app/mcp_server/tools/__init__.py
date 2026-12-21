@@ -1,1 +1,1 @@
-"""DailyOS and remote proxy MCP tools."""
+"""Folven Day and remote proxy MCP tools."""

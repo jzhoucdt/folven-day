@@ -3,9 +3,9 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dailyos-backend"
+name = "folven-day-backend"
 dynamic = ["version"]
-description = "DailyOS FastAPI backend"
+description = "Folven Day FastAPI backend"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115,<1",

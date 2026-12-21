@@ -40,16 +40,16 @@ describe('DailyOS translations', () => {
     expect(getIntlLocale()).toBe('zh-CN');
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(document.title).toBe('行板 · Folven Day');
-    expect(localStorage.getItem('dailyos.language')).toBe('zh-CN');
+    expect(localStorage.getItem('folven-day-language')).toBe('zh-CN');
 
     act(() => result.current.setLanguage('en-US'));
     expect(result.current).toMatchObject({ preference: 'en-US', locale: 'en-US', isZh: false, isEn: true, intlLocale: 'en-US' });
     expect(document.documentElement.lang).toBe('en');
     expect(document.title).toBe('Folven Day');
-    expect(localStorage.getItem('dailyos.language')).toBe('en-US');
+    expect(localStorage.getItem('folven-day-language')).toBe('en-US');
 
     act(() => result.current.setLanguage('system'));
-    expect(localStorage.getItem('dailyos.language')).toBe('system');
+    expect(localStorage.getItem('folven-day-language')).toBe('system');
   });
 
   it('interpolates names and numbers and formats calendar text for the selected language', () => {

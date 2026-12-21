@@ -16,6 +16,7 @@ dev = ["pytest>=8.0"]
 
 [project.scripts]
 dailyos = "dailyos_cli.main:main"
+folven-day = "dailyos_cli.main:main"
 
 [tool.setuptools]
 packages = ["dailyos_cli"]

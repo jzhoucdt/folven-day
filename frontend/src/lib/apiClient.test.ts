@@ -91,8 +91,8 @@ describe('managed-cloud canonical origin', () => {
     expect(client.getSyncMode()).toBe('cloud');
     expect(client.getWorkspaceKey()).toBe(workspaceKey);
     expect(client.getAccessToken()).toBe(accessToken);
-    expect(localStorage.getItem('dailyos-cloud-canonical-origin')).toBe(canonicalOrigin);
-    expect(localStorage.getItem('dailyos-api-session')).toContain(accessToken);
+    expect(localStorage.getItem('folven-day-cloud-canonical-origin')).toBe(canonicalOrigin);
+    expect(localStorage.getItem('folven-day-api-session')).toContain(accessToken);
     await client.request('/api/v1/me');
     expect(String(fetch.mock.calls[1]?.[0])).toBe(`${canonicalOrigin}/api/v1/me`);
     expect(client.resolveUrl('/api/v1/sync/ws').origin).toBe(canonicalOrigin);
@@ -125,7 +125,7 @@ describe('managed-cloud canonical origin', () => {
 
     expect(client.getConfiguredBaseUrl()).toBe('https://day.example.com');
     expect(client.getSyncMode()).toBe('self-hosted');
-    expect(localStorage.getItem('dailyos-cloud-canonical-origin')).toBeNull();
+    expect(localStorage.getItem('folven-day-cloud-canonical-origin')).toBeNull();
   });
 });
 
@@ -181,14 +181,14 @@ describe('ApiClient request lifecycle', () => {
     const client = new ApiClient({ baseUrl, fetch, tokens, persistSession: true });
     await client.revokeSession('other');
     expect(client.getAccessToken()).toBe(accessToken);
-    expect(localStorage.getItem('dailyos-api-session')).toContain(accessToken);
+    expect(localStorage.getItem('folven-day-api-session')).toContain(accessToken);
     await client.revokeSession();
     expect(fetch.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([
       [`${baseUrl}/api/v1/auth/sessions/other`, 'DELETE'],
       [`${baseUrl}/api/v1/auth/sessions/current`, 'DELETE'],
     ]);
     expect(client.getAccessToken()).toBeUndefined();
-    expect(localStorage.getItem('dailyos-api-session')).toBeNull();
+    expect(localStorage.getItem('folven-day-api-session')).toBeNull();
   });
 
   it('revokes other sessions without clearing current credentials', async () => {
@@ -212,7 +212,7 @@ describe('ApiClient request lifecycle', () => {
     await expect(client.request('/api/v1/me')).rejects.toMatchObject({ status: 403 });
 
     expect(client.getAccessToken()).toBeUndefined();
-    expect(localStorage.getItem('dailyos-api-session')).toBeNull();
+    expect(localStorage.getItem('folven-day-api-session')).toBeNull();
     expect(revoked).toHaveBeenCalledExactlyOnceWith('account-suspended');
   });
 
@@ -225,12 +225,12 @@ describe('ApiClient request lifecycle', () => {
   ])('preserves credentials for non-revocation 403 payload %j', async (body) => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json(body, { status: 403 }));
     const client = new ApiClient({ baseUrl, fetch, tokens, persistSession: true });
-    const storedBefore = localStorage.getItem('dailyos-api-session');
+    const storedBefore = localStorage.getItem('folven-day-api-session');
     const revoked = vi.fn();
     client.subscribeRevocation(revoked);
     await expect(client.request('/api/v1/me')).rejects.toBeInstanceOf(ApiError);
     expect(client.getAccessToken()).toBe(accessToken);
-    expect(localStorage.getItem('dailyos-api-session')).toBe(storedBefore);
+    expect(localStorage.getItem('folven-day-api-session')).toBe(storedBefore);
     expect(revoked).not.toHaveBeenCalled();
   });
 
@@ -241,7 +241,7 @@ describe('ApiClient request lifecycle', () => {
     const entitlementClient = new ApiClient({ baseUrl, fetch: entitlementFetch, tokens, persistSession: true });
     await expect(entitlementClient.request('/api/v1/me')).rejects.toBeInstanceOf(ApiError);
     expect(entitlementClient.getAccessToken()).toBe(accessToken);
-    expect(localStorage.getItem('dailyos-api-session')).toContain(accessToken);
+    expect(localStorage.getItem('folven-day-api-session')).toContain(accessToken);
 
     const bannedFetch = vi.fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
@@ -249,7 +249,7 @@ describe('ApiClient request lifecycle', () => {
     const bannedClient = new ApiClient({ baseUrl, fetch: bannedFetch, tokens, persistSession: true });
     await expect(bannedClient.request('/api/v1/me')).rejects.toBeInstanceOf(ApiError);
     expect(bannedClient.getAccessToken()).toBeUndefined();
-    expect(localStorage.getItem('dailyos-api-session')).toBeNull();
+    expect(localStorage.getItem('folven-day-api-session')).toBeNull();
   });
 
   it('parses numeric and HTTP-date Retry-After values', async () => {

@@ -1,5 +1,5 @@
 import { useI18n, t } from '../i18n';
-import { demoLocalKey } from '../demo/demoMode';
+import { readStorageItem, storageKeyPair, writeStorageItem } from '../lib/storageKeys';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Plus } from 'lucide-react';
@@ -16,7 +16,7 @@ export const COLOR_PALETTES: { name: string; colors: string[] }[] = [
   { get name() { return t('settings.colorPicker.memphis'); }, colors: ['#FF4F8B', '#FF8A00', '#FFD500', '#00D1A0', '#00B8FF', '#5B4BFF', '#B84DFF', '#16171A'] },
 ];
 
-const RECENT_KEY = demoLocalKey('dailyos:recent-colors');
+const RECENT_KEY = storageKeyPair('folven-day-recent-colors', 'dailyos:recent-colors', { demoScoped: true });
 const HEX = /^#[0-9a-f]{6}$/i;
 const known = new Set<string>([...QUICK_COLORS, ...COLOR_PALETTES.flatMap((palette) => palette.colors)].map((color) => color.toLowerCase()));
 const quickKnown = new Set<string>(QUICK_COLORS.map((color) => color.toLowerCase()));
@@ -24,7 +24,7 @@ const focusRing = 'outline-none focus-visible:ring-2 focus-visible:ring-[color:c
 
 function loadRecent(): string[] {
   try {
-    const raw = localStorage.getItem(RECENT_KEY);
+    const raw = readStorageItem(RECENT_KEY);
     const list: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string' && HEX.test(item)).slice(0, 8) : [];
   } catch {
@@ -33,7 +33,7 @@ function loadRecent(): string[] {
 }
 
 function saveRecent(list: string[]) {
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* storage unavailable */ }
+  writeStorageItem(RECENT_KEY, JSON.stringify(list));
 }
 
 function Swatch({ color, displayColor = color, on, small, onPick }: { color: string; displayColor?: string; on: boolean; small?: boolean; onPick: (color: string) => void }) {

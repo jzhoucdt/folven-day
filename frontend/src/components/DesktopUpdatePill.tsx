@@ -6,6 +6,12 @@ import { apiClient } from '../runtime';
 import { installPredownloadedUpdate } from '../native/tauriBridge';
 import { isTauri } from '../native/tauriBridge';
 import { stageDesktopUpdate, type SelfHostedGateResult } from '../lib/desktopUpdater';
+import { readStorageItem, storageKeyPair, writeStorageItem } from '../lib/storageKeys';
+
+const desktopUpdateDismissedKey = (version: string) => storageKeyPair(
+  `folven-day-desktop-update-dismissed:${version}`,
+  `dailyos-desktop-update-dismissed:${version}`,
+);
 
 export function DesktopUpdatePill({ syncMode }: { syncMode: SyncMode }) {
   const { t } = useI18n();
@@ -22,8 +28,7 @@ export function DesktopUpdatePill({ syncMode }: { syncMode: SyncMode }) {
       if (cancelled) return;
       if (result.state === 'blocked' && result.gate && !result.gate.allowed) setBlocked(result.gate);
       if (result.state === 'ready' && result.update) {
-        const key = `dailyos-desktop-update-dismissed:${result.update.version}`;
-        try { if (localStorage.getItem(key) === '1') return; } catch { /* Continue without storage. */ }
+        if (readStorageItem(desktopUpdateDismissedKey(result.update.version)) === '1') return;
         setVersion(result.update.version);
         setReady(true);
       }
@@ -48,7 +53,7 @@ export function DesktopUpdatePill({ syncMode }: { syncMode: SyncMode }) {
     try { await installPredownloadedUpdate(); } catch { setRestarting(false); }
   };
   const dismiss = () => {
-    if (version) { try { localStorage.setItem(`dailyos-desktop-update-dismissed:${version}`, '1'); } catch { /* Ignore unavailable storage. */ } }
+    if (version) writeStorageItem(desktopUpdateDismissedKey(version), '1');
     setDismissed(true);
   };
   return <div role='status' className='fixed z-[80] right-4 bottom-5 flex items-center gap-2 rounded-full border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-4 py-2 text-sm text-[color:var(--text-primary)] shadow-[var(--card-shadow)]'>

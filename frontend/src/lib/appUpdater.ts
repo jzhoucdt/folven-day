@@ -1,5 +1,6 @@
 import { t } from '../i18n';
 import { isDemoMode } from '../demo/demoMode';
+import { readStorageItem, storageKeyPair, writeStorageItem } from './storageKeys';
 import { isAndroidCapacitor } from '../native/androidBridge';
 import { isTauri, openTrustedReleaseUrl } from '../native/tauriBridge';
 
@@ -18,7 +19,7 @@ export interface ReleaseInfo {
   min_server_version?: string;
 }
 
-const dismissedKey = 'dailyos-update-dismissed';
+const dismissedKey = storageKeyPair('folven-day-update-dismissed', 'dailyos-update-dismissed');
 
 // Keep in sync with validate_trusted_release_url in the desktop shell.
 const trustedReleasePaths: ReadonlyMap<string, readonly string[]> = new Map([
@@ -118,11 +119,11 @@ export async function checkLatestRelease(apiBaseUrl: string, platform: UpdatePla
 }
 
 export function isUpdateDismissed(version: string): boolean {
-  try { return globalThis.localStorage?.getItem(dismissedKey) === version; } catch { return false; }
+  return readStorageItem(dismissedKey) === version;
 }
 
 export function dismissUpdate(version: string): void {
-  try { globalThis.localStorage?.setItem(dismissedKey, version); } catch { /* shown again next session */ }
+  writeStorageItem(dismissedKey, version);
 }
 
 /** Opens a trusted release page or asset in the user's browser. */

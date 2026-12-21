@@ -1,12 +1,13 @@
 import { getLocale, t, type ResolvedLocale } from '../../i18n';
-import { demoLocalKey } from '../../demo/demoMode';
+import { readStorageItem, storageKeyPair, writeStorageItem } from '../../lib/storageKeys';
 import { zhCN } from '../../i18n/zh-CN';
 import { enUS } from '../../i18n/en-US';
 import type { CustomList, FocusLog, Habit, Task } from '../../types';
 import type { HabitCheckin, StatsWidgetConfig, StatsWidgetType } from '../../types/domain';
 import { dayKey, recentDays } from '../../utils/viewData';
 
-export const STATS_CANVAS_KEY = demoLocalKey('dailyos-stats-canvas');
+const statsCanvasKeyPair = storageKeyPair('folven-day-stats-canvas', 'dailyos-stats-canvas', { demoScoped: true });
+export const STATS_CANVAS_KEY = statsCanvasKeyPair.current;
 
 export const PALETTE = [
   { labelKey: 'views.stats.green', hex: '#2DBE60' }, { labelKey: 'views.stats.indigo', hex: '#5A4FD8' },
@@ -93,11 +94,11 @@ export function normalizeCanvas(raw: unknown): StatsWidgetConfig[] | undefined {
 }
 
 export function loadLocalCanvas(): StatsWidgetConfig[] | undefined {
-  try { return normalizeCanvas(JSON.parse(globalThis.localStorage?.getItem(STATS_CANVAS_KEY) ?? 'null')); } catch { return undefined; }
+  try { return normalizeCanvas(JSON.parse(readStorageItem(statsCanvasKeyPair) ?? 'null')); } catch { return undefined; }
 }
 
 export function saveLocalCanvas(canvas: StatsWidgetConfig[]): void {
-  try { globalThis.localStorage?.setItem(STATS_CANVAS_KEY, JSON.stringify(canvas)); } catch { /* synced prefs still hold it */ }
+  writeStorageItem(statsCanvasKeyPair, JSON.stringify(canvas));
 }
 
 export function newWidget(type: StatsWidgetType): StatsWidgetConfig {

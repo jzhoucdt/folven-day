@@ -1,4 +1,4 @@
-"""DailyOS account administration."""
+"""Folven Day account administration."""
 
 import argparse
 import asyncio

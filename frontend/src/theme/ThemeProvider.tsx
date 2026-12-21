@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
-import { appearanceStorageKey, useAppearanceStore } from './appearanceStore';
+import { matchesStorageKeyPair } from '../lib/storageKeys';
+import { appearanceStorageKeyPair, useAppearanceStore } from './appearanceStore';
 import { applyCustomTheme, sameOverrides, type ThemeOverrides } from './customTheme';
 import { useCustomThemeStore } from './customThemeStore';
 import { applyThemeWithTransition } from './themeTransition';
@@ -27,7 +28,7 @@ export function useResolvedTheme(): 'light' | 'dark' {
 function useCrossWindowThemeSync(): void {
   useLayoutEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === appearanceStorageKey) void useAppearanceStore.persist.rehydrate();
+      if (event.key === null || matchesStorageKeyPair(event.key, appearanceStorageKeyPair)) void useAppearanceStore.persist.rehydrate();
       useCustomThemeStore.getState().reload(event.key);
     };
     window.addEventListener('storage', onStorage);

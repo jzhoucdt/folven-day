@@ -12,7 +12,7 @@ import { legacyCssFallbacks } from './vite.cssFallbacks.ts';
 export function legacyCssCompat(): Plugin {
   const processor = postcss([cascadeLayers(), legacyCssFallbacks()]);
   return {
-    name: 'dailyos-legacy-css-compat',
+    name: 'folven-day-legacy-css-compat',
     apply: 'build',
     enforce: 'post',
     generateBundle: {

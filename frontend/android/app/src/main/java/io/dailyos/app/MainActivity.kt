@@ -65,7 +65,7 @@ class MainActivity : BridgeActivity() {
                 }
 
                 webView.evaluateJavascript(
-                    "(function(){ return typeof window.__dailyosHandleBack === 'function' ? String(Boolean(window.__dailyosHandleBack())) : 'false'; })()",
+                    "(function(){ return typeof window.__folvenDayHandleBack === 'function' ? String(Boolean(window.__folvenDayHandleBack())) : 'false'; })()",
                 ) { result ->
                     runOnUiThread {
                         if (result?.contains("true") == true) {

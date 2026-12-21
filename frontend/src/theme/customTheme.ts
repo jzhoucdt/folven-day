@@ -1,12 +1,15 @@
 import { t } from '../i18n';
-import { demoLocalKey } from '../demo/demoMode';
+import { readStorageItem, removeStorageItem, storageKeyPair, writeStorageItem } from '../lib/storageKeys';
 import { luminance, mix, normalizeHex, readableOn, rgba } from './colorMath';
 import { defaultColors, themeKeys, themeLabels, type ThemeColors, type ThemeKey, type ThemeMode } from './themeDefaults';
-import { themeSchemaVersionKey, themeVarsCacheVersion } from './themeVarsCacheVersion';
+import { legacyThemeSchemaVersionKey, themeSchemaVersionKey, themeVarsCacheVersion } from './themeVarsCacheVersion';
 
-export const customThemeStorageKey = demoLocalKey('dailyos-custom-theme');
+export const customThemeStorageKeyPair = storageKeyPair('folven-day-custom-theme', 'dailyos-custom-theme', { demoScoped: true });
+export const customThemeStorageKey = customThemeStorageKeyPair.current;
 /** Pre-computed CSS variables per mode, read by the inline boot script in index.html so the first paint is already themed. */
-export const themeVarsCacheKey = demoLocalKey('dailyos-theme-vars');
+export const themeVarsCacheKeyPair = storageKeyPair('folven-day-theme-vars', 'dailyos-theme-vars', { demoScoped: true });
+export const themeVarsCacheKey = themeVarsCacheKeyPair.current;
+const themeSchemaVersionKeyPair = storageKeyPair(themeSchemaVersionKey, legacyThemeSchemaVersionKey);
 
 export type ThemeOverrides = Partial<ThemeColors>;
 
@@ -118,7 +121,7 @@ export function applyCustomTheme(root: HTMLElement, mode: ThemeMode, state: Cust
 export function loadCustomTheme(storage: StorageLike | null = browserStorage()): CustomThemeState {
   if (!storage) return emptyCustomTheme();
   try {
-    const raw = storage.getItem(customThemeStorageKey);
+    const raw = readStorageItem(customThemeStorageKeyPair, storage);
     if (!raw) return emptyCustomTheme();
     const parsed = JSON.parse(raw) as Partial<CustomThemeState>;
     return { version: 1, light: sanitizeOverrides(parsed.light), dark: sanitizeOverrides(parsed.dark) };
@@ -130,14 +133,14 @@ export function loadCustomTheme(storage: StorageLike | null = browserStorage()):
 export function refreshThemeVarsCache(state: CustomThemeState, storage: StorageLike | null = browserStorage()): void {
   if (!storage) return;
   try {
-    storage.setItem(themeSchemaVersionKey, String(themeVarsCacheVersion));
+    writeStorageItem(themeSchemaVersionKeyPair, String(themeVarsCacheVersion), storage);
     const light = deriveThemeVars('light', state.light);
     const dark = deriveThemeVars('dark', state.dark);
     if (Object.keys(light).length === 0 && Object.keys(dark).length === 0) {
-      storage.removeItem(themeVarsCacheKey);
+      removeStorageItem(themeVarsCacheKeyPair, storage);
       return;
     }
-    storage.setItem(themeVarsCacheKey, JSON.stringify({ version: themeVarsCacheVersion, light, dark }));
+    writeStorageItem(themeVarsCacheKeyPair, JSON.stringify({ version: themeVarsCacheVersion, light, dark }), storage);
   } catch {
     /* storage full or blocked: the theme still applies for this session */
   }
@@ -147,9 +150,9 @@ export function saveCustomTheme(state: CustomThemeState, storage: StorageLike | 
   if (!storage) return;
   try {
     if (Object.keys(state.light).length === 0 && Object.keys(state.dark).length === 0) {
-      storage.removeItem(customThemeStorageKey);
+      removeStorageItem(customThemeStorageKeyPair, storage);
     } else {
-      storage.setItem(customThemeStorageKey, JSON.stringify(state));
+      writeStorageItem(customThemeStorageKeyPair, JSON.stringify(state), storage);
     }
     refreshThemeVarsCache(state, storage);
   } catch {

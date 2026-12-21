@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { isTauri } from '../native/tauriBridge';
+import { readStorageItem, storageKeyPair, writeStorageItem } from './storageKeys';
 export type HapticKind = 'lift' | 'tick' | 'drop' | 'success' | 'cancel';
 type Plugin = {
   fireHaptic?: (options: { kind: HapticKind }) => Promise<unknown>;
@@ -14,13 +15,13 @@ type CapacitorRuntime = {
   isPluginAvailable?: (name: string) => boolean;
 };
 type RuntimeWindow = Window & { Capacitor?: CapacitorRuntime };
-const key = 'dailyos:haptics-enabled', eventName = 'dailyos:haptics-pref';
+const key = storageKeyPair('folven-day-haptics-enabled', 'dailyos:haptics-enabled'), eventName = 'folven-day:haptics-pref';
 const patterns: Record<HapticKind, number | number[]> = { lift: 12, tick: 4, drop: 8, success: [10,40,14], cancel: [6,30,6] };
 let enabledFallback = true, last = -Infinity, pending: HapticKind | undefined, timer: ReturnType<typeof setTimeout> | undefined;
-function enabled() { try { const v = localStorage.getItem(key); return v === null ? enabledFallback : v !== 'false'; } catch { return enabledFallback; } }
+function enabled() { const v = readStorageItem(key); return v === null ? enabledFallback : v !== 'false'; }
 function subscribe(fn: () => void) { window.addEventListener(eventName, fn); window.addEventListener('storage', fn); return () => { window.removeEventListener(eventName, fn); window.removeEventListener('storage', fn); }; }
 export function useHapticsEnabled() { return useSyncExternalStore(subscribe, enabled, () => true); }
-export function setHapticsEnabled(value: boolean) { enabledFallback = value; if (!value) { clearTimeout(timer); timer = undefined; pending = undefined; last = -Infinity; } if (typeof window === 'undefined') return; try { localStorage.setItem(key, String(value)); } catch { /* Keep the in-memory setting. */ } window.dispatchEvent(new Event(eventName)); }
+export function setHapticsEnabled(value: boolean) { enabledFallback = value; if (!value) { clearTimeout(timer); timer = undefined; pending = undefined; last = -Infinity; } if (typeof window === 'undefined') return; writeStorageItem(key, String(value)); window.dispatchEvent(new Event(eventName)); }
 function web(runtime: RuntimeWindow, kind: HapticKind) { if (enabled()) try { runtime.navigator.vibrate?.(patterns[kind]); } catch { /* Unsupported or denied by the device. */ } }
 function effect(plugin: Plugin, kind: HapticKind): Promise<void> | undefined { switch (kind) { case 'lift': return plugin.impact?.({ style: 'MEDIUM' }); case 'tick': return plugin.selectionChanged?.(); case 'drop': return plugin.impact?.({ style: 'LIGHT' }); case 'success': return plugin.notification?.({ type: 'SUCCESS' }); case 'cancel': return plugin.notification?.({ type: 'WARNING' }); } }
 async function emit(runtime: RuntimeWindow, kind: HapticKind) {

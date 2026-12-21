@@ -5,7 +5,7 @@ type MobileHistoryEntry =
   | { page: 'settings' }
   | { page: 'settings-detail'; section: SectionId };
 
-const navigationEvent = 'dailyos:navigation';
+const navigationEvent = 'folven-day:navigation';
 
 export function subscribeNavigation(onChange: () => void) {
   window.addEventListener('hashchange', onChange);

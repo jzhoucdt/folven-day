@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { demoLocalKey, isDemoMode } from '../demo/demoMode';
+import { isDemoMode } from '../demo/demoMode';
+import { matchesStorageKeyPair, readStorageItem, removeStorageItem, storageKeyPair, writeStorageItem, type StorageKeyPair } from '../lib/storageKeys';
 import { enUS } from './en-US';
 import { isLanguagePreference, type LanguagePreference, type ResolvedLocale } from './types';
 import { zhCN, type MessageKey } from './zh-CN';
@@ -7,10 +8,16 @@ import { zhCN, type MessageKey } from './zh-CN';
 export type { LanguagePreference, ResolvedLocale } from './types';
 export type { MessageKey } from './zh-CN';
 
-const baseLanguageKey = 'dailyos.language';
-export const languageStorageKey = demoLocalKey(baseLanguageKey);
-const localRevisionKey = `${languageStorageKey}:local`;
-const accountRevisionKey = (scope: string) => `${languageStorageKey}:account:${scope}`;
+const languageStorageKeyPair = storageKeyPair('folven-day-language', 'dailyos.language', { demoScoped: true });
+export const languageStorageKey = languageStorageKeyPair.current;
+const localRevisionKeyPair = storageKeyPair(
+  `${languageStorageKeyPair.current}:local`,
+  `${languageStorageKeyPair.legacy}:local`,
+);
+const accountRevisionKeyPair = (scope: string) => storageKeyPair(
+  `${languageStorageKeyPair.current}:account:${scope}`,
+  `${languageStorageKeyPair.legacy}:account:${scope}`,
+);
 
 type MessageParams = Readonly<Record<string, string | number>>;
 
@@ -35,10 +42,10 @@ export function resolveLocale(preference: LanguagePreference, systemLanguage = g
 
 /**
  * The language a demo entry boots in: `/` is English and `/zh/` is Chinese, regardless of the browser language.
- * The build injects `window.__DAILYOS_DEMO_DEFAULT_LOCALE__`; the path is a fallback for the dev server.
+ * The build injects `window.__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__`; the path is a fallback for the dev server.
  */
 export function getDemoEntryLocale(): ResolvedLocale {
-  const injected = (globalThis as { __DAILYOS_DEMO_DEFAULT_LOCALE__?: unknown }).__DAILYOS_DEMO_DEFAULT_LOCALE__;
+  const injected = (globalThis as { __FOLVEN_DAY_DEMO_DEFAULT_LOCALE__?: unknown }).__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__;
   if (injected === 'zh-CN' || injected === 'en-US') return injected;
   return /^\/zh(\/|$)/.test(globalThis.location?.pathname ?? '') ? 'zh-CN' : 'en-US';
 }
@@ -59,16 +66,14 @@ function readDemoOverride(): LanguageRevision | undefined {
 function readPreference(): LanguagePreference {
   // Demo entries ignore the browser language and any cross-entry localStorage cache.
   if (isDemoMode()) return readDemoOverride()?.preference ?? getDemoEntryLocale();
-  try {
-    const value = globalThis.localStorage?.getItem(languageStorageKey);
-    if (isLanguagePreference(value)) return value;
-  } catch { /* Use the browser language when storage is unavailable. */ }
+  const value = readStorageItem(languageStorageKeyPair);
+  if (isLanguagePreference(value)) return value;
   return 'system';
 }
 
-function readRevision(key: string): LanguageRevision | undefined {
+function readRevision(key: StorageKeyPair): LanguageRevision | undefined {
   try {
-    const value = globalThis.localStorage?.getItem(key);
+    const value = readStorageItem(key);
     if (!value) return undefined;
     const { preference, updatedAt } = JSON.parse(value) as LanguageRevision;
     if (isLanguagePreference(preference)) return { preference, updatedAt: Number.isFinite(updatedAt) ? updatedAt : null };
@@ -83,10 +88,8 @@ function saveRevision(scope: string | null, revision: LanguageRevision): void {
     } catch { /* The selection still works in memory. */ }
     return;
   }
-  try {
-    globalThis.localStorage?.setItem(scope === null ? localRevisionKey : accountRevisionKey(scope), JSON.stringify(revision));
-    globalThis.localStorage?.setItem(languageStorageKey, revision.preference);
-  } catch { /* The selection still works in memory. */ }
+  writeStorageItem(scope === null ? localRevisionKeyPair : accountRevisionKeyPair(scope), JSON.stringify(revision));
+  writeStorageItem(languageStorageKeyPair, revision.preference);
 }
 
 const messages = { 'zh-CN': zhCN, 'en-US': enUS };
@@ -103,7 +106,7 @@ const translators = {
 
 export const useI18nStore = create<LanguageStore>()((set, get) => {
   const preference = readPreference();
-  const local = isDemoMode() ? readDemoOverride() : readRevision(localRevisionKey);
+  const local = isDemoMode() ? readDemoOverride() : readRevision(localRevisionKeyPair);
 
   function apply(revision: LanguageRevision, scope: string | null, editCount = get().editCount) {
     saveRevision(scope, revision);
@@ -135,12 +138,12 @@ export const useI18nStore = create<LanguageStore>()((set, get) => {
         apply({ preference: current.preference, updatedAt: null }, null);
         return;
       }
-      const saved = readRevision(accountRevisionKey(scope));
+      const saved = readRevision(accountRevisionKeyPair(scope));
       const revision = current.scope === null && current.updatedAt !== null && current.updatedAt > (saved?.updatedAt ?? 0)
         ? { preference: current.preference, updatedAt: current.updatedAt }
         : saved ?? { preference: current.preference, updatedAt: null };
       apply(revision, scope);
-      try { globalThis.localStorage?.removeItem(localRevisionKey); } catch { /* Storage is optional. */ }
+      removeStorageItem(localRevisionKeyPair);
     },
     acceptCloudLanguage: (scope, revision) => {
       const current = get();
@@ -184,12 +187,17 @@ export function initializeI18n(title: MessageKey = 'app.title'): () => void {
     if (isDemoMode()) return;
     const { scope, preference } = useI18nStore.getState();
     if (scope !== null) {
-      if (event.key !== accountRevisionKey(scope)) return;
-      const revision = readRevision(event.key);
+      const accountPair = accountRevisionKeyPair(scope);
+      if (!matchesStorageKeyPair(event.key, accountPair)) return;
+      const revision = readRevision(accountPair);
       if (revision) useI18nStore.getState().acceptCloudLanguage(scope, revision);
-    } else if (event.key === languageStorageKey || event.key === localRevisionKey || event.key === null) {
+    } else if (
+      event.key === null ||
+      matchesStorageKeyPair(event.key, languageStorageKeyPair) ||
+      matchesStorageKeyPair(event.key, localRevisionKeyPair)
+    ) {
       const next = readPreference();
-      const local = readRevision(localRevisionKey);
+      const local = readRevision(localRevisionKeyPair);
       const updatedAt = local?.preference === next ? local.updatedAt : null;
       if (next !== preference || updatedAt !== useI18nStore.getState().updatedAt) {
         useI18nStore.setState({ preference: next, locale: resolveLocale(next), updatedAt });

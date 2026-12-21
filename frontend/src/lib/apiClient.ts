@@ -1,6 +1,14 @@
 import { t } from '../i18n';
 import { demoFetch, demoTokens } from '../demo/demoApi';
 import { isDemoMode } from '../demo/demoMode';
+import {
+  matchesStorageKeyPair,
+  readStorageItem,
+  removeStorageItem,
+  storageKeyPair,
+  writeStorageItem,
+  type StorageKeyPair,
+} from './storageKeys';
 import { getNativeSession, isAndroidCapacitor } from '../native/androidBridge';
 import { isTauri } from '../native/tauriBridge';
 import { abortable, withRequestTimeout } from './requestTimeout';
@@ -34,10 +42,10 @@ interface Session {
   refresh?: Promise<void>;
 }
 
-const serverKey = 'dailyos-api-server';
-const sessionKey = 'dailyos-api-session';
+const serverKey = storageKeyPair('folven-day-api-server', 'dailyos-api-server');
+const sessionKey = storageKeyPair('folven-day-api-session', 'dailyos-api-session');
 const defaultOfficialCloudUrl = 'https://day.folven.cn';
-const cloudCanonicalOriginKey = 'dailyos-cloud-canonical-origin';
+const cloudCanonicalOriginKey = storageKeyPair('folven-day-cloud-canonical-origin', 'dailyos-cloud-canonical-origin');
 
 export function validateCanonicalCloudOrigin(value: unknown): string | null {
   if (typeof value !== 'string' || !value || /[\s\x00-\x1f\x7f\\]/.test(value)) return null;
@@ -51,15 +59,13 @@ export function validateCanonicalCloudOrigin(value: unknown): string | null {
   } catch { return null; }
 }
 
-function readLocal(key: string): string | null {
-  try { return globalThis.localStorage?.getItem(key) ?? null; } catch { return null; }
+function readLocal(key: StorageKeyPair): string | null {
+  return readStorageItem(key);
 }
 
-function writeLocal(key: string, value: string | null): void {
-  try {
-    if (value === null) globalThis.localStorage?.removeItem(key);
-    else globalThis.localStorage?.setItem(key, value);
-  } catch { /* The current session still works without browser storage. */ }
+function writeLocal(key: StorageKeyPair, value: string | null): void {
+  if (value === null) removeStorageItem(key);
+  else writeStorageItem(key, value);
 }
 
 function tokenClaims(token?: string): { sub?: string; sid?: string } {
@@ -435,7 +441,12 @@ export class ApiClient {
   }
 
   private handleStoredSession = (event: StorageEvent): void => {
-    if (event.key !== sessionKey && event.key !== serverKey && event.key !== cloudCanonicalOriginKey && event.key !== null) return;
+    if (
+      event.key !== null &&
+      !matchesStorageKeyPair(event.key, sessionKey) &&
+      !matchesStorageKeyPair(event.key, serverKey) &&
+      !matchesStorageKeyPair(event.key, cloudCanonicalOriginKey)
+    ) return;
     const previousServer = this.getConfiguredBaseUrl();
     this.canonicalCloudOrigin = validateCanonicalCloudOrigin(readLocal(cloudCanonicalOriginKey)) ?? '';
     try { this.configuredBaseUrl = readStoredServer(); } catch { this.configuredBaseUrl = ''; }

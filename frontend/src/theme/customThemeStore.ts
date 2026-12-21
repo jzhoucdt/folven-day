@@ -1,8 +1,10 @@
 import { create } from 'zustand';
+import { matchesStorageKeyPair, readStorageItem, storageKeyPair, writeStorageItem } from '../lib/storageKeys';
 import {
   applyAccentPreset,
   browserStorage,
   customThemeStorageKey,
+  customThemeStorageKeyPair,
   emptyCustomTheme,
   loadCustomTheme,
   parseThemeJson,
@@ -34,16 +36,22 @@ interface CustomThemeStore extends ThemeRevision {
   reload: (key: string | null) => void;
 }
 
-const activeScopeKey = `${customThemeStorageKey}:active-scope`;
-const revisionKey = (scope: string) => `${customThemeStorageKey}:account:${scope}`;
+const activeScopeKeyPair = storageKeyPair(
+  `${customThemeStorageKeyPair.current}:active-scope`,
+  `${customThemeStorageKeyPair.legacy}:active-scope`,
+);
+const revisionKeyPair = (scope: string) => storageKeyPair(
+  `${customThemeStorageKeyPair.current}:account:${scope}`,
+  `${customThemeStorageKeyPair.legacy}:account:${scope}`,
+);
 
 function readActiveScope(): string | null {
-  try { return browserStorage()?.getItem(activeScopeKey) ?? null; } catch { return null; }
+  return readStorageItem(activeScopeKeyPair, browserStorage());
 }
 
 function readRevision(scope: string): ThemeRevision | undefined {
   try {
-    const saved = browserStorage()?.getItem(revisionKey(scope));
+    const saved = readStorageItem(revisionKeyPair(scope), browserStorage());
     if (!saved) return undefined;
     const { theme, updatedAt } = JSON.parse(saved) as ThemeRevision;
     return {
@@ -66,8 +74,8 @@ function saveRevision(scope: string | null, revision: ThemeRevision): ThemeRevis
   try {
     const storage = browserStorage();
     if (scope && storage) {
-      storage.setItem(revisionKey(scope), JSON.stringify(revision));
-      storage.setItem(activeScopeKey, scope);
+      writeStorageItem(revisionKeyPair(scope), JSON.stringify(revision), storage);
+      writeStorageItem(activeScopeKeyPair, scope, storage);
     }
   } catch { /* The in-memory revision can still sync. */ }
   saveCustomTheme(revision.theme);
@@ -125,7 +133,11 @@ export const useCustomThemeStore = create<CustomThemeStore>()((set, get) => {
     },
     reload: (key) => {
       const scope = readActiveScope();
-      if (key !== null && key !== activeScopeKey && key !== (scope ? revisionKey(scope) : customThemeStorageKey)) return;
+      if (
+        key !== null &&
+        !matchesStorageKeyPair(key, activeScopeKeyPair) &&
+        !matchesStorageKeyPair(key, scope ? revisionKeyPair(scope) : customThemeStorageKeyPair)
+      ) return;
       const next = loadActiveTheme();
       const current = get();
       if (next.scope === current.scope && current.updatedAt !== null &&

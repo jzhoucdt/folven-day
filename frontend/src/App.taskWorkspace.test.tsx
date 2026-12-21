@@ -255,7 +255,7 @@ it('opens the task referenced by a desktop reminder in the main workspace', asyn
   const unlisten = vi.fn();
   vi.stubGlobal('__TAURI_INTERNALS__', { invoke: async () => undefined });
   setTauriEventListener(async function <T>(event: string, callback: (event: { event: string; id: number; payload: T }) => void) {
-    if (event !== 'dailyos://task-reminder-open') return () => undefined;
+    if (event !== 'folven-day://task-reminder-open') return () => undefined;
     onOpen = (taskId) => callback({ event, id: 1, payload: { taskId } as T });
     return unlisten;
   });
@@ -315,7 +315,7 @@ it.each(['browser', 'Android overlay handler', 'Capacitor backButton', 'in-app']
     const back = (buttonName: string) => {
       switch (method) {
         case 'browser': window.history.back(); break;
-        case 'Android overlay handler': expect(window.__dailyosHandleBack?.()).toBe(true); break;
+        case 'Android overlay handler': expect(window.__folvenDayHandleBack?.()).toBe(true); break;
         case 'Capacitor backButton': expect(hardwareBack).toBeDefined(); hardwareBack?.(); break;
         case 'in-app': fireEvent.click(main.getByRole('button', { name: buttonName })); break;
       }
@@ -340,7 +340,7 @@ it('returns to the previous tab when mobile Settings is opened from the drawer',
   fireEvent.click(drawer.getByRole('button', { name: 'Settings' }));
   await screen.findByRole('heading', { name: 'Settings', level: 1 });
 
-  expect(window.__dailyosHandleBack?.()).toBe(true);
+  expect(window.__folvenDayHandleBack?.()).toBe(true);
   await screen.findByRole('button', { name: 'Open navigation menu' });
   expect(window.location.hash).toBe('#/filters');
   expect(screen.queryByRole('dialog', { name: 'Navigation menu' })).toBeNull();

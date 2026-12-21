@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getAuthDevice, getClientId } from './authDevice';
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
-const clientIdKey = 'dailyos.client_id';
+const clientIdKey = 'folven-day-client-id';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   localStorage.removeItem(clientIdKey);
+  localStorage.removeItem('dailyos.client_id');
 });
 
 describe('getAuthDevice', () => {
@@ -64,6 +65,14 @@ describe('getClientId', () => {
   it('creates a UUID from getRandomValues when randomUUID is unavailable', () => {
     vi.stubGlobal('crypto', { getRandomValues: (bytes: Uint8Array) => bytes.fill(17) });
     expect(getClientId()).toBe('11111111-1111-4111-9111-111111111111');
+  });
+
+  it('falls back to legacy dailyos.client_id when present', async () => {
+    const legacyId = '12345678-1234-4123-8123-123456789abc';
+    localStorage.setItem('dailyos.client_id', legacyId);
+    vi.resetModules();
+    const reloaded = await import('./authDevice');
+    expect(reloaded.getClientId()).toBe(legacyId);
   });
 
   it('omits the persistent identifier and supplies a web label outside the browser', () => {

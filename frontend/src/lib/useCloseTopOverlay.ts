@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-export const CLOSE_TOP_OVERLAY_EVENT = 'dailyos:close-top-overlay';
+export const CLOSE_TOP_OVERLAY_EVENT = 'folven-day:close-top-overlay';
 export interface CloseTopOverlayDetail { handled: boolean }
 
 /** Open overlays register here in open order; only the last one reacts to a Back press. */

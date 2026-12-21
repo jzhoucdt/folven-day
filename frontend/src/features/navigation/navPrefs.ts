@@ -1,5 +1,5 @@
 import { t } from '../../i18n';
-import { demoLocalKey } from '../../demo/demoMode';
+import { readStorageItem, storageKeyPair, writeStorageItem } from '../../lib/storageKeys';
 import type { NavTab } from '../../types';
 
 export type PrimaryNav = Extract<NavTab, 'tasks' | 'calendar' | 'focus' | 'habits' | 'stats' | 'filters' | 'settings'>;
@@ -77,17 +77,15 @@ export function pinnedInOrder(prefs: NavPrefs): PrimaryNav[] {
   return prefs.order.filter((id) => prefs.pinned.includes(id));
 }
 
-const storageKey = demoLocalKey('dailyos-nav-prefs');
+const storageKey = storageKeyPair('folven-day-nav-prefs', 'dailyos-nav-prefs', { demoScoped: true });
 
 export function readLocalNavPrefs(): NavPrefs | undefined {
   try {
-    const raw = globalThis.localStorage?.getItem(storageKey);
+    const raw = readStorageItem(storageKey);
     return raw ? normalizeNavPrefs(JSON.parse(raw) as Record<string, unknown>) : undefined;
   } catch { return undefined; }
 }
 
 export function writeLocalNavPrefs(prefs: NavPrefs): void {
-  try {
-    globalThis.localStorage?.setItem(storageKey, JSON.stringify({ homePage: prefs.homePage, navOrder: prefs.order, navPinned: prefs.pinned }));
-  } catch { /* In-memory preferences still apply for this session. */ }
+  writeStorageItem(storageKey, JSON.stringify({ homePage: prefs.homePage, navOrder: prefs.order, navPinned: prefs.pinned }));
 }

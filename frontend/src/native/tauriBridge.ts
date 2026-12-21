@@ -103,16 +103,16 @@ export async function openExternalActionUrl(url: string, serverBaseUrl?: string)
 export const notifyDesktopWidget = (focusStatus: string): Promise<void | undefined> =>
   invoke('notify_desktop_widget', { focusStatus });
 export const onDesktopWidgetUpdate = (listener: (focusStatus: string) => void): Promise<() => void> =>
-  listen<string>('dailyos://widget-update', ({ payload }) => listener(payload));
+  listen<string>('folven-day://widget-update', ({ payload }) => listener(payload));
 export const onDesktopWidgetOpacity = (listener: (opacity: number) => void): Promise<() => void> =>
-  listen<number>('dailyos://widget-opacity', ({ payload }) => listener(payload));
+  listen<number>('folven-day://widget-opacity', ({ payload }) => listener(payload));
 export const showDesktopTaskReminder = (taskId: string, title: string, body: string): Promise<void | undefined> =>
   invoke('show_task_reminder', { taskId, title, body });
 type ReminderAction = { taskId: string; action: 'complete' | 'snooze' };
 export const onDesktopTaskReminderAction = (listener: (action: ReminderAction) => void): Promise<() => void> =>
-  listen<ReminderAction>('dailyos://task-reminder-action', ({ payload }) => listener(payload));
+  listen<ReminderAction>('folven-day://task-reminder-action', ({ payload }) => listener(payload));
 export const onDesktopTaskReminderOpen = (listener: (taskId: string) => void): Promise<() => void> =>
-  listen<{ taskId: string }>('dailyos://task-reminder-open', ({ payload }) => listener(payload.taskId));
+  listen<{ taskId: string }>('folven-day://task-reminder-open', ({ payload }) => listener(payload.taskId));
 
 /** Payload shared between the main window and the self-drawn desktop reminder card window. */
 export interface ReminderCardPayload {
@@ -158,10 +158,10 @@ export const reminderCardAction = (cardId: string, taskId: string, action: Remin
   invoke<void>('reminder_card_action', { cardId, taskId, action });
 
 export const onReminderCardUpsert = (listener: (card: ReminderCardPayload) => void): Promise<() => void> =>
-  listen<ReminderCardPayload>('dailyos://reminder-card', ({ payload }) => listener(payload));
+  listen<ReminderCardPayload>('folven-day://reminder-card', ({ payload }) => listener(payload));
 
 export const onReminderCardDismiss = (listener: (dismiss: { id: string }) => void): Promise<() => void> =>
-  listen<{ id: string }>('dailyos://reminder-card-dismiss', ({ payload }) => listener(payload));
+  listen<{ id: string }>('folven-day://reminder-card-dismiss', ({ payload }) => listener(payload));
 
 /** Uses the OS-backed Windows toast plugin. Web and Android runtimes remain untouched. */
 export async function sendNativeToast(title: string, body: string): Promise<boolean> {
@@ -174,8 +174,8 @@ export async function sendNativeToast(title: string, body: string): Promise<bool
   }
 }
 
-export const sleepArchiveEvent = 'dailyos:sleep-archive';
+export const sleepArchiveEvent = 'folven-day:sleep-archive';
 
 export function installTauriMainListeners(): Promise<() => void> {
-  return listen('dailyos://toggle-sleep', () => window.dispatchEvent(new Event(sleepArchiveEvent)));
+  return listen('folven-day://toggle-sleep', () => window.dispatchEvent(new Event(sleepArchiveEvent)));
 }

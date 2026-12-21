@@ -53,6 +53,7 @@ import { apiClient, db, deleteEntity, refreshPreferences, refreshProfile, savePr
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
+import { readStorageItem, storageKeyPair, writeStorageItem } from './lib/storageKeys';
 import { dayKey, formatDay, lunarDay, shiftDay, toFocusLogs } from './utils/viewData';
 
 const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ className?: string }> }[] = [
@@ -64,11 +65,11 @@ const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ class
   { id: 'filters', labelKey: 'app.nav.filters', icon: Filter },
   { id: 'settings', labelKey: 'app.nav.settings', icon: Settings2 },
 ];
-declare global { interface Window { __dailyosHandleBack?: () => boolean } }
+declare global { interface Window { __folvenDayHandleBack?: () => boolean } }
 
 const getActiveTab = () => railItems.find(({ id }) => id === window.location.hash.slice(2).split('/')[0])?.id ?? resolveHome(readLocalNavPrefs() ?? defaultNavPrefs);
 const getSyncRoute = () => window.location.hash === '#/settings/sync';
-const welcomeDismissedKey = 'dailyos-welcome-dismissed';
+const welcomeDismissedKey = storageKeyPair('folven-day-welcome-dismissed', 'dailyos-welcome-dismissed');
 const backInHistory = () => window.history.back();
 const subscribeSession = (callback: () => void) => apiClient.subscribeSession(callback);
 const getAuthenticated = () => apiClient.getWorkspaceKey() || 'local';
@@ -122,7 +123,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const settingsSection = mobileHistory?.page === 'settings-detail' ? mobileHistory.section : syncRoute ? 'syncServer' : null;
   const isTaskWorkspace = activeTab === 'tasks' || activeTab === 'filters';
   const [activeList, setActiveList] = useState<ListId>('today');
-  const [welcomeDismissed, setWelcomeDismissed] = useState(() => localStorage.getItem(welcomeDismissedKey) === '1');
+  const [welcomeDismissed, setWelcomeDismissed] = useState(() => readStorageItem(welcomeDismissedKey) === '1');
   const [authServer, setAuthServer] = useState<string | null>(null);
   const closeAuth = useCallback(() => setAuthServer(null), []);
   useCloseTopOverlay(authServer !== null, closeAuth);
@@ -286,8 +287,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     return true;
   };
   useEffect(() => {
-    window.__dailyosHandleBack = () => backState.current();
-    return () => { delete window.__dailyosHandleBack; };
+    window.__folvenDayHandleBack = () => backState.current();
+    return () => { delete window.__folvenDayHandleBack; };
   }, []);
   const handlesAndroidBack = mobileMoreOpen || mobileSettings;
   useEffect(() => {
@@ -445,7 +446,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           syncMode={syncMode} isSyncHydrating={!inDemoShell && !data.tasksReady}
           onOpenSync={openSyncSettings}
           showWelcome={activeTab === 'tasks' && !inDemoShell && !welcomeDismissed && !activeFilter && openTasks.length === 0 && (activeList === 'today' || activeList === 'inbox')}
-          onDismissWelcome={() => { localStorage.setItem(welcomeDismissedKey, '1'); setWelcomeDismissed(true); }} />
+          onDismissWelcome={() => { writeStorageItem(welcomeDismissedKey, '1'); setWelcomeDismissed(true); }} />
       </TaskWorkspaceLayout>}
       {activeTab === 'calendar' && <>
         <CalendarView isDark={isDark} isMobile={isMobile} onCreateTask={requestTask} onOpenTask={openTask} onRestoreTask={data.reopenTask} onToggleTask={data.toggleTask} customLists={customLists} onAddTask={handleAddTask} availableTags={tagItems} onUpsertTag={data.upsertTag} />

@@ -246,7 +246,7 @@ async def import_ticktick_csv(
             priority = int(_pick(row, "Priority") or 0)
         except ValueError:
             priority = 0
-        # TickTick exports commonly use 0/1/3/5, map those values onto DailyOS 0-3.
+        # TickTick exports commonly use 0/1/3/5, map those values onto Folven Day 0-3.
         priority = {0: 0, 1: 1, 3: 2, 5: 3}.get(priority, min(3, max(0, priority)))
         task = Task(
             user_id=user.id,

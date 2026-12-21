@@ -70,14 +70,14 @@ describe('task reminders', () => {
 });
 
 describe('Android reminder reconciliation', () => {
-  const ledgerKey = 'dailyos-android-reminders';
+  const ledgerKey = 'folven-day-android-reminders';
   const schedule = vi.fn<(payload: { id: string }) => Promise<void>>();
   const cancel = vi.fn();
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(workday);
-    localStorage.removeItem(ledgerKey);
+    localStorage.clear();
     schedule.mockReset().mockResolvedValue(undefined);
     cancel.mockReset().mockResolvedValue(undefined);
     vi.stubGlobal('Capacitor', { getPlatform: () => 'android', Plugins: { DailyNotification: {
@@ -87,7 +87,7 @@ describe('Android reminder reconciliation', () => {
   });
 
   afterEach(() => {
-    localStorage.removeItem(ledgerKey);
+    localStorage.clear();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });

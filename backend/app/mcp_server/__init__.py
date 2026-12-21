@@ -1,4 +1,4 @@
-"""Authenticated DailyOS MCP server integration."""
+"""Authenticated Folven Day MCP server integration."""
 
 from pathlib import Path
 

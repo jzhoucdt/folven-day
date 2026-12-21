@@ -73,7 +73,7 @@ describe('safe return to local-only mode', () => {
     expect(await localWorkspaceDb.tasks.get('deleted-task')).toBeUndefined();
     expect(await localWorkspaceDb.tags.get('retained-tag')).toMatchObject({ userId: LOCAL_USER_ID });
     expect(await localWorkspaceDb.projects.get('retained-project')).toMatchObject({ userId: LOCAL_USER_ID });
-    expect(localStorage.getItem('dailyos-cache-owner-user-id')).toBe(LOCAL_USER_ID);
+    expect(localStorage.getItem('folven-day-cache-owner-user-id')).toBe(LOCAL_USER_ID);
     expectOnlySessionRevocation(fetchSpy);
     expect(await mergeLocalWorkspace(localWorkspaceDb, account, owner, workspace)).toBe(false);
 

@@ -6,7 +6,7 @@ import type { Announcement } from '../lib/announcements';
 import { AnnouncementBanner } from './AnnouncementBanner';
 
 const environment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
-const storageKey = 'dailyos.announcements.dismissed';
+const storageKey = 'folven-day-announcements-dismissed';
 
 const notice = (id: string, extra: Partial<Announcement> = {}): Announcement => ({
   id, title: `标题-${id}`, message: `内容-${id}`, level: 'info', starts_at: null, ends_at: null,

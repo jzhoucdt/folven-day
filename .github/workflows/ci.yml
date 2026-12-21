@@ -43,10 +43,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      COMPOSE_PROJECT_NAME: dailyos-ci-smoke
+      COMPOSE_PROJECT_NAME: folven-day-ci-smoke
     steps:
       - uses: actions/checkout@v4
-      - name: Start DailyOS
+      - name: Start Folven Day
         run: |
           cp .env.example .env
           sed -i "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env

@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-type DemoWindow = typeof globalThis & { __DAILYOS_DEMO_DEFAULT_LOCALE__?: string };
+type DemoWindow = typeof globalThis & { __FOLVEN_DAY_DEMO_DEFAULT_LOCALE__?: string };
 
 async function bootEntry(entryLocale: 'en-US' | 'zh-CN' | undefined, path = entryLocale === 'zh-CN' ? '/zh/' : '/') {
   vi.resetModules();
   window.history.replaceState(null, '', path);
-  if (entryLocale) (globalThis as DemoWindow).__DAILYOS_DEMO_DEFAULT_LOCALE__ = entryLocale;
-  else delete (globalThis as DemoWindow).__DAILYOS_DEMO_DEFAULT_LOCALE__;
+  if (entryLocale) (globalThis as DemoWindow).__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__ = entryLocale;
+  else delete (globalThis as DemoWindow).__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__;
   return import('./index');
 }
 
@@ -21,7 +21,7 @@ describe('demo entry language', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
-    delete (globalThis as DemoWindow).__DAILYOS_DEMO_DEFAULT_LOCALE__;
+    delete (globalThis as DemoWindow).__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__;
     window.history.replaceState(null, '', '/');
     localStorage.clear();
     sessionStorage.clear();

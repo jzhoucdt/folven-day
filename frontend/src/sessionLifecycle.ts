@@ -1,4 +1,11 @@
 import { apiClient } from './lib/apiClient';
+import {
+  matchesStorageKeyPair,
+  readStorageItem,
+  removeStorageItem,
+  storageKeyPair,
+  writeStorageItem,
+} from './lib/storageKeys';
 import { db, localWorkspaceDb } from './storage/db';
 import { createLocalSafetyBackup } from './storage/safetyBackup';
 import { mergeLocalWorkspace } from './storage/mergeLocalWorkspace';
@@ -10,15 +17,17 @@ import { emptyCustomTheme, useCustomThemeStore } from './theme/customThemeStore'
 import { useI18nStore } from './i18n';
 import type { SyncEntities } from './types/domain';
 
-export const cacheOwnerKey = 'dailyos-cache-owner-user-id';
-const revocationChannelName = 'dailyos-session-lifecycle';
-const revocationStorageKey = 'dailyos-session-revocation-event';
+const cacheOwnerKeyPair = storageKeyPair('folven-day-cache-owner-user-id', 'dailyos-cache-owner-user-id');
+export const cacheOwnerKey = cacheOwnerKeyPair.current;
+const revocationChannelName = 'folven-day-session-lifecycle';
+const revocationStorageKeyPair = storageKeyPair('folven-day-session-revocation-event', 'dailyos-session-revocation-event');
 const revocationChannel = (() => {
   try { return new BroadcastChannel(revocationChannelName); }
   catch { return undefined; }
 })();
 export const SESSION_REVOKED_NOTICE = 'session-revoked';
-export const cacheSwitchNoticeKey = 'dailyos-cache-switch-notice';
+const cacheSwitchNoticeKeyPair = storageKeyPair('folven-day-cache-switch-notice', 'dailyos-cache-switch-notice');
+export const cacheSwitchNoticeKey = cacheSwitchNoticeKeyPair.current;
 export interface CacheSwitchNotice {
   backupId: string;
   previousOwnerUserId: string | null;
@@ -33,7 +42,7 @@ const cacheSwitchListeners = new Set<() => void>();
 let revocationNotice = false;
 let cacheSwitchNotice: CacheSwitchNotice | null = (() => {
   try {
-    const stored = localStorage.getItem(cacheSwitchNoticeKey);
+    const stored = readStorageItem(cacheSwitchNoticeKeyPair);
     return stored ? JSON.parse(stored) as CacheSwitchNotice : null;
   } catch { return null; }
 })();
@@ -66,13 +75,13 @@ export function subscribeCacheSwitchNotice(listener: () => void): () => void {
 
 export function clearCacheSwitchNotice(): void {
   cacheSwitchNotice = null;
-  try { localStorage.removeItem(cacheSwitchNoticeKey); } catch { /* Storage may be disabled. */ }
+  removeStorageItem(cacheSwitchNoticeKeyPair);
   for (const listener of cacheSwitchListeners) listener();
 }
 
 function publishCacheSwitchNotice(notice: CacheSwitchNotice): void {
   cacheSwitchNotice = notice;
-  try { localStorage.setItem(cacheSwitchNoticeKey, JSON.stringify(notice)); } catch { /* The in-memory notice remains available. */ }
+  writeStorageItem(cacheSwitchNoticeKeyPair, JSON.stringify(notice));
   for (const listener of cacheSwitchListeners) listener();
 }
 
@@ -80,8 +89,8 @@ function broadcastLogout(clearCache: boolean, ownerId?: string): void {
   const message = { type: 'logout', clearCache, ownerId };
   try { revocationChannel?.postMessage(message); } catch { /* Storage events remain available. */ }
   try {
-    localStorage.setItem(revocationStorageKey, JSON.stringify({ ...message, nonce: Date.now() }));
-    localStorage.removeItem(revocationStorageKey);
+    localStorage.setItem(revocationStorageKeyPair.current, JSON.stringify({ ...message, nonce: Date.now() }));
+    localStorage.removeItem(revocationStorageKeyPair.current);
   } catch { /* BroadcastChannel remains available. */ }
 }
 
@@ -89,8 +98,8 @@ function broadcastRevocation(): void {
   const message = { type: 'revoked', nonce: Date.now() };
   try { revocationChannel?.postMessage(message); } catch { /* Storage events remain available. */ }
   try {
-    localStorage.setItem(revocationStorageKey, JSON.stringify(message));
-    localStorage.removeItem(revocationStorageKey);
+    localStorage.setItem(revocationStorageKeyPair.current, JSON.stringify(message));
+    localStorage.removeItem(revocationStorageKeyPair.current);
   } catch { /* BroadcastChannel remains available. */ }
 }
 
@@ -103,7 +112,7 @@ async function wipeStorage(databases: readonly typeof db[] = [db]): Promise<void
         await database.delete();
         await database.open();
       } catch (error) {
-        console.warn('DailyOS local database cleanup failed.', error);
+        console.warn('Folven Day local database cleanup failed.', error);
         try { await database.open(); } catch { /* A later database operation can retry opening. */ }
       }
     }
@@ -116,14 +125,23 @@ async function wipeStorage(databases: readonly typeof db[] = [db]): Promise<void
     for (const storage of [localStorage, sessionStorage]) {
       const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter((key): key is string => key !== null);
       for (const key of keys) {
-        if (key === cacheOwnerKey || key === 'dailyos-api-session' || key.startsWith('dailyos-pending-preferences:') ||
-            key.startsWith('dailyos-custom-theme:account:') || key.startsWith('dailyos.language:account:') ||
-            key.startsWith('dailyos:focus-live-note:') || key.startsWith('dailyos-avatar:') ||
-            key.startsWith('dailyos-tag-order:') || key === 'dailyos-appearance' ||
-            key === 'dailyos-custom-theme' || key === 'dailyos-custom-theme:active-scope' ||
-            key === 'dailyos-theme-vars' || key === 'dailyos-nav-prefs' ||
-            key === 'dailyos-stats-canvas' || key === 'dailyos:focus-habit-links' ||
-            key === 'dailyos:recent-colors' || key === 'dailyos-android-reminders') storage.removeItem(key);
+        if (matchesStorageKeyPair(key, cacheOwnerKeyPair) ||
+            key === 'folven-day-api-session' || key === 'dailyos-api-session' ||
+            key.startsWith('folven-day-pending-preferences:') || key.startsWith('dailyos-pending-preferences:') ||
+            key.startsWith('folven-day-custom-theme:account:') || key.startsWith('dailyos-custom-theme:account:') ||
+            key.startsWith('folven-day-language:account:') || key.startsWith('dailyos.language:account:') ||
+            key.startsWith('folven-day-focus-live-note:') || key.startsWith('dailyos:focus-live-note:') ||
+            key.startsWith('folven-day-avatar:') || key.startsWith('dailyos-avatar:') ||
+            key.startsWith('folven-day-tag-order:') || key.startsWith('dailyos-tag-order:') ||
+            key === 'folven-day-appearance' || key === 'dailyos-appearance' ||
+            key === 'folven-day-custom-theme' || key === 'dailyos-custom-theme' ||
+            key === 'folven-day-custom-theme:active-scope' || key === 'dailyos-custom-theme:active-scope' ||
+            key === 'folven-day-theme-vars' || key === 'dailyos-theme-vars' ||
+            key === 'folven-day-nav-prefs' || key === 'dailyos-nav-prefs' ||
+            key === 'folven-day-stats-canvas' || key === 'dailyos-stats-canvas' ||
+            key === 'folven-day-focus-habit-links' || key === 'dailyos:focus-habit-links' ||
+            key === 'folven-day-recent-colors' || key === 'dailyos:recent-colors' ||
+            key === 'folven-day-android-reminders' || key === 'dailyos-android-reminders') storage.removeItem(key);
       }
     }
   } catch { /* Storage may be disabled. */ }
@@ -142,9 +160,9 @@ async function clearLocalSession(clearCache: boolean, broadcast: boolean, forced
   resetMemoryStores();
   if (clearCache) {
     await wipeStorage(previousDb === db ? [db] : [previousDb, db]);
-    try { localStorage.removeItem(cacheOwnerKey); } catch { /* Storage may be disabled. */ }
+    removeStorageItem(cacheOwnerKeyPair);
   } else if (owner) {
-    try { localStorage.setItem(cacheOwnerKey, LOCAL_USER_ID); } catch { /* Row ownership remains authoritative. */ }
+    writeStorageItem(cacheOwnerKeyPair, LOCAL_USER_ID);
   }
   if (broadcast) {
     if (forced) broadcastRevocation();
@@ -163,7 +181,7 @@ apiClient.subscribeRevocation(() => { void forceSessionRevocation(); });
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key !== revocationStorageKey || !event.newValue) return;
+    if (!matchesStorageKeyPair(event.key, revocationStorageKeyPair) || !event.newValue) return;
     let message: { type?: string; clearCache?: boolean } = {};
     try { message = JSON.parse(event.newValue); } catch { return; }
     if (message.type === 'revoked') void forceSessionRevocation({ broadcast: false });
@@ -278,12 +296,12 @@ export async function ensureCacheOwner(userId: string): Promise<void> {
 }
 
 async function validateCacheOwner(userId: string): Promise<void> {
-  const storedOwner = (() => { try { return localStorage.getItem(cacheOwnerKey); } catch { return null; } })();
+  const storedOwner = readStorageItem(cacheOwnerKeyPair);
   const workspace = apiClient.getWorkspaceKey();
   if (storedOwner === null || storedOwner === LOCAL_USER_ID) {
     const merged = await mergeLocalWorkspace(localWorkspaceDb, db, userId, workspace);
     if (merged) {
-      try { localStorage.setItem(cacheOwnerKey, userId); } catch { /* Row ownership remains authoritative. */ }
+      writeStorageItem(cacheOwnerKeyPair, userId);
       if (apiClient.getUserId() === userId) {
         clearRevocationNotice();
         syncEngine.start({ hydrateSnapshot: true });
@@ -327,7 +345,7 @@ async function validateCacheOwner(userId: string): Promise<void> {
       await wipeStorage();
       resetMemoryStores();
     }
-    try { localStorage.setItem(cacheOwnerKey, userId); } catch { /* Row-level ownership still protects retained data. */ }
+    writeStorageItem(cacheOwnerKeyPair, userId);
   }
   if (apiClient.getUserId() !== userId) return;
   clearRevocationNotice();

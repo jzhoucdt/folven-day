@@ -1,9 +1,10 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
-import { demoLocalKey } from '../demo/demoMode';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { createDualKeyStateStorage, storageKeyPair } from '../lib/storageKeys';
 import type { UserPreferences } from '../types/domain';
 
-export const appearanceStorageKey = demoLocalKey('dailyos-appearance');
+export const appearanceStorageKeyPair = storageKeyPair('folven-day-appearance', 'dailyos-appearance', { demoScoped: true });
+export const appearanceStorageKey = appearanceStorageKeyPair.current;
 
 export type AppearancePreferences = Pick<UserPreferences, 'theme' | 'sleepModeEnabled'>;
 
@@ -20,6 +21,7 @@ export const useAppearanceStore = create<AppearanceStore>()(
     }),
     {
       name: appearanceStorageKey,
+      storage: createJSONStorage(() => createDualKeyStateStorage(appearanceStorageKeyPair.legacy)),
       partialize: ({ theme, sleepModeEnabled }) => ({ theme, sleepModeEnabled }),
       merge: (persisted, current) => {
         const saved = persisted as Partial<AppearancePreferences> | undefined;

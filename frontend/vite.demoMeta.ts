@@ -39,7 +39,7 @@ function buildMetaTags(meta: typeof EN_META): HtmlTagDescriptor[] {
   ];
 }
 
-export const DEMO_DEFAULT_LOCALE_SCRIPT = "window.__DAILYOS_DEMO_DEFAULT_LOCALE__='en-US';";
+export const DEMO_DEFAULT_LOCALE_SCRIPT = "window.__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__='en-US';";
 
 export function buildZhIndexHtml(enHtml: string): string {
   return enHtml
@@ -78,14 +78,14 @@ export function buildZhIndexHtml(enHtml: string): string {
       `<meta name="twitter:image" content="${escapeAttr(ZH_META.image)}">`,
     )
     // The English entry already carries the default-locale script; flip it in place instead of adding a second one.
-    .replace("__DAILYOS_DEMO_DEFAULT_LOCALE__='en-US'", "__DAILYOS_DEMO_DEFAULT_LOCALE__='zh-CN'");
+    .replace("__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__='en-US'", "__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__='zh-CN'");
 }
 
 export function demoHtmlMeta(): Plugin {
   let isDemo = false;
 
   return {
-    name: 'dailyos-demo-html-meta',
+    name: 'folven-day-demo-html-meta',
     configResolved(config) {
       isDemo = config.env.VITE_DEMO_MODE === 'true';
     },

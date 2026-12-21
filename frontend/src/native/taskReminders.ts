@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { readStorageItem, storageKeyPair, writeStorageItem } from '../lib/storageKeys';
 import type { Task } from '../types/domain';
 import { splitReminderOffsets } from '../features/tasks/reminderMeta';
 import { cancelTaskNotification, scheduleTaskNotification } from './androidBridge';
@@ -12,7 +13,7 @@ import { reminderDisplayTime, reminderNotificationBody, taskReminderTiming, type
 import { deliverWebTaskReminder } from './webNotifications';
 
 type Reminder = { id: string; taskId: string; title: string; body: string; at: number; version: number; persistent: boolean; timing: ReminderTiming };
-const reminderKey = 'dailyos-android-reminders';
+const reminderKey = storageKeyPair('folven-day-android-reminders', 'dailyos-android-reminders');
 const maxDelay = 2_147_483_647;
 let androidReconciliation: Promise<void> = Promise.resolve();
 
@@ -43,9 +44,9 @@ export function reconcileAndroidReminders(reminders: Reminder[]): Promise<void> 
 }
 
 async function updateAndroidReminders(reminders: Reminder[]): Promise<void> {
-  const previous = JSON.parse(localStorage.getItem(reminderKey) ?? '{}') as Record<string, string>;
+  const previous = JSON.parse(readStorageItem(reminderKey) ?? '{}') as Record<string, string>;
   const nextIds = new Set(reminders.map(({ id }) => id));
-  const save = () => localStorage.setItem(reminderKey, JSON.stringify(previous));
+  const save = () => writeStorageItem(reminderKey, JSON.stringify(previous));
   const cancel = async (id: string) => {
     await cancelTaskNotification(id);
     delete previous[id];
@@ -104,7 +105,7 @@ export async function deliverReminder(reminder: Reminder, desktop: boolean, styl
 
   if (!result || result.fallback) {
     const reason = result?.reason || t('views.reminder.nativeWindowFailed');
-    console.error('DailyOS self-drawn reminder window unavailable:', reason);
+    console.error('Folven Day self-drawn reminder window unavailable:', reason);
     setReminderDiagnostic(reason);
     return;
   }
@@ -120,7 +121,7 @@ export function scheduleForegroundReminders(reminders: Reminder[], desktop: bool
         timer = setTimeout(next, Math.min(remaining, maxDelay));
         return;
       }
-      void deliverReminder(reminder, desktop, style).catch((error: unknown) => console.error('DailyOS reminder delivery failed', error));
+      void deliverReminder(reminder, desktop, style).catch((error: unknown) => console.error('Folven Day reminder delivery failed', error));
     };
     next();
     return () => clearTimeout(timer);

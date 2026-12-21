@@ -15,7 +15,7 @@ function offlineShell(): Plugin {
   ];
 
   return {
-    name: 'dailyos-offline-shell',
+    name: 'folven-day-offline-shell',
     apply: 'build',
     generateBundle: {
       order: 'post',

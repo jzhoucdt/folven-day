@@ -1,5 +1,5 @@
 import { formatMonthYear, formatWeekday, t, useI18n, type MessageKey } from '../i18n';
-import { demoLocalKey } from '../demo/demoMode';
+import { readStorageItem, storageKeyPair, writeStorageItem } from '../lib/storageKeys';
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 import { Bell, Check, ChevronLeft, ChevronRight, Clock, Clock3, Keyboard, Repeat2, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
@@ -256,12 +256,12 @@ function RangeRow({ icon, label, value, expanded, onClick }: { icon: ReactNode; 
 
 type RangeTimes = { startTime: string; endTime: string };
 type PickerMode = 'dial' | 'wheel';
-const pickerModeKey = demoLocalKey('dailyos.timePickerMode');
+const pickerModeKey = storageKeyPair('folven-day-time-picker-mode', 'dailyos.timePickerMode', { demoScoped: true });
 function readPickerMode(): PickerMode {
-  try { return window.localStorage.getItem(pickerModeKey) === 'wheel' ? 'wheel' : 'dial'; } catch { return 'dial'; }
+  return readStorageItem(pickerModeKey) === 'wheel' ? 'wheel' : 'dial';
 }
 function writePickerMode(mode: PickerMode) {
-  try { window.localStorage.setItem(pickerModeKey, mode); } catch { /* storage unavailable */ }
+  writeStorageItem(pickerModeKey, mode);
 }
 function TimeEditor({ date, endDate, value, onChange, onDismiss, onSave, onAllDay }: {
   date: string;

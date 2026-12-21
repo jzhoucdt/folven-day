@@ -1,7 +1,8 @@
 import { isAndroidCapacitor } from '../native/androidBridge';
 import { isTauri } from '../native/tauriBridge';
+import { readStorageItem, storageKeyPair } from './storageKeys';
 
-const clientIdKey = 'dailyos.client_id';
+const clientIdKeyPair = storageKeyPair('folven-day-client-id', 'dailyos.client_id');
 const uuidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 let temporaryClientId: string | undefined;
 
@@ -22,14 +23,15 @@ function createClientId(): string | undefined {
 export function getClientId(): string | undefined {
   if (typeof window === 'undefined') return undefined;
   try {
-    const stored = window.localStorage.getItem(clientIdKey);
+    const stored = readStorageItem(clientIdKeyPair, window.localStorage);
     if (stored && uuidPattern.test(stored)) return stored;
   } catch { /* Storage can be disabled. */ }
 
   const id = temporaryClientId ?? createClientId();
   if (id) {
     try {
-      window.localStorage.setItem(clientIdKey, id);
+      window.localStorage.setItem(clientIdKeyPair.current, id);
+      window.localStorage.removeItem(clientIdKeyPair.legacy);
       temporaryClientId = undefined;
     } catch { temporaryClientId = id; }
   }

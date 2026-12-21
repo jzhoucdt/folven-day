@@ -13,19 +13,21 @@ export interface Announcement {
   created_at: string;
 }
 
-const dismissedKey = 'dailyos.announcements.dismissed';
+import { readStorageItem, storageKeyPair, writeStorageItem } from './storageKeys';
+
+const dismissedKey = storageKeyPair('folven-day-announcements-dismissed', 'dailyos.announcements.dismissed');
 
 /** Dismissed ids live in sessionStorage only, so a new browser session shows the notice again. */
 export function readDismissedAnnouncements(): Set<string> {
   try {
-    const parsed: unknown = JSON.parse(globalThis.sessionStorage?.getItem(dismissedKey) ?? '[]');
+    const parsed: unknown = JSON.parse(readStorageItem(dismissedKey, globalThis.sessionStorage ?? null) ?? '[]');
     return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []);
   } catch { return new Set(); }
 }
 
 export function dismissAnnouncement(id: string): Set<string> {
   const next = readDismissedAnnouncements().add(id);
-  try { globalThis.sessionStorage?.setItem(dismissedKey, JSON.stringify([...next])); } catch { /* The dismissal still applies in memory. */ }
+  writeStorageItem(dismissedKey, JSON.stringify([...next]), globalThis.sessionStorage ?? null);
   return next;
 }
 

@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "DailyOS",
+        "title": "Folven Day",
         "url": "desktop.html",
         "width": 1280,
         "height": 820,
@@ -28,7 +28,7 @@
       },
       {
         "label": "desktop-widget",
-        "title": "DailyOS 桌面小组件",
+        "title": "Folven Day 桌面小组件",
         "url": "widget.html",
         "width": 340,
         "height": 480,

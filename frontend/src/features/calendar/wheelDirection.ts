@@ -1,10 +1,11 @@
 import { t } from '../../i18n';
-import { demoLocalKey } from '../../demo/demoMode';
+import { readStorageItem, storageKeyPair, writeStorageItem } from '../../lib/storageKeys';
 import { useSyncExternalStore } from 'react';
 import type { WheelDirection } from './wheelPaging';
 
 /** Per-device preference: a side-wheel mouse is hardware-specific, so this stays in localStorage and is not synced. */
-const key = demoLocalKey('dailyos:calendar-wheel-direction'), eventName = 'dailyos:calendar-wheel-direction-pref';
+const key = storageKeyPair('folven-day-calendar-wheel-direction', 'dailyos:calendar-wheel-direction', { demoScoped: true });
+const eventName = 'folven-day:calendar-wheel-direction-pref';
 let fallback: WheelDirection = 'default';
 
 export const wheelDirectionOptions: readonly { value: WheelDirection; label: string }[] = [
@@ -15,7 +16,8 @@ export const wheelDirectionOptions: readonly { value: WheelDirection; label: str
 const normalize = (value: unknown): WheelDirection => (value === 'reversed' ? 'reversed' : 'default');
 
 export function getCalendarWheelDirection(): WheelDirection {
-  try { const v = localStorage.getItem(key); return v === null ? fallback : normalize(v); } catch { return fallback; }
+  const v = readStorageItem(key);
+  return v === null ? fallback : normalize(v);
 }
 
 function subscribe(fn: () => void) {
@@ -31,6 +33,6 @@ export function useCalendarWheelDirection(): WheelDirection {
 export function setCalendarWheelDirection(value: WheelDirection): void {
   fallback = normalize(value);
   if (typeof window === 'undefined') return;
-  try { localStorage.setItem(key, fallback); } catch { /* Keep the in-memory setting. */ }
+  writeStorageItem(key, fallback);
   window.dispatchEvent(new Event(eventName));
 }

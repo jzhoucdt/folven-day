@@ -1,5 +1,6 @@
 import { t, useI18nStore } from './i18n';
-import { demoLocalKey, isDemoMode } from './demo/demoMode';
+import { isDemoMode } from './demo/demoMode';
+import { readStorageItem, removeStorageItem, storageKeyPair, writeStorageItem } from './lib/storageKeys';
 ﻿import { liveQuery, type Table } from 'dexie';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { apiClient } from './lib/apiClient';
@@ -28,14 +29,18 @@ const preferenceDefaults = {
   defaultLongBreakEvery: 4,
   reminderStyle: 'card' as const,
 };
-const preferenceEvent = 'dailyos:preferences-updated';
-const pendingPreferencesKey = (workspace: string) => demoLocalKey(`dailyos-pending-preferences:${workspace}`);
+const preferenceEvent = 'folven-day:preferences-updated';
+const pendingPreferencesKey = (workspace: string) => storageKeyPair(
+  `folven-day-pending-preferences:${workspace}`,
+  `dailyos-pending-preferences:${workspace}`,
+  { demoScoped: true },
+);
 
 function publishPreferences(): void { globalThis.dispatchEvent?.(new Event(preferenceEvent)); }
 
 function readPendingPreferences(workspace: string): Record<string, unknown> {
   try {
-    const pending: unknown = JSON.parse(globalThis.localStorage?.getItem(pendingPreferencesKey(workspace)) ?? '{}');
+    const pending: unknown = JSON.parse(readStorageItem(pendingPreferencesKey(workspace)) ?? '{}');
     return pending && typeof pending === 'object' && !Array.isArray(pending) ? pending as Record<string, unknown> : {};
   } catch { return {}; }
 }
@@ -50,10 +55,8 @@ export async function syncPendingPreferences(userId = apiClient.getUserId()): Pr
   for (const [key, value] of Object.entries(pending)) {
     if (JSON.stringify(remaining[key]) === JSON.stringify(value)) delete remaining[key];
   }
-  try {
-    if (Object.keys(remaining).length) globalThis.localStorage?.setItem(pendingPreferencesKey(workspace), JSON.stringify(remaining));
-    else globalThis.localStorage?.removeItem(pendingPreferencesKey(workspace));
-  } catch { /* The IndexedDB copy remains the device-local fallback. */ }
+  if (Object.keys(remaining).length) writeStorageItem(pendingPreferencesKey(workspace), JSON.stringify(remaining));
+  else removeStorageItem(pendingPreferencesKey(workspace));
 }
 
 export function useUserId(): string {
@@ -74,7 +77,7 @@ export function startNativeWorkspace(userId: string): () => void {
   let reminderSignature = '';
   let work: Promise<void> = Promise.resolve();
   const snoozed = new Map<string, ReturnType<typeof setTimeout>>();
-  const handleReminderError = (error: unknown) => console.error('DailyOS reminder action failed', error);
+  const handleReminderError = (error: unknown) => console.error('Folven Day reminder action failed', error);
   const unlisten = desktop && userId ? onDesktopTaskReminderAction(({ taskId, action }) => {
     clearTimeout(snoozed.get(taskId));
     snoozed.delete(taskId);
@@ -136,14 +139,14 @@ export function startNativeWorkspace(userId: string): () => void {
     }
     reminderSignature = signature;
   }).catch((error: unknown) => {
-    console.error('DailyOS widget or reminder update failed', error);
+    console.error('Folven Day widget or reminder update failed', error);
   });
   const subscription = liveQuery(async () => userId ? Promise.all([
     database.tasks.where('userId').equals(userId).toArray(),
     database.focusSessions.where('userId').equals(userId).toArray(),
   ]) : []).subscribe({
     next: () => { void refresh(); },
-    error: (error: unknown) => console.error('DailyOS native data subscription failed', error),
+    error: (error: unknown) => console.error('Folven Day native data subscription failed', error),
   });
   const dateCheck = setInterval(refresh, 60_000);
   const stopLocaleSubscription = useI18nStore.subscribe((state, previous) => {
@@ -186,7 +189,7 @@ function useEntitySnapshot<T extends SyncEntityType>(entityType: T, initialSyncC
             owned.userId === userId || (userId === LOCAL_USER_ID && !owned.userId && owned.version === 0)) && !owned.deletedAt;
         }),
       }),
-      error: (error: unknown) => console.error('DailyOS local data subscription failed', error),
+      error: (error: unknown) => console.error('Folven Day local data subscription failed', error),
     });
     return () => subscription.unsubscribe();
   }, [entityType, initialSyncComplete, table, userId]);
@@ -261,7 +264,7 @@ export async function updatePreferences(patch: Partial<UserPreferences>): Promis
     return 'preferences:' + userId;
   }
   const pending = { ...readPendingPreferences(workspace), ...patch };
-  try { globalThis.localStorage?.setItem(pendingPreferencesKey(workspace), JSON.stringify(pending)); } catch { /* IndexedDB still preserves this device's immediate preference. */ }
+  writeStorageItem(pendingPreferencesKey(workspace), JSON.stringify(pending));
   if (workspace === apiClient.getWorkspaceKey()) await syncPendingPreferences(userId);
   publishPreferences();
   return 'preferences:' + userId;

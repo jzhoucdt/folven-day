@@ -1,4 +1,4 @@
-"""DailyOS database-backed MCP tools."""
+"""Folven Day database-backed MCP tools."""
 
 from __future__ import annotations
 

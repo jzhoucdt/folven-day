@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- dailyos-theme-boot -->
+    <!-- folven-day-theme-boot -->
     <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0F1012" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="%BASE_URL%favicon.ico" sizes="any" />
@@ -59,8 +59,8 @@
   window.addEventListener('unhandledrejection', function (e) {
     show(e && e.reason);
   });
-  window.__DAILYOS_SHOW_BOOT_ERROR__ = function (error) { show(error, true); };
-  window.__DAILYOS_BOOT_SUCCEEDED__ = function () { state.booted = true; };
+  window.__FOLVEN_DAY_SHOW_BOOT_ERROR__ = function (error) { show(error, true); };
+  window.__FOLVEN_DAY_BOOT_SUCCEEDED__ = function () { state.booted = true; };
 })();
     </script>
     <script type="module" src="/src/main.tsx"></script>
