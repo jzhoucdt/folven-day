@@ -191,7 +191,7 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
                 className={`inline-flex cursor-grab select-none items-center gap-1 rounded-full border py-1 pl-2.5 pr-1.5 text-xs font-medium active:cursor-grabbing transition-[box-shadow,opacity,scale] duration-150 ${dragTag === name ? 'opacity-40 scale-95 ring-1 ring-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : index === 0 ? 'ring-1 ring-[color:color-mix(in_srgb,var(--accent)_25%,transparent)]' : ''}`}
                 style={{ backgroundColor: `${color}22`, borderColor: color, color }}>
                 {name}
-                <button type='button' aria-label={t('tasks.removeTag', { name })} onClick={() => toggleTag(name)} className='grid place-items-center rounded-full outline-none hover:opacity-70 focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]'><X className='size-3' /></button>
+                <button type='button' aria-label={t('tasks.removeTag', { name })} onClick={() => toggleTag(name)} className='fv-target-24 -my-1 -mr-1 grid place-items-center rounded-full outline-none hover:opacity-70 focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]'><X className='size-3' /></button>
               </div>
             );
           })}

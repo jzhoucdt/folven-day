@@ -886,14 +886,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       }
                       disabled={zoomHeight <= MIN_HOUR_HEIGHT}
                       aria-label={t('calendar.zoomOut')}
-                      className="p-1 rounded-md hover:bg-[color:var(--surface)] disabled:opacity-30 transition-colors"
+                      className="fv-target-24 p-1 rounded-md hover:bg-[color:var(--surface)] disabled:opacity-30 transition-colors"
                     >
                       <ZoomOut className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => setHourHeight(defaultHeight)}
-                      className="px-1.5 font-mono-num text-11 font-medium text-[color:var(--text-primary)]"
+                      className="fv-target-24 px-1.5 rounded-md font-mono-num text-11 font-medium text-[color:var(--text-primary)] hover:bg-[color:var(--surface)] transition-colors"
                     >
                       {zoomPercent}%
                     </button>
@@ -904,7 +904,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       }
                       disabled={zoomHeight >= MAX_HOUR_HEIGHT}
                       aria-label={t('calendar.zoomIn')}
-                      className="p-1 rounded-md hover:bg-[color:var(--surface)] disabled:opacity-30 transition-colors"
+                      className="fv-target-24 p-1 rounded-md hover:bg-[color:var(--surface)] disabled:opacity-30 transition-colors"
                     >
                       <ZoomIn className="w-3.5 h-3.5" />
                     </button>
@@ -1084,9 +1084,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     className="inline-flex items-center gap-1.5 pl-2 pr-2 py-1 rounded-xl bg-[color:var(--canvas)] border border-[color:var(--border-hairline)]"
                   >
                     <label
-                      className="relative w-3.5 h-3.5 rounded-full cursor-pointer shrink-0 ring-1 ring-[color:var(--border-strong)] overflow-hidden"
-                      style={{ backgroundColor: swatchColor(hex) }}
+                      className="fv-target-24 relative -my-1 -ml-1 rounded-full cursor-pointer shrink-0 focus-within:ring-2 focus-within:ring-[color:var(--accent)]"
                     >
+                      <span
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 rounded-full ring-1 ring-[color:var(--border-strong)] pointer-events-none"
+                        style={{ backgroundColor: swatchColor(hex) }}
+                      />
                       <input
                         type="color"
                         value={hex}
@@ -1106,9 +1110,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-0.5 rounded-xl bg-[color:var(--canvas)] border border-dashed border-[color:var(--border-strong)]"
               >
                 <label
-                  className="relative w-3.5 h-3.5 rounded-full cursor-pointer shrink-0 ring-1 ring-[color:var(--border-strong)] overflow-hidden"
-                  style={{ backgroundColor: swatchColor(newTagHex) }}
+                  className="fv-target-24 relative -my-1 -ml-1 rounded-full cursor-pointer shrink-0 focus-within:ring-2 focus-within:ring-[color:var(--accent)]"
                 >
+                  <span
+                    aria-hidden="true"
+                    className="w-3.5 h-3.5 rounded-full ring-1 ring-[color:var(--border-strong)] pointer-events-none"
+                    style={{ backgroundColor: swatchColor(newTagHex) }}
+                  />
                   <input
                     type="color"
                     value={newTagHex}
@@ -1126,7 +1134,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 <button
                   type="submit"
                   disabled={!newTagInput.trim()}
-                  className="px-2 py-0.5 rounded-md bg-[color:var(--accent)] text-[color:var(--on-accent)] text-11 font-medium disabled:opacity-35"
+                  className="fv-target-24 px-2 py-0.5 rounded-md bg-[color:var(--accent)] text-[color:var(--on-accent)] text-11 font-medium disabled:opacity-35"
                 >
                   {t('tasks.add')}
                 </button>
@@ -1719,31 +1727,38 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                           data-dense-overflow
                           onClick={(event) => openDenseList(event, overflowBlocks)}
                           aria-label={t('calendar.expandOtherTasks', { count: overflowBlocks.length })}
-                          className="absolute right-1 top-1 z-20 grid h-5 min-w-5 place-items-center rounded-full bg-[color:var(--accent)] px-1 text-10 font-semibold text-[color:var(--on-accent)] shadow-sm hover:brightness-[0.97]"
+                          className="fv-target-24 absolute right-0.5 top-0.5 z-20 rounded-full hover:brightness-[0.97]"
                         >
-                          +{overflowBlocks.length}
+                          <span className="grid h-5 min-w-5 place-items-center rounded-full bg-[color:var(--accent)] px-1 text-10 font-semibold text-[color:var(--on-accent)] shadow-sm">
+                            +{overflowBlocks.length}
+                          </span>
                         </button>
                       )}
                     </div>
                   );
                 })}
                 {ghostPop && renderGhostPopover()}
-                {folds.filter((band) => band.end > band.start).map((band) => (
+                {folds.filter((band) => band.end > band.start).map((band) => {
+                  const controlHeight = Math.max(foldBarHeight, 24);
+                  const extra = controlHeight - foldBarHeight;
+                  const controlTop = band.top === 0 ? 0 : band.end === 1440 ? Math.max(0, band.top - extra) : Math.max(0, band.top - Math.floor(extra / 2));
+                  return (
                   <button
                     key={band.start}
                     type="button"
                     data-fold-control
                     aria-expanded={!band.folded}
                     onClick={() => setFold(band)}
-                    className="absolute inset-x-0 z-10 flex items-center justify-center gap-1.5 leading-none before:absolute before:inset-x-0 before:-top-[3px] before:-bottom-[3px] before:content-[''] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)]"
-                    style={{ top: band.top, height: foldBarHeight }}
+                    className="fv-target-24 absolute inset-x-0 z-10 flex items-center justify-center gap-1.5 leading-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)]"
+                    style={{ top: controlTop, height: controlHeight }}
                   >
                     <span>{clockTime(band.start)}–{clockTime(band.end)}</span>
                     {band.folded && visibleDays.some((day) => day.isToday) && nowMinute >= band.start && nowMinute < band.end && (
                       <span data-now-dot role="img" aria-label={t('calendar.currentTimeHere')} className="calendar-now-dot shrink-0 rounded-full" />
                     )}
                   </button>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
