@@ -1,8 +1,8 @@
 import logging
-from datetime import date, datetime, time, timezone
+from datetime import UTC, date, datetime, time
 from hashlib import sha256
 from typing import Any, Literal, get_args
-from uuid import UUID, uuid5
+from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select, text
@@ -102,6 +102,35 @@ def habit_checkin_id(habit_id: UUID, checkin_date: date) -> UUID:
     return UUID(bytes=bytes(digest))
 
 
+async def find_or_prepare_habit_checkin(
+    session: AsyncSession, user_id: UUID, habit_id: UUID, checkin_date: date,
+) -> models.HabitCheckin:
+    checkin_id = habit_checkin_id(habit_id, checkin_date)
+    row = await session.scalar(
+        select(models.HabitCheckin).where(
+            models.HabitCheckin.id == checkin_id,
+            models.HabitCheckin.user_id == user_id,
+            models.HabitCheckin.habit_id == habit_id,
+            models.HabitCheckin.checkin_date == checkin_date,
+        )
+    )
+    if row is not None:
+        row.deleted_at = None
+        row.version = (row.version or 0) + 1
+        return row
+    occupied = await session.scalar(
+        select(models.HabitCheckin.id).where(models.HabitCheckin.id == checkin_id)
+    )
+    row = models.HabitCheckin(
+        id=uuid4() if occupied is not None else checkin_id,
+        user_id=user_id,
+        habit_id=habit_id,
+        checkin_date=checkin_date,
+    )
+    session.add(row)
+    return row
+
+
 def _parse_value(column: Any, value: Any) -> Any:
     if value is None:
         return None
@@ -127,7 +156,7 @@ def serialize_entity(entity: models.SyncEntity) -> dict[str, Any]:
         elif isinstance(value, (datetime, date, time)):
             if isinstance(value, datetime) and value.tzinfo is None and loaded_values.get("ical_uid"):
                 # Imported timestamps are UTC, including naive values read back from SQLite.
-                value = value.replace(tzinfo=timezone.utc)
+                value = value.replace(tzinfo=UTC)
             value = value.isoformat()
         result[column.name] = value
     return result
@@ -149,17 +178,19 @@ def record_change(
 
 
 def serialize_change(change: models.SyncChangelog) -> dict[str, Any]:
+    payload = change.payload_json
+    if change.entity_type == "user_profile" and isinstance(payload, dict) and "password_hash" in payload:
+        payload = {key: value for key, value in payload.items() if key != "password_hash"}
     data = {
         "seq": change.seq,
         "entity_type": change.entity_type,
         "entity_id": str(change.entity_id),
         "op": change.op,
         "version": change.version,
-        "payload": change.payload_json,
+        "payload": payload,
         "created_at": change.created_at.isoformat(),
     }
     if change.op == "delete":
-        payload = change.payload_json
         deleted_at = payload.get("deleted_at") if isinstance(payload, dict) else None
         data["deleted_at"] = deleted_at or data["created_at"]
     return data
@@ -196,7 +227,7 @@ def normalize_task_completion(task: models.Task, *, newly_completed: bool) -> No
     if task.status != "completed":
         task.completed_at = None
     elif newly_completed and task.completed_at is None:
-        task.completed_at = datetime.now(timezone.utc)
+        task.completed_at = datetime.now(UTC)
 
 
 async def commit_entity(
@@ -219,15 +250,15 @@ async def record_task_recurrence(session: AsyncSession, task: models.Task) -> li
     if task.status != "completed" or raw_rule is None or raw_rule == {}:
         return []
     try:
-        zone = ZoneInfo(task.timezone) if task.timezone else timezone.utc
+        zone = ZoneInfo(task.timezone) if task.timezone else UTC
     except ZoneInfoNotFoundError:
-        zone = timezone.utc
+        zone = UTC
 
     def local_time(value: datetime) -> datetime:
-        return value.replace(tzinfo=value.tzinfo or timezone.utc).astimezone(zone)
+        return value.replace(tzinfo=value.tzinfo or UTC).astimezone(zone)
 
     anchor = reminder_anchor(task.start_at, task.due_at)
-    reference = local_time(anchor or task.completed_at or datetime.now(timezone.utc))
+    reference = local_time(anchor or task.completed_at or datetime.now(UTC))
     try:
         if not isinstance(raw_rule, dict):
             raise ValueError("recurrence rule must be an object")
@@ -421,7 +452,7 @@ async def apply_mutation(
         )
         seq = 0
         if latest and latest.op == "upsert" and latest.payload_json.get("deleted_at") is None:
-            deleted_at = datetime.now(timezone.utc).isoformat()
+            deleted_at = datetime.now(UTC).isoformat()
             version = latest.version + 1
             payload = {**latest.payload_json, "version": version, "deleted_at": deleted_at, "updated_at": deleted_at}
             change = models.SyncChangelog(
@@ -483,6 +514,13 @@ async def apply_mutation(
         )
         await session.flush()
         return result
+    else:
+        if entity_model is models.HabitCheckin:
+            occupied_id = await session.scalar(
+                select(models.HabitCheckin.id).where(models.HabitCheckin.id == entity_id)
+            )
+            if occupied_id is not None:
+                return await reject("Entity ID is already in use")
 
     conflict_reason = None
     if op == "upsert" and entity_model is models.FocusSession:
@@ -506,7 +544,7 @@ async def apply_mutation(
         await session.flush()
         return result
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     is_new_entity = entity is None
     if entity is None:
         entity = entity_model(id=entity_id, user_id=user_id)
