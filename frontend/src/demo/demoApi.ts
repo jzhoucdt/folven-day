@@ -1,4 +1,5 @@
 import { APP_VERSION } from '../lib/appUpdater';
+import { sha256Digest } from '../polyfills';
 import { isLanguagePreference } from '../i18n/types';
 import { decodeEntity, domainEntityTypes, encodeEntity, wireEntityTypes } from '../storage/syncWire';
 import type { Attachment, SyncChange, SyncEntities, SyncEntityType, UserPreferences } from '../types/domain';
@@ -270,7 +271,7 @@ async function upload(request: Request, generation: string, avatar: boolean): Pr
   }
   if (file.size > maxFileStorage) return failure(413, 'Demo attachment storage is limited to 2 MB');
   const buffer = await file.arrayBuffer();
-  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  const digest = await sha256Digest(buffer);
   const state = currentGeneration(generation, request.signal);
   const used = state.entities.attachment.reduce((sum, asset) => sum + (asset.deletedAt ? 0 : asset.sizeBytes), 0);
   if (used + file.size > maxFileStorage) return failure(413, 'Demo attachment storage is limited to 2 MB');
