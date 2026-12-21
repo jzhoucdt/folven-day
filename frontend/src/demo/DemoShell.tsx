@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import App from '../App';
 import { useI18n, type ResolvedLocale } from '../i18n';
-import { syncEngine } from '../storage/syncEngine';
+import { getSyncEngine } from '../storage/syncEngine';
 import { useAppearanceStore } from '../theme/appearanceStore';
 import { useCustomThemeStore } from '../theme/customThemeStore';
 import { ThemeProvider } from '../theme/ThemeProvider';
@@ -13,13 +13,13 @@ import { prepareDemoWorkspace, resetDemoWorkspace, switchDemoLanguage } from './
 const desktopViewport = '(min-width: 768px)';
 
 async function refreshWorkspace() {
-  syncEngine.stop();
+  getSyncEngine().stop();
   try {
     await prepareDemoWorkspace();
     await useAppearanceStore.persist.rehydrate();
     useCustomThemeStore.getState().reload(null);
   } finally {
-    syncEngine.start();
+    getSyncEngine().start();
   }
 }
 

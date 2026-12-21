@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import { useState } from 'react';
-import { apiClient, db, describeError, syncEngine, useEntities, useTaskEntities, useUserId } from './runtime';
+import { apiClient, describeError, getDb, getSyncEngine, useEntities, useTaskEntities, useUserId } from './runtime';
 import { currentDate, logTaskStatusActivity, nextSortOrder, tagLabel, taskDraft } from './features/tasks/taskData';
 import { emptyTaskRange, rescheduleTaskDay, timingPatch } from './features/tasks/taskTiming';
 import { dayKey, habitCheckin, habitView, priorities, recentDays, toTaskView } from './utils/viewData';
@@ -13,8 +13,8 @@ import type { SyncEntities, SyncEntityType, Task as TaskRecord } from './types/d
 
 export function useWorkspaceData(now: Date) {
   const userId = useUserId();
-  const database = db;
-  const sync = syncEngine;
+  const database = getDb();
+  const sync = getSyncEngine();
   const workspace = apiClient.getWorkspaceKey();
   function upsertEntity<T extends SyncEntityType>(entityType: T, entityId: string, patch: Partial<SyncEntities[T]>) {
     return sync.enqueueMutation({ entityType, entityId, op: 'upsert', payload: { ...patch, userId } });

@@ -5,13 +5,14 @@ import App from './App';
 import { initializeI18n, useI18nStore } from './i18n';
 import { startLanguageSync } from './i18n/languageSync';
 import { apiClient } from './lib/apiClient';
-import { syncEngine } from './storage/syncEngine';
+import { getSyncEngine, setSessionRevokedHandler } from './storage/syncEngine';
 import { startCustomThemeSync } from './theme/customThemeSync';
-import { ensureCacheOwner } from './sessionLifecycle';
+import { ensureCacheOwner, forceSessionRevocation } from './sessionLifecycle';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('DailyOS root element is missing');
 const stopI18n = initializeI18n();
+setSessionRevokedHandler(() => { void forceSessionRevocation(); });
 
 createRoot(root).render(
   <StrictMode>
@@ -24,7 +25,7 @@ let stopLanguageSync = () => {};
 const unsubscribe = apiClient.subscribeSession((authenticated) => {
   stopThemeSync();
   stopLanguageSync();
-  syncEngine.stop();
+  getSyncEngine().stop();
   if (authenticated) {
     const userId = apiClient.getUserId();
     void (async () => {
@@ -35,11 +36,12 @@ const unsubscribe = apiClient.subscribeSession((authenticated) => {
         stopThemeSync = startCustomThemeSync(apiClient, scope);
         stopLanguageSync = startLanguageSync(apiClient, scope);
       }
-      syncEngine.start();
-      void syncEngine.syncNativeOutbox();
+      const engine = getSyncEngine();
+      engine.start();
+      void engine.syncNativeOutbox();
     })();
   } else useI18nStore.getState().selectScope(null);
-  if (!authenticated) void syncEngine.syncNativeOutbox();
+  if (!authenticated) void getSyncEngine().syncNativeOutbox();
 });
 
 if (import.meta.hot) {
@@ -48,7 +50,7 @@ if (import.meta.hot) {
     stopThemeSync();
     stopLanguageSync();
     stopI18n();
-    syncEngine.stop();
+    getSyncEngine().stop();
   });
 }
 

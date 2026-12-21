@@ -27,7 +27,7 @@ vi.mock('../../sessionLifecycle', () => ({
   getLocalTaskCount: async () => 12,
 }));
 vi.mock('../../runtime', () => ({
-  syncEngine: { refreshSnapshot: mocks.refreshSnapshot },
+  getSyncEngine: () => ({ refreshSnapshot: mocks.refreshSnapshot }),
   apiClient: { request: mocks.request, requestBlob: mocks.requestBlob, revokeSession: mocks.revokeSession, getSessionId: () => undefined, getUserId: () => 'user-1', getSyncMode: () => mocks.syncMode, isNative: () => mocks.desktop || mocks.android, resolveUrl: (path: string) => new URL(path, 'http://localhost') },
   describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   refreshProfile: async () => undefined,

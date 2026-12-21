@@ -49,7 +49,7 @@ import { useActiveAnnouncements } from './lib/useActiveAnnouncements';
 import { ReminderLayer } from './components/ReminderLayer';
 import { DesktopUpdatePill } from './components/DesktopUpdatePill';
 import { useFlipList } from './lib/useFlipList';
-import { apiClient, db, deleteEntity, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncEngine, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
+import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
@@ -77,7 +77,8 @@ function useSyncStatus(userId: string, connected: boolean) {
   const [counts, setCounts] = useState({ pending: 0, conflicts: 0 });
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
-    const subscription = liveQuery(() => db.outbox.toArray()).subscribe({ next: (entries) => setCounts({
+    const database = getDb();
+    const subscription = liveQuery(() => database.outbox.toArray()).subscribe({ next: (entries) => setCounts({
       pending: entries.filter((entry) => entry.status === 'pending').length,
       conflicts: entries.filter((entry) => entry.status === 'conflict' || entry.status === 'failed').length,
     }) });
@@ -165,9 +166,10 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const [syncRestriction, setSyncRestriction] = useState<CloudSyncRestriction | null>(null);
   const [dismissedRestrictionAt, setDismissedRestrictionAt] = useState<string | null>(null);
   useEffect(() => {
-    if (typeof syncEngine.subscribeRestriction !== 'function') return;
-    return syncEngine.subscribeRestriction((restriction) => setSyncRestriction(restriction));
-  }, []);
+    const engine = getSyncEngine();
+    if (typeof engine.subscribeRestriction !== 'function') return;
+    return engine.subscribeRestriction((restriction) => setSyncRestriction(restriction));
+  }, [userId]);
   let syncServerBaseUrl: string | null = null;
   try { syncServerBaseUrl = apiClient.resolveUrl('').href; } catch { /* A missing server URL only disables root-domain matching. */ }
   const userName = profile?.nickname?.trim() || t('app.friend');
@@ -186,7 +188,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   useEffect(() => {
     if (userId) void refreshProfile().catch(() => undefined);
   }, [userId]);
-  useEffect(() => syncEngine.subscribeEvents((event) => {
+  useEffect(() => getSyncEngine().subscribeEvents((event) => {
     if (event.type === 'preferences_updated') void refreshPreferences(userId).catch(() => undefined);
   }), [userId]);
   useEffect(() => {
@@ -196,7 +198,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     flush();
     return () => window.removeEventListener('online', flush);
   }, [userId]);
-  useEffect(() => startTaskAttachmentUploads(db, apiClient, syncEngine, userId), [userId]);
+  useEffect(() => startTaskAttachmentUploads(getDb(), apiClient, getSyncEngine(), userId), [userId]);
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
@@ -933,7 +935,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         {announcements.length > 0 && <AnnouncementBanner announcements={announcements} />}
         {connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt && <CloudSyncRestrictedBanner
           restriction={syncRestriction} serverBaseUrl={syncServerBaseUrl}
-          onRetry={() => syncEngine.retryAfterRestriction()}
+          onRetry={() => getSyncEngine().retryAfterRestriction()}
           onUseOffline={() => completeLogout({ clearCache: false })}
           onDismiss={() => setDismissedRestrictionAt(syncRestriction.occurredAt)} />}
       </div>}

@@ -9,13 +9,13 @@ import { isTauri, notifyDesktopWidget, onDesktopTaskReminderAction, showDesktopT
 import { reconcileAndroidReminders, scheduleForegroundReminders, taskReminders } from './native/taskReminders';
 import type { ReminderStyle } from './native/reminderChannel';
 import { reminderNotificationBody, taskReminderTiming } from './native/reminderTiming';
-import { db } from './storage/db';
+import { getDb } from './storage/db';
 import { LOCAL_USER_ID } from './storage/localWorkspace';
-import { syncEngine } from './storage/syncEngine';
+import { getSyncEngine } from './storage/syncEngine';
 import { useAppearanceStore } from './theme/appearanceStore';
 import type { SyncEntities, SyncEntityType, UserPreferences, UserProfile } from './types/domain';
 
-export { apiClient, db, syncEngine };
+export { apiClient, getDb, getSyncEngine };
 
 const preferenceDefaults = {
   theme: 'system' as const,
@@ -64,7 +64,7 @@ const subscribeToUser = (listener: () => void) => apiClient.subscribeSession(lis
 const readUserId = () => apiClient.getUserId() ?? LOCAL_USER_ID;
 
 export function startNativeWorkspace(userId: string): () => void {
-  const database = db;
+  const database = getDb();
   const workspace = apiClient.getWorkspaceKey();
   const android = isAndroidCapacitor();
   const desktop = isTauri();
@@ -165,14 +165,15 @@ export function useEntities<T extends SyncEntityType>(entityType: T): SyncEntiti
 }
 
 export function useTaskEntities() {
-  const initialSyncComplete = useSyncExternalStore(syncEngine.subscribeInitialSync, syncEngine.hasCompletedInitialSync, () => false);
+  const engine = getSyncEngine();
+  const initialSyncComplete = useSyncExternalStore(engine.subscribeInitialSync, engine.hasCompletedInitialSync, () => false);
   const { entities, readAfterSync } = useEntitySnapshot('task', initialSyncComplete);
   return { entities, ready: initialSyncComplete && readAfterSync };
 }
 
 function useEntitySnapshot<T extends SyncEntityType>(entityType: T, initialSyncComplete = false) {
   const userId = useUserId();
-  const table = db.entityTable(entityType) as Table<SyncEntities[T] & { deletedAt?: string | null }, string>;
+  const table = getDb().entityTable(entityType) as Table<SyncEntities[T] & { deletedAt?: string | null }, string>;
   const [snapshot, setSnapshot] = useState({ table, userId, entities: [] as SyncEntities[T][], readAfterSync: false });
   useEffect(() => {
     if (!userId) return;
@@ -202,7 +203,7 @@ function toPreferenceRecord(userId: string, preferences: Partial<UserPreferences
 
 export function usePreferences(): UserPreferences {
   const userId = useUserId();
-  const database = db;
+  const database = getDb();
   const [preferences, setPreferences] = useState<UserPreferences>(toPreferenceRecord(''));
   useEffect(() => {
     let active = true;
@@ -237,27 +238,27 @@ export function usePreferences(): UserPreferences {
 
 export async function refreshPreferences(userId = apiClient.getUserId()): Promise<UserPreferences | undefined> {
   if (!userId || userId !== apiClient.getUserId()) return undefined;
-  const database = db;
+  const database = getDb();
   const response = await apiClient.request<{ prefs_json?: Record<string, unknown>; version?: number }>('/api/v1/preferences');
   const pending = readPendingPreferences(apiClient.getWorkspaceKey());
   const preferences = toPreferenceRecord(userId, { ...response.prefs_json, ...pending } as Partial<UserPreferences>, response.version);
   await database.userPreferences.put(preferences);
-  if (database === db) useAppearanceStore.getState().applyAppearancePreferences(preferences);
+  if (database === getDb()) useAppearanceStore.getState().applyAppearancePreferences(preferences);
   publishPreferences();
   return preferences;
 }
 
 export async function updatePreferences(patch: Partial<UserPreferences>): Promise<string> {
   const userId = readUserId();
-  const database = db;
+  const database = getDb();
   const workspace = apiClient.getWorkspaceKey();
   const current = await database.userPreferences.get(userId);
   const next = toPreferenceRecord(userId, { ...current, ...patch }, current?.version ?? 0);
   await database.userPreferences.put(next);
-  if (database === db) useAppearanceStore.getState().applyAppearancePreferences(next);
+  if (database === getDb()) useAppearanceStore.getState().applyAppearancePreferences(next);
   publishPreferences();
   if (userId !== apiClient.getUserId()) {
-    await syncEngine.enqueueMutation({ entityType: 'userPreferences', entityId: userId, op: 'upsert', payload: { ...patch, userId } });
+    await getSyncEngine().enqueueMutation({ entityType: 'userPreferences', entityId: userId, op: 'upsert', payload: { ...patch, userId } });
     return 'preferences:' + userId;
   }
   const pending = { ...readPendingPreferences(workspace), ...patch };
@@ -269,7 +270,7 @@ export async function updatePreferences(patch: Partial<UserPreferences>): Promis
 
 export async function saveProfile(patch: Partial<UserProfile>): Promise<UserProfile> {
   const id = readUserId();
-  const database = db;
+  const database = getDb();
   const workspace = apiClient.getWorkspaceKey();
   const previous = await database.userProfiles.get(id);
   const optimistic = {
@@ -285,7 +286,7 @@ export async function saveProfile(patch: Partial<UserProfile>): Promise<UserProf
     key.replace(/[A-Z]/g, (letter) => '_' + letter.toLowerCase()), value,
   ]));
   if (id !== apiClient.getUserId() || workspace !== apiClient.getWorkspaceKey()) {
-    await syncEngine.enqueueMutation({ entityType: 'userProfile', entityId: id, op: 'upsert', payload: { ...patch } });
+    await getSyncEngine().enqueueMutation({ entityType: 'userProfile', entityId: id, op: 'upsert', payload: { ...patch } });
     return optimistic;
   }
   const response = await apiClient.request<Record<string, unknown>>('/api/v1/me', { method: 'PATCH', json: payload });
@@ -306,7 +307,7 @@ export async function saveProfile(patch: Partial<UserProfile>): Promise<UserProf
 export async function refreshProfile(): Promise<UserProfile | undefined> {
   const id = apiClient.getUserId();
   if (!id) return undefined;
-  const database = db;
+  const database = getDb();
   const response = await apiClient.request<Record<string, unknown>>('/api/v1/me');
   const profile: UserProfile = {
     id, version: Number(response.version ?? 0), createdAt: String(response.created_at ?? new Date().toISOString()),
@@ -322,13 +323,13 @@ export async function upsertEntity<T extends Exclude<SyncEntityType, 'userProfil
   entityType: T, entityId: string, payload: Partial<SyncEntities[T]>,
 ): Promise<string> {
   const userId = readUserId();
-  return syncEngine.enqueueMutation({ entityType, entityId, op: 'upsert', payload: { ...payload, userId } as Partial<SyncEntities[T]> });
+  return getSyncEngine().enqueueMutation({ entityType, entityId, op: 'upsert', payload: { ...payload, userId } as Partial<SyncEntities[T]> });
 }
 
 export async function deleteEntity<T extends Exclude<SyncEntityType, 'userProfile' | 'userPreferences'>>(
   entityType: T, entityId: string,
 ): Promise<string> {
-  return syncEngine.enqueueMutation({ entityType, entityId, op: 'delete' });
+  return getSyncEngine().enqueueMutation({ entityType, entityId, op: 'delete' });
 }
 
 export function describeError(error: unknown): string {

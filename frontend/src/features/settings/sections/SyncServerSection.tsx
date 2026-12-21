@@ -1,7 +1,7 @@
 import { Check, Cloud, Laptop, Server } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
-import { apiClient, syncEngine } from '../../../runtime';
+import { apiClient, getSyncEngine } from '../../../runtime';
 import { exportWorkspaceBackup, importLocalWorkspaceBackup, type BackupFormat } from '../../../storage/workspaceBackup';
 import type { AuthUser } from '../admin/useCurrentUser';
 import { messageFor, type SettingsResult } from '../common';
@@ -95,8 +95,9 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
         <dt>{t('settings.sync.account')}</dt><dd>{user?.email || user?.username || user?.nickname || user?.phone || apiClient.getUserId()}</dd>
       </dl>
       <button type="button" className={quietButton} disabled={busy} onClick={() => void run(async () => {
-        await syncEngine.pushOutbox();
-        await syncEngine.pullDelta();
+        const engine = getSyncEngine();
+        await engine.pushOutbox();
+        await engine.pullDelta();
         notify(t('settings.sync.syncDone'));
       })}>{t('settings.sync.syncNow')}</button>
     </SettingsCard>}
