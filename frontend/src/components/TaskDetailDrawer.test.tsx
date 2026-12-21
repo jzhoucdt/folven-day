@@ -161,9 +161,22 @@ describe('docked task detail panel', () => {
 
   it('keeps the last task visible while the panel animates out, then collapses the column', async () => {
     await render(makeTask('a', '任务 A'));
-    await render(null);
-    expect(aside()).not.toBeNull();
-    expect(titleValue()).toBe('任务 A');
+    // Wait for at least one animation frame so the enter transition moves off initial={opacity: 0, x: 28};
+    // otherwise exit={opacity: 0, x: 28} is already at its target and fires onExitComplete immediately.
+    await vi.waitFor(() => {
+      expect(Number(animatedPanel()?.style.opacity ?? 0)).toBeGreaterThan(0);
+    });
+    // Freeze motion's animation clock while verifying the mid-exit state so CPU contention
+    // during act() cannot finish the 220ms exit animation before the assertion runs.
+    const frozenNow = performance.now();
+    const nowSpy = vi.spyOn(performance, 'now').mockReturnValue(frozenNow);
+    try {
+      await render(null);
+      expect(aside()).not.toBeNull();
+      expect(titleValue()).toBe('任务 A');
+    } finally {
+      nowSpy.mockRestore();
+    }
     await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
     expect(aside()).toBeNull();
     expect(container.querySelector('.task-workspace')?.classList.contains('task-workspace-docked')).toBe(false);
