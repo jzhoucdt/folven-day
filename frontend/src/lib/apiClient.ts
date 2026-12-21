@@ -320,8 +320,10 @@ export class ApiClient {
 
   private async send<T>(path: string, options: ApiRequestOptions, decode: (response: Response) => Promise<T>): Promise<T> {
     const { auth = true, allowLocal = false, json, signal: callerSignal, ...init } = options;
+    const method = (init.method || 'GET').toUpperCase();
     const publicAuthDiscovery = /^\/?api\/v1\/auth\//.test(path) ||
-      (/^\/?api\/id\/config$/.test(path) && (!init.method || init.method.toUpperCase() === 'GET'));
+      (/^\/?api\/id\/config$/.test(path) && method === 'GET') ||
+      (/^\/?api\/id\/(?:invites\/validate|sms\/send-code|register|login)$/.test(path) && method === 'POST');
     if (this.localFirst && this.getSyncMode() === 'local' && !(allowLocal && !auth && publicAuthDiscovery)) {
       throw new DOMException('Network requests are disabled in the local workspace', 'InvalidStateError');
     }

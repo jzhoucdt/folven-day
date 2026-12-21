@@ -5,7 +5,8 @@ import { apiClient } from '../../runtime';
 export interface CaptchaConfig { enabled: boolean; prefix: string; scene_id: string; region: string }
 export interface CaptchaOutcome { captchaResult: boolean; bizResult: boolean }
 
-interface CaptchaInstance { destroy?: () => void }
+interface CaptchaInstance { destroy?: () => void; __isFailoverStub?: boolean }
+interface CaptchaAttempt { instance?: CaptchaInstance }
 type CaptchaErrorKey = 'auth.captchaSdkError' | 'auth.captchaNotReady' | 'auth.captchaLoadFailed';
 class CaptchaScriptError extends Error {}
 
@@ -50,11 +51,26 @@ function parseConfig(value: unknown): CaptchaConfig | null {
   return { enabled: true, prefix: body.prefix, scene_id: body.scene_id, region: typeof body.region === 'string' && body.region ? body.region : 'cn' };
 }
 
-function teardownInstance(instance?: CaptchaInstance) {
+function destroyInstance(instance?: CaptchaInstance) {
   try { instance?.destroy?.(); } catch { /* Already torn down. */ }
+}
+
+function teardownInstance(instance?: CaptchaInstance) {
+  destroyInstance(instance);
   try { window.destroyCaptcha?.(); } catch { /* Already torn down. */ }
   document.getElementById('aliyunCaptcha-mask')?.remove();
   document.getElementById('aliyunCaptcha-window-popup')?.remove();
+}
+
+function isPopupVisible() {
+  const popup = document.getElementById('aliyunCaptcha-window-popup');
+  if (!popup) return false;
+  const { display, visibility } = window.getComputedStyle(popup);
+  return display !== 'none' && visibility !== 'hidden';
+}
+
+function triggerPopupIfNeeded() {
+  if (!isPopupVisible()) document.getElementById('aliyun-captcha-trigger')?.click();
 }
 
 /**
@@ -66,12 +82,21 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
   const [config, setConfig] = useState<CaptchaConfig | null>(null);
   const [opening, setOpening] = useState(false);
   const verifyRef = useRef(verify);
-  const instanceRef = useRef<CaptchaInstance | undefined>(undefined);
+  const openingRef = useRef(false);
+  const verifyingRef = useRef(false);
+  const attemptRef = useRef<CaptchaAttempt | undefined>(undefined);
   const configRequestRef = useRef<Promise<CaptchaConfig | null> | null>(null);
   const configRef = useRef<CaptchaConfig | null>(null);
   const activeConfig = discoveredConfig ?? config;
 
   useEffect(() => { verifyRef.current = verify; });
+
+  const teardown = useCallback(() => {
+    const attempt = attemptRef.current;
+    attemptRef.current = undefined;
+    verifyingRef.current = false;
+    teardownInstance(attempt?.instance);
+  }, []);
 
   const ensureConfig = useCallback(({ force = false }: { force?: boolean } = {}): Promise<CaptchaConfig | null> => {
     if (discoveredConfig) return Promise.resolve(discoveredConfig);
@@ -102,24 +127,29 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
   useEffect(() => {
     if (!active || !activeConfig) return;
     void loadSdk(activeConfig).catch(() => undefined);
-    return () => {
-      teardownInstance(instanceRef.current);
-      instanceRef.current = undefined;
-    };
-  }, [active, activeConfig, locale]);
+    return teardown;
+  }, [active, activeConfig, locale, teardown]);
+
+  useEffect(() => () => {
+    if (attemptRef.current) teardown();
+  }, [teardown]);
 
   const open = useCallback(async (): Promise<CaptchaErrorKey | null> => {
-    const activeConfig = await ensureConfig();
-    if (!activeConfig) return null;
+    if (openingRef.current) return null;
+    openingRef.current = true;
+    teardown();
+    const attempt: CaptchaAttempt = {};
+    attemptRef.current = attempt;
     setOpening(true);
     let readyTimer: number | undefined;
     try {
+      const activeConfig = await ensureConfig();
+      if (!activeConfig || attemptRef.current !== attempt) return null;
       await loadSdk(activeConfig);
+      if (attemptRef.current !== attempt) return null;
       if (typeof window.initAliyunCaptcha !== 'function') {
         return 'auth.captchaNotReady';
       }
-      teardownInstance(instanceRef.current);
-      instanceRef.current = undefined;
       applyGlobalConfig(activeConfig);
       let resolveInstance: (() => void) | undefined;
       const instanceReady = new Promise<void>((resolve) => { resolveInstance = resolve; });
@@ -131,11 +161,28 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
         element: '#aliyun-captcha-element',
         button: '#aliyun-captcha-trigger',
         immediate: true,
-        captchaVerifyCallback: async (captchaVerifyParam: string): Promise<CaptchaOutcome> => {
-          try { return await verifyRef.current(captchaVerifyParam); } catch { return { captchaResult: false, bizResult: false }; }
+        captchaVerifyCallback: async (captchaVerifyParam: unknown): Promise<CaptchaOutcome> => {
+          if (attemptRef.current !== attempt || verifyingRef.current || typeof captchaVerifyParam !== 'string' || !captchaVerifyParam.trim()) {
+            return { captchaResult: false, bizResult: false };
+          }
+          verifyingRef.current = true;
+          try {
+            return await verifyRef.current(captchaVerifyParam);
+          } catch {
+            return { captchaResult: true, bizResult: false };
+          } finally {
+            if (attemptRef.current === attempt) verifyingRef.current = false;
+          }
         },
         onBizResultCallback: () => undefined,
-        getInstance: (value: CaptchaInstance) => { instanceRef.current = value; resolveInstance?.(); },
+        getInstance: (value: CaptchaInstance) => {
+          if (attemptRef.current !== attempt) {
+            destroyInstance(value);
+            return;
+          }
+          attempt.instance = value;
+          resolveInstance?.();
+        },
         slideStyle: { width: 320, height: 40 },
         language: getLocale() === 'zh-CN' ? 'cn' : 'en',
       });
@@ -145,15 +192,23 @@ export function useAliyunCaptcha(active: boolean, verify: (param: string) => Pro
           readyTimer = window.setTimeout(() => reject(new Error('captcha-init-timeout')), 4000);
         }),
       ]);
-      document.getElementById('aliyun-captcha-trigger')?.click();
+      if (attemptRef.current !== attempt) return null;
+      if (attempt.instance?.__isFailoverStub) {
+        teardown();
+        return 'auth.captchaLoadFailed';
+      }
+      triggerPopupIfNeeded();
       return null;
     } catch (reason: unknown) {
+      if (attemptRef.current !== attempt) return null;
+      teardown();
       return reason instanceof CaptchaScriptError ? 'auth.captchaSdkError' : 'auth.captchaLoadFailed';
     } finally {
       if (readyTimer !== undefined) window.clearTimeout(readyTimer);
+      openingRef.current = false;
       setOpening(false);
     }
-  }, [ensureConfig]);
+  }, [ensureConfig, teardown]);
 
   return { enabled: active && activeConfig !== null, opening, open, ensureConfig };
 }

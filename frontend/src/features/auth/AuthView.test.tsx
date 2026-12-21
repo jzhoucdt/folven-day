@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useI18nStore } from '../../i18n';
+import { useI18nStore, type MessageKey } from '../../i18n';
+import { enUS } from '../../i18n/en-US';
 import { ApiError } from '../../lib/apiClient';
 import postcss from 'postcss';
 
@@ -21,6 +22,7 @@ vi.mock('../../runtime', () => ({
 }));
 
 import { AuthView } from './AuthView';
+import type { CaptchaOutcome } from './useAliyunCaptcha';
 import { useOidcCallback } from './useOidcCallback';
 
 function AuthViewWithCallback() {
@@ -156,6 +158,104 @@ describe('AuthView single sign-on', () => {
       }),
     }));
     expect(mocks.setTokens).toHaveBeenCalledWith({ accessToken: 'a', refreshToken: 'r', userId: 'reg-user' });
+  });
+
+  describe('Aliyun CAPTCHA', () => {
+    interface CaptchaOptions {
+      getInstance: (instance: object) => void;
+      captchaVerifyCallback: (token: string) => Promise<CaptchaOutcome>;
+    }
+
+    async function renderSmsCaptcha(sendSms: () => Promise<unknown> = async () => ({ ok: true })) {
+      useI18nStore.getState().setLanguage('en-US');
+      mocks.request.mockImplementation(async (path: string) => {
+        if (path === '/api/v1/auth/config') return { auth_mode: 'sms', provider: 'aliyun' };
+        if (path === '/api/v1/auth/captcha/config') return { enabled: true, prefix: 'example-prefix', scene_id: 'example-scene' };
+        if (path === '/api/v1/auth/sms/send') return sendSms();
+        throw new ApiError(404, undefined);
+      });
+      const initCaptcha = vi.fn(async ({ getInstance }: CaptchaOptions) => { getInstance({}); });
+      vi.stubGlobal('initAliyunCaptcha', initCaptcha);
+      await act(async () => root.render(<AuthView />));
+      const phone = container.querySelector<HTMLInputElement>('input[type=tel]')!;
+      const send = [...container.querySelectorAll('button')].find((button) => button.textContent === enUS['auth.getCode'])!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(phone, '+8613800000000');
+        phone.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      return {
+        initCaptcha,
+        openCaptcha: async () => {
+          await act(async () => send.click());
+          return initCaptcha.mock.calls[0]![0].captchaVerifyCallback;
+        },
+      };
+    }
+
+    it.each([
+      ['CAPTCHA_REQUIRED', 400, { code: 'CAPTCHA_REQUIRED' }, false, 'auth.captchaRequired'],
+      ['CAPTCHA_FAILED', 400, { code: 'CAPTCHA_FAILED' }, false, 'auth.captchaFailed'],
+      ['CAPTCHA_UNAVAILABLE', 502, { code: 'CAPTCHA_UNAVAILABLE' }, true, 'auth.captchaUnavailable'],
+      ['legacy required message', 400, '请先完成人机验证', false, 'auth.captchaRequired'],
+      ['legacy failed message', 400, '人机验证未通过，请重试', false, 'auth.captchaFailed'],
+      ['legacy unavailable message', 502, '人机验证服务暂时不可用，请稍后重试', true, 'auth.captchaUnavailable'],
+      ['CAPTCHA verification failed', 400, 'CAPTCHA verification failed', false, 'auth.captchaFailed'],
+      ['CAPTCHA provider unavailable', 502, 'CAPTCHA provider unavailable', true, 'auth.captchaUnavailable'],
+      ['HTTP 429', 429, undefined, true, 'error.rateLimit'],
+    ] satisfies [string, number, unknown, boolean, MessageKey][])('localizes %s and reports the corresponding CAPTCHA result', async (_name, status, detail, captchaResult, message) => {
+      const { openCaptcha } = await renderSmsCaptcha(async () => { throw new ApiError(status, { detail }); });
+      const verify = await openCaptcha();
+      await act(async () => {
+        expect(await verify('captcha-token')).toEqual({ captchaResult, bizResult: false });
+      });
+      expect(container.querySelector('[role=alert]')?.textContent).toBe(enUS[message]);
+    });
+
+    it('reports CAPTCHA and business success after the SMS request succeeds', async () => {
+      const { openCaptcha } = await renderSmsCaptcha();
+      const verify = await openCaptcha();
+      await act(async () => {
+        expect(await verify('captcha-token')).toEqual({ captchaResult: true, bizResult: true });
+      });
+      expect(container.querySelector('[role=status]')?.textContent).toBe(enUS['auth.smsSent']);
+    });
+
+    it('skips the trigger click when the SDK already opened the popup', async () => {
+      const { initCaptcha, openCaptcha } = await renderSmsCaptcha();
+      const trigger = container.querySelector<HTMLButtonElement>('#aliyun-captcha-trigger')!;
+      const triggerClick = vi.spyOn(trigger, 'click');
+      const popup = document.createElement('div');
+      popup.id = 'aliyunCaptcha-window-popup';
+      popup.style.display = 'block';
+      popup.style.visibility = 'visible';
+      initCaptcha.mockImplementationOnce(async ({ getInstance }) => {
+        getInstance({});
+        await Promise.resolve();
+        document.body.append(popup);
+      });
+
+      await openCaptcha();
+
+      expect(popup.isConnected).toBe(true);
+      expect(triggerClick).not.toHaveBeenCalled();
+    });
+
+    it('rejects a second verification while the first SMS request is pending', async () => {
+      let finishSend!: () => void;
+      const pendingSend = new Promise<void>((resolve) => { finishSend = resolve; });
+      const sendSms = vi.fn().mockReturnValueOnce(pendingSend).mockResolvedValue({ ok: true });
+      const { openCaptcha } = await renderSmsCaptcha(sendSms);
+      const verify = await openCaptcha();
+
+      await act(async () => {
+        const first = verify('first-token');
+        const duplicate = await verify('duplicate-token');
+        finishSend();
+        expect(await first).toEqual({ captchaResult: true, bizResult: true });
+        expect(duplicate).toEqual({ captchaResult: false, bizResult: false });
+      });
+      expect(sendSms).toHaveBeenCalledOnce();
+    });
   });
 
   it.each([undefined, 'legacy'])('uses password login when Folven ID is absent (mode %s)', async (mode) => {
