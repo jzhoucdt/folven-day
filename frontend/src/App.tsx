@@ -1,7 +1,7 @@
 import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
 import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { AddTagDialog } from './components/AddTagDialog';
 import { HalfSheet } from './components/HalfSheet';
@@ -337,14 +337,70 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
   const selectedRecord = records.find(({ id }) => id === selectedTaskId);
   const today = dayKey(now);
-  const todayHabits = habits.filter((habit) => habit.schedule?.showInToday !== false && (!habit.schedule || isScheduledOn(habit.schedule, now)));
-  const nextWeek = dayKey(shiftDay(now, 6));
-  const liveTasks = tasks.filter((task) => task.status !== 'abandoned');
-  const openTasks = liveTasks.filter((task) => !task.completed);
-  const inboxCount = openTasks.filter((task) => task.listId === 'inbox').length;
-  const abandonedCount = tasks.filter((task) => task.status === 'abandoned').length;
-  const todayCount = openTasks.filter((task) => task.dueDate === today).length;
-  const next7Count = openTasks.filter((task) => task.dueDate >= today && task.dueDate <= nextWeek).length;
+  const todayHabits = useMemo(() => {
+    const anchor = new Date(`${today}T12:00:00`);
+    return habits.filter((habit) => habit.schedule?.showInToday !== false && (!habit.schedule || isScheduledOn(habit.schedule, anchor)));
+  }, [habits, today]);
+  const nextWeek = useMemo(() => dayKey(shiftDay(new Date(`${today}T12:00:00`), 6)), [today]);
+  const {
+    liveTasks, openTasks, inboxCount, abandonedCount, todayCount, next7Count, highPriorityCount, projectCounts, tagCounts,
+  } = useMemo(() => {
+    const live: Task[] = [];
+    const open: Task[] = [];
+    let inbox = 0;
+    let abandoned = 0;
+    let todayTotal = 0;
+    let next7Total = 0;
+    let highPriority = 0;
+    const byProject = new Map<string, number>();
+    const byTag = new Map<string, number>();
+
+    for (const task of tasks) {
+      if (task.status === 'abandoned') {
+        abandoned += 1;
+        continue;
+      }
+      live.push(task);
+      if (task.completed) continue;
+      open.push(task);
+      if (task.listId === 'inbox') inbox += 1;
+      byProject.set(task.listId, (byProject.get(task.listId) ?? 0) + 1);
+      if (task.dueDate === today) todayTotal += 1;
+      if (task.dueDate >= today && task.dueDate <= nextWeek) next7Total += 1;
+      if (task.priority === 'high') highPriority += 1;
+      if (task.tags.length === 1) {
+        const label = task.tags[0]!;
+        byTag.set(label, (byTag.get(label) ?? 0) + 1);
+      } else if (task.tags.length > 1) {
+        for (const label of new Set(task.tags)) {
+          byTag.set(label, (byTag.get(label) ?? 0) + 1);
+        }
+      }
+    }
+
+    return {
+      liveTasks: live,
+      openTasks: open,
+      inboxCount: inbox,
+      abandonedCount: abandoned,
+      todayCount: todayTotal,
+      next7Count: next7Total,
+      highPriorityCount: highPriority,
+      projectCounts: byProject,
+      tagCounts: byTag,
+    };
+  }, [tasks, today, nextWeek]);
+  const filterCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const filter of filters) {
+      let count = 0;
+      for (const record of records) {
+        if (record.status === 'todo' && matchSmartFilter(record, filter.query, today)) count += 1;
+      }
+      counts.set(filter.id, count);
+    }
+    return counts;
+  }, [records, filters, today]);
   const activeFilter = filters.find(({ id }) => id === activeList);
   const projectScope = data.projects.some(({ id }) => id === activeList) ? childProjectIds(data.projects, activeList) : null;
   const visibleTasks = activeFilter ? tasks.filter((task) => {
@@ -352,12 +408,15 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     return record && matchSmartFilter(record, activeFilter.query, today);
   }) : tasks;
 
-  const tagLabels = data.tags.map(({ name }) => tagLabel(name));
+  const tagLabels = useMemo(() => data.tags.map(({ name }) => tagLabel(name)), [data.tags]);
   const tagOrder = preferences.tagOrder ?? readLocalTagOrder(userId);
-  const tagItems = applyOrder(data.tags.map((tag) => ({
-    id: tag.id, label: tagLabel(tag.name), color: tag.colorHex,
-    count: openTasks.filter((task) => task.tags.includes(tagLabel(tag.name))).length,
-  })), tagOrder);
+  const tagItems = useMemo(() => applyOrder(data.tags.map((tag) => {
+    const label = tagLabel(tag.name);
+    return {
+      id: tag.id, label, color: tag.colorHex,
+      count: tagCounts.get(label) ?? 0,
+    };
+  }), tagOrder), [data.tags, tagCounts, tagOrder]);
   const editingProject = projectDialog?.id ? data.projects.find(({ id }) => id === projectDialog.id) : undefined;
   const excludedFolderIds = isDemoMode() && editingProject ? childProjectIds(data.projects, editingProject.id) : undefined;
   const requestDeleteProject = (id: string) => {
@@ -763,12 +822,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                         id: 'filter' as const,
                         label: t('app.lists.filter'),
                         icon: Filter,
-                        count: openTasks.filter((t) => t.priority === 'high').length,
+                        count: highPriorityCount,
                         subHint: undefined,
                       },
                       ...filters.map((filter) => ({
                         id: filter.id, label: filter.name, icon: Filter,
-                        count: records.filter((record) => record.status === 'todo' && matchSmartFilter(record, filter.query, today)).length,
+                        count: filterCounts.get(filter.id) ?? 0,
                         subHint: undefined,
                       })),
                       { id: 'abandoned', label: t('app.lists.abandoned'), icon: Ban, count: abandonedCount, subHint: undefined },
@@ -823,7 +882,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                     </button>
                   </div>
                   {shownProjects.map((list) => {
-                    const count = openTasks.filter((t) => t.listId === list.id).length;
+                    const count = projectCounts.get(list.id) ?? 0;
                     const active = activeTab === 'tasks' && activeList === list.id;
 
                     return (
@@ -945,12 +1004,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           { id: 'today', label: t('app.lists.today'), icon: SunMedium, count: todayCount },
           { id: 'next7', label: t('app.lists.next7'), icon: CalendarDays, count: next7Count },
           { id: 'inbox', label: t('app.lists.inbox'), icon: Inbox, count: inboxCount },
-          { id: 'filter', label: t('app.lists.filter'), icon: Filter, count: openTasks.filter((task) => task.priority === 'high').length },
+          { id: 'filter', label: t('app.lists.filter'), icon: Filter, count: highPriorityCount },
           ...filters.map((filter) => ({ id: filter.id, label: filter.name, icon: Filter,
-            count: records.filter((record) => record.status === 'todo' && matchSmartFilter(record, filter.query, today)).length })),
+            count: filterCounts.get(filter.id) ?? 0 })),
         ]}
         tags={tagItems}
-        projects={customLists.map((list) => ({ id: list.id, name: list.name, color: list.color, count: openTasks.filter((task) => task.listId === list.id).length }))}
+        projects={customLists.map((list) => ({ id: list.id, name: list.name, color: list.color, count: projectCounts.get(list.id) ?? 0 }))}
         abandonedCount={abandonedCount} activeList={activeList} activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined}
         onSelectList={(id) => { setActiveList(id); setActiveTab('tasks'); }}
         onAddTag={() => setTagDialogOpen(true)} onAddProject={() => setProjectDialog({})}
