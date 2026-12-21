@@ -54,8 +54,8 @@ def test_captcha_config_disabled_and_enabled(tmp_path):
         assert config.status_code == 200
         assert config.json() == {
             **response.json(),
-            "version": "0.2.8",
-            "server_version": "0.2.8",
+            "version": "1.0.0",
+            "server_version": "1.0.0",
             "api_version": "v1",
             "signup_mode": "closed",
             "announcements": [],

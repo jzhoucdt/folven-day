@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.0 (2026-12-21)
+
+- Launched 0-login local-first mode with a strip-free Pure White Ceramic and Obsidian UI and a frameless Windows titlebar.
+- Added silent desktop updates with a self-hosted `min_server_version` gate that prevents automatic restart when the server is too old.
+- Shipped 42 native MCP tools, fixed OAuth scope handling, and added password management.
+- Added canonical origin migration for managed cloud and billing safeguards.
+- Adopted the Backward-Compatibility Contract for phased changes, capability negotiation, migration backups, and legacy-client regression tests.
+
 ## v0.2.8 (2026-12-18)
 
 - Fixed TickTick CSV import compatibility and added a TickTick CSV import option in Settings.
