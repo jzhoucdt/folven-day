@@ -2,6 +2,7 @@ import { useI18n } from '../i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, GripVertical, Plus, RotateCcw, Settings2, Undo2, X } from 'lucide-react';
 import { useFlipList } from '../lib/useFlipList';
+import { ActionMenu } from './ActionMenu';
 import type { CustomList, FocusLog, Habit, Task } from '../types';
 import type { HabitCheckin, StatsWidgetConfig, StatsWidgetType } from '../types/domain';
 import { BarWidget, DonutWidget, HeatmapWidget, KpiWidget } from '../features/stats/StatsWidgets';
@@ -34,6 +35,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const [editing, setEditing] = useState(false);
   const [editor, setEditor] = useState<StatsWidgetConfig | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const addMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const ctx: StatsContext = { tasks, habits, focusLogs, customLists, checkins, now };
 
   // Adopt canvas changes arriving from another device.
@@ -146,7 +148,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
           <p className="text-13 text-[color:var(--text-secondary)] mt-0.5">{t('views.stats.description')}</p>
         </div>
         <div className="relative flex items-center gap-2">
-          <button type="button" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((open) => !open)}
+          <button ref={addMenuTriggerRef} type="button" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((open) => !open)}
             className={`${toolBtn} bg-[color:var(--accent)] text-[color:var(--on-accent)] hover:opacity-95`}>
             <Plus className="w-3.5 h-3.5" />{t('views.stats.addChart')}
           </button>
@@ -164,14 +166,17 @@ export const StatsView: React.FC<StatsViewProps> = ({
             className={`${toolBtn} border border-[color:var(--border-hairline)] bg-[color:var(--surface)] text-[color:var(--text-secondary)]`}>
             <RotateCcw className="w-3.5 h-3.5" />{t('views.stats.restoreDefaults')}
           </button>
-          {addOpen && (
-            <div role="menu" className="absolute right-0 top-full mt-1 z-20 w-40 rounded-xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] py-1">
-              {(Object.keys(TYPE_LABEL) as StatsWidgetType[]).map((type) => (
-                <button key={type} type="button" role="menuitem" onClick={() => add(type)}
-                  className="w-full text-left px-3 py-2 text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]">{t(TYPE_LABEL[type])}</button>
-              ))}
-            </div>
-          )}
+          <ActionMenu
+            open={addOpen}
+            onClose={() => setAddOpen(false)}
+            triggerRef={addMenuTriggerRef}
+            className="absolute right-0 top-full mt-1 z-20 w-40 rounded-xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] py-1"
+          >
+            {(Object.keys(TYPE_LABEL) as StatsWidgetType[]).map((type) => (
+              <button key={type} type="button" role="menuitem" onClick={() => add(type)}
+                className="w-full text-left px-3 py-2 text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]">{t(TYPE_LABEL[type])}</button>
+            ))}
+          </ActionMenu>
         </div>
       </div>
 

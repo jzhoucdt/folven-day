@@ -1,6 +1,7 @@
 import { useI18n } from '../../i18n';
 import { useState } from 'react';
 import { CheckCircle2, Coffee } from 'lucide-react';
+import { ModalDialog } from '../../components/ModalDialog';
 
 interface Props {
   title: string;
@@ -16,9 +17,13 @@ export function FocusCompletionModal({ title, duration, onStartBreak, onSkipBrea
   const [selectedBreak, setSelectedBreak] = useState(5);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/50 animate-fade-in">
-      <div role="dialog" aria-modal="true" aria-label={t('views.focus.sessionComplete')}
-        className="relative w-full max-w-sm rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-6 space-y-5">
+    <ModalDialog
+      onClose={onSkipBreak}
+      label={t('views.focus.sessionComplete')}
+      dismissOnBackdrop={false}
+      overlayClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/50 animate-fade-in"
+      panelClassName="relative w-full max-w-sm rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-6 space-y-5 focus:outline-none"
+    >
 
         <div className="flex flex-col items-center text-center gap-3">
           <div className="w-14 h-14 rounded-full bg-[#2DBE60]/12 dark:bg-[#2DBE60]/18 flex items-center justify-center">
@@ -52,7 +57,6 @@ export function FocusCompletionModal({ title, duration, onStartBreak, onSkipBrea
             {t('views.focus.skipBreak')}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

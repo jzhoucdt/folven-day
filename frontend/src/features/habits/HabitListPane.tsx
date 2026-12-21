@@ -1,6 +1,7 @@
 import { formatDate, useI18n } from '../../i18n';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Check, ChevronDown, Plus } from 'lucide-react';
+import { ActionMenu } from '../../components/ActionMenu';
 import type { Habit } from '../../types';
 import type { HabitCheckin } from '../../types/domain';
 import { dayKey } from '../../utils/viewData';
@@ -68,12 +69,13 @@ interface Props {
 export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, onSelect, onToggleDate, onAdd }: Props) {
   const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const todayIndex = days.length - 1;
 
   return (
     <div className="flex flex-col gap-3 min-w-0">
       <div className="relative flex items-center justify-between">
-        <button type="button" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}
+        <button ref={menuTriggerRef} type="button" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}
           className="inline-flex items-center gap-1 text-22 font-semibold tracking-tight text-[color:var(--text-primary)]">
           {t('views.nav.habits')}<ChevronDown className="w-4 h-4 text-[color:var(--text-secondary)]" />
           <span className="ml-1.5 text-xs font-normal text-[color:var(--text-secondary)]">{t(TAB_LABEL[tab])}</span>
@@ -82,16 +84,19 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
           className="w-8 h-8 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] flex items-center justify-center hover:opacity-95 active:scale-[0.95] transition-all">
           <Plus className="w-4 h-4" />
         </button>
-        {menuOpen && (
-          <div role="menu" className="absolute left-0 top-full mt-1 z-20 w-32 rounded-xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] py-1">
-            {(['active', 'archived'] as const).map((item) => (
-              <button key={item} type="button" role="menuitemradio" aria-checked={tab === item} onClick={() => { onTab(item); setMenuOpen(false); }}
-                className={`w-full flex items-center justify-between px-3 py-2 text-xs hover:bg-[color:var(--surface-hover)] ${tab === item ? 'text-[color:var(--accent)] font-medium' : 'text-[color:var(--text-primary)]'}`}>
-                {t(TAB_LABEL[item])}{tab === item && <Check className="w-3.5 h-3.5" />}
-              </button>
-            ))}
-          </div>
-        )}
+        <ActionMenu
+          open={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          triggerRef={menuTriggerRef}
+          className="absolute left-0 top-full mt-1 z-20 w-32 rounded-xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] py-1"
+        >
+          {(['active', 'archived'] as const).map((item) => (
+            <button key={item} type="button" role="menuitemradio" aria-checked={tab === item} onClick={() => { onTab(item); setMenuOpen(false); }}
+              className={`w-full flex items-center justify-between px-3 py-2 text-xs hover:bg-[color:var(--surface-hover)] ${tab === item ? 'text-[color:var(--accent)] font-medium' : 'text-[color:var(--text-primary)]'}`}>
+              {t(TAB_LABEL[item])}{tab === item && <Check className="w-3.5 h-3.5" />}
+            </button>
+          ))}
+        </ActionMenu>
       </div>
 
       <div className="grid grid-cols-7 gap-1 px-[calc(13*var(--u))]">

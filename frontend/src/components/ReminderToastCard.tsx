@@ -1,7 +1,8 @@
 import { useI18n } from '../i18n';
 import { motion, useReducedMotion } from 'motion/react';
 import { Check, Clock3, Repeat2, Target, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ActionMenu } from './ActionMenu';
 import type { ReminderCard } from '../native/reminderBus';
 import { formatReminderTime } from '../native/reminderTiming';
 
@@ -54,6 +55,7 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
   const { t } = useI18n();
   const reduced = useReducedMotion();
   const [menu, setMenu] = useState(false);
+  const snoozeTriggerRef = useRef<HTMLButtonElement>(null);
   const timing = card.timing ?? { startAt: new Date(card.at).toISOString(), endAt: null, isAllDay: false, timezone: null };
   const openLabel = t(inline ? 'views.reminder.openTask' : 'views.reminder.enterFocus');
   const titleClassName = 'text-16 font-semibold leading-snug text-[color:var(--text-primary)] break-words';
@@ -104,12 +106,17 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
     <div className="relative mt-3.5 grid grid-cols-2 gap-2">
       <button type="button" onClick={onComplete}
         className="inline-flex h-9 items-center justify-center gap-1 rounded-full bg-[color:var(--accent)] hover:bg-[color:var(--accent-hover)] text-13 font-medium text-[color:var(--on-accent)] active:scale-[0.97] transition-all"><Check size={14 * UI_SCALE} aria-hidden="true" />{t('views.common.done')}</button>
-      <button type="button" aria-expanded={menu} onClick={() => setMenu((open) => !open)}
+      <button ref={snoozeTriggerRef} type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((open) => !open)}
         className="inline-flex h-9 items-center justify-center rounded-full border border-slate-200 dark:border-slate-700/70 text-13 font-medium text-slate-700 dark:text-[color:var(--text-primary)] hover:bg-slate-50 dark:hover:bg-white/5 active:scale-[0.97] transition-all">{t('views.reminder.snooze')}</button>
-      {menu && <div role="menu" className="absolute bottom-11 right-0 z-10 grid w-[calc(50%-4px)] gap-0.5 rounded-xl border border-slate-200 dark:border-slate-700/70 bg-white dark:bg-[#1E222B] p-1 shadow-lg animate-fade-in">
+      <ActionMenu
+        open={menu}
+        onClose={() => setMenu(false)}
+        triggerRef={snoozeTriggerRef}
+        className="absolute bottom-11 right-0 z-10 grid w-[calc(50%-4px)] gap-0.5 rounded-xl border border-slate-200 dark:border-slate-700/70 bg-white dark:bg-[#1E222B] p-1 shadow-lg animate-fade-in"
+      >
         {snoozeChoices.map((minutes) => <button type="button" role="menuitem" key={minutes} onClick={() => onSnooze(minutes)}
           className="rounded-lg px-2.5 py-1.5 text-left text-12-5 text-slate-700 dark:text-[color:var(--text-primary)] hover:bg-slate-50 dark:hover:bg-white/5">{minutes === 60 ? t('views.reminder.snoozeHour') : t('views.reminder.snoozeMinutes', { count: minutes })}</button>)}
-      </div>}
+      </ActionMenu>
     </div>
   </motion.div>;
 }
