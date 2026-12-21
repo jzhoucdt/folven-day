@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DailyOS",
+  "productName": "FolvenDay",
   "version": "1.0.0",
   "identifier": "io.dailyos.app",
   "build": {
@@ -62,6 +62,8 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "installerIcon": "icons/dailyos.ico",
+        "uninstallerIcon": "icons/dailyos.ico",
         "languages": [
           "English",
           "SimpChinese"
