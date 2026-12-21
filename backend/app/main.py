@@ -4,6 +4,9 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import async_sessionmaker
+from starlette.datastructures import Headers
+from starlette.middleware.gzip import GZipMiddleware, GZipResponder, IdentityResponder
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import API_VERSION, APP_VERSION
 from app.api.caldav import router as caldav_router
@@ -33,6 +36,72 @@ from app.ws.hub import hub
 
 api_v1_router = APIRouter(prefix="/api/v1")
 health_router = APIRouter()
+
+
+_EXCLUDED_GZIP_CONTENT_TYPES = frozenset({
+    "text/event-stream",
+    "application/gzip",
+    "application/x-gzip",
+    "application/zip",
+    "font/woff",
+    "font/woff2",
+    "image/avif",
+    "image/gif",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+})
+_EXCLUDED_GZIP_CONTENT_PREFIXES = ("audio/", "video/")
+
+
+def _is_excluded_gzip_response(status: int, content_type: str) -> bool:
+    if status == 206:
+        return True
+    media_type = content_type.partition(";")[0].strip().lower()
+    return (
+        media_type in _EXCLUDED_GZIP_CONTENT_TYPES
+        or media_type.startswith(_EXCLUDED_GZIP_CONTENT_PREFIXES)
+    )
+
+
+class _SelectiveExclusionMixin:
+    async def send_with_compression(self, message: Message) -> None:
+        if message["type"] == "http.response.start":
+            await super().send_with_compression(message)
+            headers = Headers(raw=self.initial_message["headers"])
+            if _is_excluded_gzip_response(message["status"], headers.get("content-type", "")):
+                self.content_type_is_excluded = True
+            return
+        await super().send_with_compression(message)
+
+
+class _SelectiveGZipResponder(_SelectiveExclusionMixin, GZipResponder):
+    pass
+
+
+class _SelectiveIdentityResponder(_SelectiveExclusionMixin, IdentityResponder):
+    pass
+
+
+class SelectiveGZipMiddleware(GZipMiddleware):
+    """GZipMiddleware that skips SSE, 206 partial responses, and pre-compressed media."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if hasattr(self, "exclude_content_types"):
+            await super().__call__(scope, receive, send)
+            return
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        responder: ASGIApp
+        if "gzip" in headers.get("Accept-Encoding", ""):
+            responder = _SelectiveGZipResponder(
+                self.app, self.minimum_size, compresslevel=self.compresslevel
+            )
+        else:
+            responder = _SelectiveIdentityResponder(self.app, self.minimum_size)
+        await responder(scope, receive, send)
 
 
 class McpRootPathMiddleware:
@@ -109,6 +178,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     cors_origins = (
         settings.cors_origins if settings is not None else CorsSettings().cors_origins
     )
+    application.add_middleware(SelectiveGZipMiddleware, minimum_size=500, compresslevel=6)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
