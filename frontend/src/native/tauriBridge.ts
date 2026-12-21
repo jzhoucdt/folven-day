@@ -78,7 +78,6 @@ export const getWidgetPinned = (): Promise<boolean | undefined> => invoke<boolea
 export const showMainWindow = (): Promise<void | undefined> => invoke<void>('show_main_window');
 export const setDesktopLocale = (locale: ResolvedLocale): Promise<void | undefined> =>
   invoke<void>('set_desktop_locale', { locale });
-export const checkForUpdates = (silent = false): Promise<string | null | undefined> => invoke('check_for_updates', { silent });
 export interface DesktopUpdateMeta {
   version: string;
   notes: string;

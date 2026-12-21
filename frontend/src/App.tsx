@@ -518,7 +518,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         onSetArchived={(id, archived) => { void data.setHabitArchived(id, archived).catch(report); }}
         onDeleteHabit={(id) => { void data.removeHabit(id).catch(report); }} isMobile={isMobile} />}
       {activeTab === 'stats' && <StatsView tasks={liveTasks} habits={habits} focusLogs={toFocusLogs(focus.sessions, records)}
-        customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile}
+        customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile} syncMode={syncMode} onNavigate={setActiveTab}
         savedCanvas={preferences.statsCanvas} onSaveCanvas={(canvas) => { void updatePreferences({ statsCanvas: canvas }).catch(report); }} />}
       {activeTab === 'settings' && <div className={`min-w-0 min-h-0 flex-1 h-full overflow-y-auto ${isMobile ? 'pb-[4.4rem]' : ''}`}>
         <SettingsView avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onChangeAvatar={handleChangeAvatarFile} onSignIn={setAuthServer} connected={connected}
