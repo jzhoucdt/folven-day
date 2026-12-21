@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -30,7 +30,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str):
                     DeviceSession.id == session_id,
                     DeviceSession.user_id == user_id,
                     DeviceSession.revoked_at.is_(None),
-                    DeviceSession.expires_at > datetime.now(timezone.utc),
+                    DeviceSession.expires_at > datetime.now(UTC),
                 )
             )
             if device is None:

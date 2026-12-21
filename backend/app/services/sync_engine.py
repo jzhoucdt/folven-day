@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, time, timezone
+from datetime import UTC, date, datetime, time
 from hashlib import sha256
 from typing import Any, Literal, get_args
 from uuid import UUID, uuid5
@@ -127,7 +127,7 @@ def serialize_entity(entity: models.SyncEntity) -> dict[str, Any]:
         elif isinstance(value, (datetime, date, time)):
             if isinstance(value, datetime) and value.tzinfo is None and loaded_values.get("ical_uid"):
                 # Imported timestamps are UTC, including naive values read back from SQLite.
-                value = value.replace(tzinfo=timezone.utc)
+                value = value.replace(tzinfo=UTC)
             value = value.isoformat()
         result[column.name] = value
     return result
@@ -196,7 +196,7 @@ def normalize_task_completion(task: models.Task, *, newly_completed: bool) -> No
     if task.status != "completed":
         task.completed_at = None
     elif newly_completed and task.completed_at is None:
-        task.completed_at = datetime.now(timezone.utc)
+        task.completed_at = datetime.now(UTC)
 
 
 async def commit_entity(
@@ -219,15 +219,15 @@ async def record_task_recurrence(session: AsyncSession, task: models.Task) -> li
     if task.status != "completed" or raw_rule is None or raw_rule == {}:
         return []
     try:
-        zone = ZoneInfo(task.timezone) if task.timezone else timezone.utc
+        zone = ZoneInfo(task.timezone) if task.timezone else UTC
     except ZoneInfoNotFoundError:
-        zone = timezone.utc
+        zone = UTC
 
     def local_time(value: datetime) -> datetime:
-        return value.replace(tzinfo=value.tzinfo or timezone.utc).astimezone(zone)
+        return value.replace(tzinfo=value.tzinfo or UTC).astimezone(zone)
 
     anchor = reminder_anchor(task.start_at, task.due_at)
-    reference = local_time(anchor or task.completed_at or datetime.now(timezone.utc))
+    reference = local_time(anchor or task.completed_at or datetime.now(UTC))
     try:
         if not isinstance(raw_rule, dict):
             raise ValueError("recurrence rule must be an object")
@@ -421,7 +421,7 @@ async def apply_mutation(
         )
         seq = 0
         if latest and latest.op == "upsert" and latest.payload_json.get("deleted_at") is None:
-            deleted_at = datetime.now(timezone.utc).isoformat()
+            deleted_at = datetime.now(UTC).isoformat()
             version = latest.version + 1
             payload = {**latest.payload_json, "version": version, "deleted_at": deleted_at, "updated_at": deleted_at}
             change = models.SyncChangelog(
@@ -506,7 +506,7 @@ async def apply_mutation(
         await session.flush()
         return result
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     is_new_entity = entity is None
     if entity is None:
         entity = entity_model(id=entity_id, user_id=user_id)
