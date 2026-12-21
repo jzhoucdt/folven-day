@@ -13,6 +13,7 @@ from app.core.security import as_utc
 from app.db.models import Attachment, SyncChangelog, User, UserPreference
 from app.db.session import get_session
 from app.services.avatar_oss import avatar_cdn_url
+from app.services.object_storage import object_cdn_url
 from app.services.sync_engine import acquire_user_sync_lock, commit_changes
 from app.services.time_preferences import validate_time_preferences
 from app.ws.hub import hub
@@ -31,10 +32,14 @@ async def avatar_storage_path(db: AsyncSession, user: User) -> str | None:
 
 
 async def resolve_avatar_url(db: AsyncSession, user: User, settings: Settings | None) -> str | None:
-    if settings is None or not settings.avatar_cdn_base_url.strip():
+    if settings is None:
         return None
     path = await avatar_storage_path(db, user)
-    return avatar_cdn_url(settings, path) if path else None
+    if not path:
+        return None
+    if path.startswith("oss:"):
+        return avatar_cdn_url(settings, path)
+    return object_cdn_url(settings, path)
 
 
 def profile_payload(user: User, avatar_url: str | None = None) -> dict[str, Any]:

@@ -1,0 +1,546 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+from functools import partial
+from io import BytesIO
+from urllib.parse import parse_qs, unquote, urlsplit
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from PIL import Image
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.services.avatar_image import AVATAR_MAX_BYTES
+from app.services.object_storage import (
+    OBJECT_STORAGE_PREFIX,
+    presign_get_url,
+    presign_put_url,
+    validate_attachment_metadata,
+)
+from test_sync_and_auth import _client, _login
+
+OSS_FILES_SETTINGS = {
+    "files_storage_provider": "oss",
+    "files_storage_bucket": "files-bucket",
+    "files_storage_endpoint": "oss-cn-hangzhou.aliyuncs.com",
+    "files_storage_prefix": "attachments",
+    "files_storage_access_key_id": "oss-key-id",
+    "files_storage_access_key_secret": "oss-secret-value",
+    "files_storage_presign_ttl_seconds": 300,
+}
+
+R2_FILES_SETTINGS = {
+    "files_storage_provider": "r2",
+    "files_storage_bucket": "dailyos-files",
+    "files_storage_endpoint": "https://acct123.r2.cloudflarestorage.com",
+    "files_storage_region": "auto",
+    "files_storage_prefix": "attachments",
+    "files_storage_access_key_id": "r2-key-id",
+    "files_storage_access_key_secret": "r2-secret-value",
+    "files_storage_presign_ttl_seconds": 180,
+}
+
+AVATAR_OSS_SETTINGS = {
+    "avatar_oss_bucket": "avatar-bucket",
+    "avatar_oss_endpoint": "oss.test",
+    "avatar_cdn_base_url": "https://cdn.test/media/",
+    "avatar_oss_access_key_id": "avatar-id",
+    "avatar_oss_access_key_secret": "avatar-secret",
+}
+
+_img = BytesIO()
+Image.new("RGB", (4, 4), "teal").save(_img, "PNG")
+PNG_BYTES = _img.getvalue()
+PNG_SHA256 = hashlib.sha256(PNG_BYTES).hexdigest()
+
+
+class FakeObjectStore:
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self.objects: dict[str, tuple[int, str]] = {}
+        self.head_override_size: int | None = None
+        self.fail_head: bool = False
+
+    def put_object(self, path: str, size: int, content_type: str = "application/octet-stream") -> None:
+        self.objects[unquote(path)] = (size, content_type)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        path = unquote(request.url.path)
+        if request.method == "PUT":
+            body = request.content
+            content_type = request.headers.get("Content-Type", "application/octet-stream")
+            self.objects[path] = (len(body), content_type)
+            return httpx.Response(200)
+        if request.method == "HEAD":
+            if self.fail_head:
+                raise httpx.ConnectError("storage unreachable", request=request)
+            if path not in self.objects:
+                return httpx.Response(404)
+            size, content_type = self.objects[path]
+            if self.head_override_size is not None:
+                size = self.head_override_size
+            return httpx.Response(
+                200,
+                headers={"Content-Length": str(size), "Content-Type": content_type},
+            )
+        if request.method == "DELETE":
+            self.objects.pop(path, None)
+            return httpx.Response(204)
+        return httpx.Response(405)
+
+
+@pytest.fixture
+def fake_store(monkeypatch):
+    store = FakeObjectStore()
+    transport = httpx.MockTransport(store.handle)
+    monkeypatch.setattr(httpx, "AsyncClient", partial(httpx.AsyncClient, transport=transport))
+    return store
+
+
+def _register_second_user(client) -> dict[str, str]:
+    signup = client.post(
+        "/api/v1/auth/signup",
+        json={"username": "otheruser", "password": "other-password-123"},
+    )
+    assert signup.status_code == 201, signup.text
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": "otheruser", "password": "other-password-123"},
+    )
+    assert login.status_code == 200, login.text
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
+def test_oss_presigned_attachment_upload_confirm_and_redirect(tmp_path, fake_store):
+    with _client(tmp_path, **OSS_FILES_SETTINGS) as client:
+        _, headers = _login(client)
+        payload = b"hello presigned oss attachment"
+        digest = hashlib.sha256(payload).hexdigest()
+
+        presign = client.post(
+            "/api/v1/files/presign",
+            json={
+                "filename": "report 2026.pdf",
+                "mime_type": "application/pdf",
+                "size_bytes": len(payload),
+                "sha256": digest,
+            },
+            headers=headers,
+        )
+        assert presign.status_code == 200, presign.text
+        data = presign.json()
+        assert data["method"] == "PUT"
+        assert data["expires_in"] == 300
+        assert data["headers"]["Content-Type"] == "application/pdf"
+        assert "attachment;" in data["headers"]["Content-Disposition"]
+        assert data["headers"]["X-Content-Type-Options"] == "nosniff"
+
+        parsed = urlsplit(data["upload_url"])
+        assert parsed.scheme == "https"
+        assert parsed.netloc == "files-bucket.oss-cn-hangzhou.aliyuncs.com"
+        query = parse_qs(parsed.query)
+        assert query["OSSAccessKeyId"] == ["oss-key-id"]
+        assert "Expires" in query and "Signature" in query
+
+        # Verify OSS V1 query signature matches canonical string.
+        object_key = unquote(parsed.path.lstrip("/"))
+        canonical = f"PUT\n\napplication/pdf\n{query['Expires'][0]}\n/files-bucket/{object_key}"
+        expected_sig = base64.b64encode(
+            hmac.new(b"oss-secret-value", canonical.encode(), hashlib.sha1).digest()
+        ).decode("ascii")
+        assert query["Signature"][0] == expected_sig
+
+        # Simulate client direct PUT to OSS.
+        fake_store.put_object(parsed.path, len(payload), "application/pdf")
+
+        confirm = client.post(
+            "/api/v1/files/confirm",
+            json={"upload_token": data["upload_token"]},
+            headers=headers,
+        )
+        assert confirm.status_code == 200, confirm.text
+        confirmed = confirm.json()
+        assert confirmed["id"] == data["file_id"]
+        assert confirmed["filename"] == "report 2026.pdf"
+        assert confirmed["mime_type"] == "application/pdf"
+        assert confirmed["size_bytes"] == len(payload)
+        assert confirmed["sha256"] == digest
+
+        # Confirming again is idempotent.
+        confirm_again = client.post(
+            "/api/v1/files/confirm",
+            json={"upload_token": data["upload_token"]},
+            headers=headers,
+        )
+        assert confirm_again.status_code == 200
+        assert confirm_again.json() == confirmed
+
+        # Download redirects to short-lived presigned OSS GET URL.
+        download = client.get(
+            f"/api/v1/files/{confirmed['id']}",
+            headers=headers,
+            follow_redirects=False,
+        )
+        assert download.status_code == 302
+        assert download.headers["Cache-Control"] == "private, no-cache"
+        assert download.headers["X-Content-Type-Options"] == "nosniff"
+        location = urlsplit(download.headers["Location"])
+        assert location.netloc == "files-bucket.oss-cn-hangzhou.aliyuncs.com"
+        dl_query = parse_qs(location.query)
+        assert dl_query["OSSAccessKeyId"] == ["oss-key-id"]
+        assert "Signature" in dl_query
+        assert "response-content-disposition" in dl_query
+        assert not client.app.state.settings.files_root.exists()
+
+
+def test_r2_sigv4_presigned_attachment_upload_confirm_and_redirect(tmp_path, fake_store):
+    with _client(tmp_path, **R2_FILES_SETTINGS) as client:
+        _, headers = _login(client)
+        payload = b"cloudflare r2 direct upload bytes"
+        digest = hashlib.sha256(payload).hexdigest()
+
+        presign = client.post(
+            "/api/v1/files/presign",
+            json={
+                "filename": "notes.txt",
+                "mime_type": "text/plain",
+                "size_bytes": len(payload),
+                "sha256": digest,
+            },
+            headers=headers,
+        )
+        assert presign.status_code == 200, presign.text
+        data = presign.json()
+        parsed = urlsplit(data["upload_url"])
+        assert parsed.scheme == "https"
+        assert parsed.netloc == "acct123.r2.cloudflarestorage.com"
+        assert parsed.path.startswith("/dailyos-files/attachments/")
+        query = parse_qs(parsed.query)
+        assert query["X-Amz-Algorithm"] == ["AWS4-HMAC-SHA256"]
+        assert query["X-Amz-Expires"] == ["180"]
+        assert query["X-Amz-SignedHeaders"] == ["content-type;host"]
+        assert query["X-Amz-Credential"][0].startswith("r2-key-id/")
+        assert query["X-Amz-Credential"][0].endswith("/auto/s3/aws4_request")
+        assert len(query["X-Amz-Signature"][0]) == 64
+
+        fake_store.put_object(parsed.path, len(payload), "text/plain")
+        confirm = client.post(
+            "/api/v1/files/confirm",
+            json={"upload_token": data["upload_token"], "sha256": digest},
+            headers=headers,
+        )
+        assert confirm.status_code == 200, confirm.text
+        assert [req.method for req in fake_store.requests] == ["HEAD"]
+        assert fake_store.requests[0].headers["Authorization"].startswith("AWS4-HMAC-SHA256 ")
+
+        download = client.get(
+            f"/api/v1/files/{confirm.json()['id']}",
+            headers=headers,
+            follow_redirects=False,
+        )
+        assert download.status_code == 302
+        assert download.headers["Cache-Control"] == "private, no-cache"
+        dl_url = urlsplit(download.headers["Location"])
+        assert dl_url.netloc == "acct123.r2.cloudflarestorage.com"
+        dl_query = parse_qs(dl_url.query)
+        assert dl_query["X-Amz-Algorithm"] == ["AWS4-HMAC-SHA256"]
+        assert dl_query["X-Amz-SignedHeaders"] == ["host"]
+        assert "response-content-disposition" in dl_query
+
+
+def test_presigned_avatar_oss_and_replacement(tmp_path, fake_store):
+    with _client(tmp_path, **AVATAR_OSS_SETTINGS) as client:
+        _, headers = _login(client)
+
+        first_pre = client.post(
+            "/api/v1/me/avatar/presign",
+            json={"mime_type": "image/png", "size_bytes": len(PNG_BYTES), "sha256": PNG_SHA256},
+            headers=headers,
+        )
+        assert first_pre.status_code == 200, first_pre.text
+        first_data = first_pre.json()
+        first_path = urlsplit(first_data["upload_url"]).path
+        fake_store.put_object(first_path, len(PNG_BYTES), "image/png")
+
+        first_confirm = client.post(
+            "/api/v1/me/avatar/confirm",
+            json={"upload_token": first_data["upload_token"]},
+            headers=headers,
+        )
+        assert first_confirm.status_code == 200, first_confirm.text
+        first_res = first_confirm.json()
+        assert first_res["avatar_file_id"] == first_data["file_id"]
+        assert first_res["avatar_url"].startswith("https://cdn.test/media/avatars/")
+
+        # Second presigned avatar replaces and deletes the previous OSS object.
+        second_pre = client.post(
+            "/api/v1/me/avatar/presign",
+            json={"mime_type": "image/webp", "size_bytes": len(PNG_BYTES)},
+            headers=headers,
+        )
+        assert second_pre.status_code == 200
+        second_data = second_pre.json()
+        second_path = urlsplit(second_data["upload_url"]).path
+        fake_store.put_object(second_path, len(PNG_BYTES), "image/webp")
+
+        second_confirm = client.post(
+            "/api/v1/me/avatar/confirm",
+            json={"upload_token": second_data["upload_token"]},
+            headers=headers,
+        )
+        assert second_confirm.status_code == 200
+        assert [req.method for req in fake_store.requests] == ["HEAD", "HEAD", "DELETE"]
+        assert unquote(fake_store.requests[-1].url.path) == unquote(first_path)
+
+
+def test_presigned_avatar_via_r2_files_storage(tmp_path, fake_store):
+    with _client(tmp_path, **R2_FILES_SETTINGS) as client:
+        _, headers = _login(client)
+
+        pre = client.post(
+            "/api/v1/me/avatar/presign",
+            json={"mime_type": "image/png", "size_bytes": len(PNG_BYTES), "sha256": PNG_SHA256},
+            headers=headers,
+        )
+        assert pre.status_code == 200, pre.text
+        data = pre.json()
+        fake_store.put_object(urlsplit(data["upload_url"]).path, len(PNG_BYTES), "image/png")
+
+        confirmed = client.post(
+            "/api/v1/me/avatar/confirm",
+            json={"upload_token": data["upload_token"]},
+            headers=headers,
+        )
+        assert confirmed.status_code == 200, confirmed.text
+        file_id = confirmed.json()["avatar_file_id"]
+        assert "avatar_url" not in confirmed.json()
+
+        download = client.get(f"/api/v1/files/{file_id}", headers=headers, follow_redirects=False)
+        assert download.status_code == 302
+        assert "X-Amz-Signature=" in download.headers["Location"]
+        assert "inline%3B" in download.headers["Location"]
+
+
+def test_backward_compatible_multipart_upload_uses_r2_when_enabled(tmp_path, fake_store):
+    with _client(tmp_path, **R2_FILES_SETTINGS) as client:
+        _, headers = _login(client)
+        uploaded = client.post(
+            "/api/v1/files/upload",
+            files={"file": ("legacy-client.txt", b"multipart bytes", "text/plain")},
+            headers=headers,
+        )
+        assert uploaded.status_code == 200, uploaded.text
+        assert [req.method for req in fake_store.requests] == ["PUT"]
+        assert not client.app.state.settings.files_root.exists()
+
+        download = client.get(
+            f"/api/v1/files/{uploaded.json()['id']}",
+            headers=headers,
+            follow_redirects=False,
+        )
+        assert download.status_code == 302
+        assert "acct123.r2.cloudflarestorage.com" in download.headers["Location"]
+
+
+def test_local_disk_fallback_when_unconfigured_and_for_legacy_local_files(tmp_path, fake_store):
+    with _client(tmp_path) as client:
+        _, headers = _login(client)
+        assert client.post(
+            "/api/v1/files/presign",
+            json={"filename": "a.txt", "mime_type": "text/plain", "size_bytes": 5},
+            headers=headers,
+        ).status_code == 501
+        assert client.post(
+            "/api/v1/me/avatar/presign",
+            json={"mime_type": "image/png", "size_bytes": 100},
+            headers=headers,
+        ).status_code == 501
+
+        # Upload a file to local disk before enabling R2.
+        uploaded = client.post(
+            "/api/v1/files/upload",
+            files={"file": ("local.txt", b"on-disk", "text/plain")},
+            headers=headers,
+        )
+        assert uploaded.status_code == 200
+        local_id = uploaded.json()["id"]
+
+        # Now enable R2 on the running app; legacy local file must still download from local disk.
+        settings = client.app.state.settings
+        settings.files_storage_provider = "r2"
+        settings.files_storage_bucket = "dailyos-files"
+        settings.files_storage_endpoint = "https://acct123.r2.cloudflarestorage.com"
+        settings.files_storage_access_key_id = "r2-key-id"
+        settings.files_storage_access_key_secret = Settings.model_fields["files_storage_access_key_secret"].annotation("r2-secret")
+        assert settings.files_storage_enabled
+
+        download = client.get(f"/api/v1/files/{local_id}", headers=headers, follow_redirects=False)
+        assert download.status_code == 200
+        assert download.content == b"on-disk"
+        assert not fake_store.requests
+
+
+def test_security_limits_mime_and_ownership_enforcement(tmp_path, fake_store):
+    with _client(
+        tmp_path,
+        allow_signup=True,
+        max_upload_bytes=100,
+        max_user_storage_bytes=150,
+        **R2_FILES_SETTINGS,
+    ) as client:
+        _, user1_headers = _login(client)
+        user2_headers = _register_second_user(client)
+
+        # Disallowed MIME types and extensions rejected on presign.
+        for bad_name, bad_mime in [
+            ("evil.html", "text/html"),
+            ("vector.svg", "image/svg+xml"),
+            ("script.js", "application/javascript"),
+            ("payload.exe", "application/octet-stream"),
+            ("ok.txt", "invalid mime"),
+        ]:
+            resp = client.post(
+                "/api/v1/files/presign",
+                json={"filename": bad_name, "mime_type": bad_mime, "size_bytes": 10},
+                headers=user1_headers,
+            )
+            assert resp.status_code == 400, (bad_name, bad_mime, resp.text)
+
+        # Disallowed avatar MIME and oversized avatar rejected on presign.
+        assert client.post(
+            "/api/v1/me/avatar/presign",
+            json={"mime_type": "image/svg+xml", "size_bytes": 10},
+            headers=user1_headers,
+        ).status_code == 400
+        assert client.post(
+            "/api/v1/me/avatar/presign",
+            json={"mime_type": "image/png", "size_bytes": AVATAR_MAX_BYTES + 1},
+            headers=user1_headers,
+        ).status_code == 413
+
+        # Per-file limit enforced on presign.
+        assert client.post(
+            "/api/v1/files/presign",
+            json={"filename": "big.bin", "mime_type": "application/octet-stream", "size_bytes": 101},
+            headers=user1_headers,
+        ).status_code == 413
+
+        # Nonexistent / foreign task_id rejected with 404.
+        assert client.post(
+            "/api/v1/files/presign",
+            json={"filename": "ok.txt", "mime_type": "text/plain", "size_bytes": 10, "task_id": str(uuid4())},
+            headers=user1_headers,
+        ).status_code == 404
+
+        # Presign a valid 80-byte file, then test confirm edge cases.
+        pre = client.post(
+            "/api/v1/files/presign",
+            json={"filename": "doc.txt", "mime_type": "text/plain", "size_bytes": 80},
+            headers=user1_headers,
+        )
+        assert pre.status_code == 200
+        token = pre.json()["upload_token"]
+        upload_path = urlsplit(pre.json()["upload_url"]).path
+
+        # Cross-user confirm is rejected with 403.
+        assert client.post(
+            "/api/v1/files/confirm",
+            json={"upload_token": token},
+            headers=user2_headers,
+        ).status_code == 403
+
+        # Confirm before uploading returns 400.
+        assert client.post(
+            "/api/v1/files/confirm",
+            json={"upload_token": token},
+            headers=user1_headers,
+        ).status_code == 400
+
+        # Client uploads an actually oversized object (> max_upload_bytes): confirm deletes it and returns 413.
+        fake_store.put_object(upload_path, 200, "text/plain")
+        oversized_confirm = client.post(
+            "/api/v1/files/confirm",
+            json={"upload_token": token},
+            headers=user1_headers,
+        )
+        assert oversized_confirm.status_code == 413
+        assert unquote(upload_path) not in fake_store.objects
+
+        # Now upload an actual 80-byte object and confirm.
+        fake_store.put_object(upload_path, 80, "text/plain")
+        ok_confirm = client.post(
+            "/api/v1/files/confirm",
+            json={"upload_token": token},
+            headers=user1_headers,
+        )
+        assert ok_confirm.status_code == 200
+        file_id = ok_confirm.json()["id"]
+
+        # Cross-user download is 404; unauthenticated download is 401.
+        assert client.get(f"/api/v1/files/{file_id}", headers=user2_headers).status_code == 404
+        assert client.get(f"/api/v1/files/{file_id}").status_code == 401
+
+        # Cumulative user storage limit (80 + 80 = 160 > 150) rejected with 413.
+        assert client.post(
+            "/api/v1/files/presign",
+            json={"filename": "second.txt", "mime_type": "text/plain", "size_bytes": 80},
+            headers=user1_headers,
+        ).status_code == 413
+
+        # Tampered token rejected with 400.
+        assert client.post(
+            "/api/v1/files/confirm",
+            json={"upload_token": "not-a-valid-jwt"},
+            headers=user1_headers,
+        ).status_code == 400
+
+
+def test_confirm_deletes_remote_object_on_db_commit_failure(tmp_path, fake_store, monkeypatch):
+    with _client(tmp_path, **R2_FILES_SETTINGS) as client:
+        _, headers = _login(client)
+        pre = client.post(
+            "/api/v1/files/presign",
+            json={"filename": "rollback.txt", "mime_type": "text/plain", "size_bytes": 12},
+            headers=headers,
+        )
+        assert pre.status_code == 200
+        upload_path = urlsplit(pre.json()["upload_url"]).path
+        fake_store.put_object(upload_path, 12, "text/plain")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(AsyncSession, "commit", lambda *a, **kw: (_ for _ in ()).throw(SQLAlchemyError("boom")))
+            with pytest.raises(SQLAlchemyError, match="boom"):
+                client.post(
+                    "/api/v1/files/confirm",
+                    json={"upload_token": pre.json()["upload_token"]},
+                    headers=headers,
+                )
+
+        assert unquote(upload_path) not in fake_store.objects
+        assert [req.method for req in fake_store.requests] == ["HEAD", "DELETE"]
+
+
+def test_unit_presign_helpers_and_validation():
+    settings = Settings.model_construct(
+        files_storage_provider="r2",
+        files_storage_bucket="bucket",
+        files_storage_endpoint="https://acct.r2.cloudflarestorage.com",
+        files_storage_region="auto",
+        files_storage_prefix="attachments",
+        files_storage_access_key_id="ak",
+        files_storage_access_key_secret=Settings.model_fields["files_storage_access_key_secret"].annotation("sk"),
+        files_storage_presign_ttl_seconds=120,
+    )
+    put = presign_put_url(settings, "attachments/u/f.pdf", content_type="application/pdf", filename="f.pdf")
+    assert put.expires_in == 120
+    assert "X-Amz-Signature=" in put.url
+    get_url = presign_get_url(settings, "attachments/u/f.pdf", filename="f.pdf", content_type="application/pdf")
+    assert "X-Amz-Signature=" in get_url
+    assert validate_attachment_metadata("  report.pdf ", "Application/PDF; charset=utf-8") == ("report.pdf", "application/pdf")
+    assert OBJECT_STORAGE_PREFIX == "obj:"
