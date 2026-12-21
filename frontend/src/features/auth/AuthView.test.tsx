@@ -124,7 +124,7 @@ describe('AuthView single sign-on', () => {
     expect(initCaptcha).toHaveBeenCalledWith(expect.objectContaining({
       prefix: 'example-prefix', SceneId: 'example-scene', region: 'cn',
     }));
-    expect(triggerClick).toHaveBeenCalledOnce();
+    expect(triggerClick).not.toHaveBeenCalled();
     // Switch to SMS signup view: invite code + external apply link + terms consent appear.
     const toSignup = [...container.querySelectorAll('button')].find((button) => button.textContent === '注册新账号');
     expect(toSignup).toBeTruthy();
@@ -164,6 +164,8 @@ describe('AuthView single sign-on', () => {
     interface CaptchaOptions {
       getInstance: (instance: object) => void;
       captchaVerifyCallback: (token: string) => Promise<CaptchaOutcome>;
+      onClose: () => void;
+      slideStyle: { width: number; height: number };
     }
 
     async function renderSmsCaptcha(sendSms: () => Promise<unknown> = async () => ({ ok: true })) {
@@ -185,6 +187,8 @@ describe('AuthView single sign-on', () => {
       });
       return {
         initCaptcha,
+        closeCaptcha: () => initCaptcha.mock.calls[0]![0].onClose(),
+        slideStyle: () => initCaptcha.mock.calls[0]![0].slideStyle,
         openCaptcha: async () => {
           await act(async () => send.click());
           return initCaptcha.mock.calls[0]![0].captchaVerifyCallback;
@@ -194,7 +198,6 @@ describe('AuthView single sign-on', () => {
 
     it.each([
       ['CAPTCHA_REQUIRED', 400, { code: 'CAPTCHA_REQUIRED' }, false, 'auth.captchaRequired'],
-      ['CAPTCHA_FAILED', 400, { code: 'CAPTCHA_FAILED' }, false, 'auth.captchaFailed'],
       ['CAPTCHA_UNAVAILABLE', 502, { code: 'CAPTCHA_UNAVAILABLE' }, true, 'auth.captchaUnavailable'],
       ['legacy required message', 400, '请先完成人机验证', false, 'auth.captchaRequired'],
       ['legacy failed message', 400, '人机验证未通过，请重试', false, 'auth.captchaFailed'],
@@ -208,7 +211,59 @@ describe('AuthView single sign-on', () => {
       await act(async () => {
         expect(await verify('captcha-token')).toEqual({ captchaResult, bizResult: false });
       });
-      expect(container.querySelector('[role=alert]')?.textContent).toBe(enUS[message]);
+      if (message === 'auth.captchaFailed') expect(container.querySelector('[role=alert]')).toBeNull();
+      else expect(container.querySelector('[role=alert]')?.textContent).toBe(enUS[message]);
+    });
+
+    it('silences first-round 403 CAPTCHA_FAILED and reports the SDK result', async () => {
+      const { openCaptcha } = await renderSmsCaptcha(async () => { throw new ApiError(403, { detail: { code: 'CAPTCHA_FAILED' } }); });
+      const verify = await openCaptcha();
+      await act(async () => {
+        expect(await verify('captcha-token')).toEqual({ captchaResult: false, bizResult: false });
+      });
+      expect(container.querySelector('[role=alert]')).toBeNull();
+    });
+
+    it('shows second-round 403 CAPTCHA_FAILED after a silent first failure', async () => {
+      const { openCaptcha } = await renderSmsCaptcha(async () => { throw new ApiError(403, { detail: { code: 'CAPTCHA_FAILED' } }); });
+      const verify = await openCaptcha();
+      await act(async () => {
+        expect(await verify('first-token')).toEqual({ captchaResult: false, bizResult: false });
+        expect(await verify('second-token')).toEqual({ captchaResult: false, bizResult: false });
+      });
+      expect(container.querySelector('[role=alert]')?.textContent).toBe(enUS['auth.captchaFailed']);
+    });
+
+    it('reports a pending first-round CAPTCHA_FAILED only when the popup closes', async () => {
+      const { openCaptcha, closeCaptcha } = await renderSmsCaptcha(async () => { throw new ApiError(403, { detail: { code: 'CAPTCHA_FAILED' } }); });
+      const verify = await openCaptcha();
+      await act(async () => { await verify('captcha-token'); });
+      expect(container.querySelector('[role=alert]')).toBeNull();
+      await act(async () => closeCaptcha());
+      expect(container.querySelector('[role=alert]')?.textContent).toBe(enUS['auth.captchaFailed']);
+    });
+
+    it('does not report popup close without a pending first-round CAPTCHA_FAILED', async () => {
+      const { openCaptcha, closeCaptcha } = await renderSmsCaptcha();
+      await openCaptcha();
+      await act(async () => closeCaptcha());
+      expect(container.querySelector('[role=alert]')).toBeNull();
+    });
+
+    it('immediately reports non-CAPTCHA_FAILED errors on the first round', async () => {
+      const { openCaptcha } = await renderSmsCaptcha(async () => { throw new ApiError(502, { detail: { code: 'CAPTCHA_UNAVAILABLE' } }); });
+      const verify = await openCaptcha();
+      await act(async () => {
+        expect(await verify('captcha-token')).toEqual({ captchaResult: true, bizResult: false });
+      });
+      expect(container.querySelector('[role=alert]')?.textContent).toBe(enUS['auth.captchaUnavailable']);
+    });
+
+    it.each([[100, 220], [320, 272], [500, 320]])('clamps the SDK slider width at viewport %i', async (innerWidth, expected) => {
+      vi.stubGlobal('innerWidth', innerWidth);
+      const { slideStyle, openCaptcha } = await renderSmsCaptcha();
+      await openCaptcha();
+      expect(slideStyle().width).toBe(expected);
     });
 
     it('reports CAPTCHA and business success after the SMS request succeeds', async () => {

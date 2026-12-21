@@ -1,3 +1,11 @@
+#aliyunCaptcha-mask {
+  z-index: 2147483645 !important;
+}
+
+#aliyunCaptcha-window-popup {
+  z-index: 2147483646 !important;
+}
+
 .auth-backdrop {
   position: fixed;
   inset: 0;
