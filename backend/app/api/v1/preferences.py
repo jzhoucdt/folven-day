@@ -1,8 +1,9 @@
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,12 +13,34 @@ from app.core.config import Settings
 from app.core.security import as_utc
 from app.db.models import Attachment, SyncChangelog, User, UserPreference
 from app.db.session import get_session
+from app.services.auth_service import update_user_theme
 from app.services.avatar_oss import avatar_cdn_url
 from app.services.sync_engine import acquire_user_sync_lock, commit_changes
 from app.services.time_preferences import validate_time_preferences
 from app.ws.hub import hub
 
 router = APIRouter(tags=["profile"])
+
+ThemeKey = Literal[
+    "accent", "canvas", "sidebar", "surface", "text", "border",
+    "priorityHigh", "priorityMedium", "priorityLow", "priorityNone",
+]
+ThemeColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+
+
+class CustomTheme(BaseModel):
+    version: Literal[1] = 1
+    light: dict[ThemeKey, ThemeColor]
+    dark: dict[ThemeKey, ThemeColor]
+
+
+class ThemeResponse(BaseModel):
+    custom_theme: CustomTheme | None
+    updated_at: AwareDatetime | None
+
+
+class ThemeUpdate(ThemeResponse):
+    updated_at: AwareDatetime
 
 
 async def avatar_storage_path(db: AsyncSession, user: User) -> str | None:
@@ -134,3 +157,24 @@ async def patch_preferences(data: dict[str, Any], user=Depends(get_current_user)
     await db.refresh(pref)
     await hub.broadcast(user.id, "preferences_updated", {"prefs_json": pref.prefs_json, "version": pref.version})
     return {"prefs_json": pref.prefs_json, "version": pref.version}
+
+
+@router.get("/theme")
+async def get_theme(user: User = Depends(get_current_user)) -> ThemeResponse:
+    timestamp = user.custom_theme_updated_at
+    return ThemeResponse(custom_theme=user.custom_theme, updated_at=as_utc(timestamp) if timestamp else None)
+
+
+@router.put("/theme")
+async def put_theme(
+    payload: ThemeUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ThemeResponse:
+    await update_user_theme(
+        session,
+        user,
+        custom_theme=payload.custom_theme.model_dump() if payload.custom_theme else None,
+        updated_at=payload.updated_at,
+    )
+    return await get_theme(user)
