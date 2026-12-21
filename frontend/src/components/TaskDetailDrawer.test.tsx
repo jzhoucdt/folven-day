@@ -161,9 +161,16 @@ describe('docked task detail panel', () => {
 
   it('keeps the last task visible while the panel animates out, then collapses the column', async () => {
     await render(makeTask('a', '任务 A'));
-    await render(null);
-    expect(aside()).not.toBeNull();
-    expect(titleValue()).toBe('任务 A');
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const frozenNow = performance.now();
+    const nowSpy = vi.spyOn(performance, 'now').mockReturnValue(frozenNow);
+    try {
+      await render(null);
+      expect(aside()).not.toBeNull();
+      expect(titleValue()).toBe('任务 A');
+    } finally {
+      nowSpy.mockRestore();
+    }
     await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
     expect(aside()).toBeNull();
     expect(container.querySelector('.task-workspace')?.classList.contains('task-workspace-docked')).toBe(false);
