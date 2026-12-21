@@ -8,15 +8,21 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Task
+from app.db.models import Task, User
 from app.services.sync_engine import SYNC_MANAGED_FIELDS, acquire_user_sync_lock, commit_entity, serialize_entity
+
+SENSITIVE_MODEL_COLUMNS = frozenset({"password_hash"})
 
 
 def dump_model(model) -> dict:
+    if isinstance(model, User):
+        raise TypeError("User models must be serialized with an explicit allowlist, not dump_model()")
     if isinstance(model, Task) and model.ical_uid:
         return serialize_entity(model)
     result = {}
     for column in model.__table__.columns:
+        if column.name in SENSITIVE_MODEL_COLUMNS:
+            continue
         value = getattr(model, column.name)
         if isinstance(value, UUID):
             value = str(value)

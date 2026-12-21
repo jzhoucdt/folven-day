@@ -10,7 +10,6 @@ class UserProfileResponse(ApiResponseModel):
     phone_e164: str | None = None
     username: str | None = None
     email: str | None = None
-    password_hash: str | None = None
     is_admin: bool
     is_active: bool
     invited_by_code_id: str | None = None
