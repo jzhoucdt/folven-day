@@ -38,6 +38,7 @@ interface DesktopWindow {
   close(): Promise<void>;
   isMaximized(): Promise<boolean>;
   onResized(handler: () => void): Promise<() => void>;
+  startDragging?(): Promise<void>;
 }
 
 let desktopWindow: DesktopWindow | undefined;

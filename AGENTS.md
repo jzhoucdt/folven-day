@@ -11,3 +11,8 @@
 5. **旧客户端契约回归测试（Golden Legacy-Client Contract Tests）**。`backend/tests/test_legacy_client_compat.py` 必须用模拟的 `v0.2.x` 客户端覆盖 `/api/v1/health`、`/api/v1/auth/config` 和 `/api/v1/sync/*`。每次发布前必须运行该套件，全部用例通过才可发布。
 
 涉及 API、同步或持久化的变更，在 PR 中说明旧版本行为、迁移顺序和回归结果。MCP 契约变更需运行工具注册与授权测试，并同步更新公开工具列表。 [MCP 接入](docs/mcp-setup.md)
+
+## AI Git 署名约束
+
+严禁以 Claude 或任何 AI 身份作为 Git `Author` / `Committer` 提交代码。
+严禁在 commit message 中附带 `Co-Authored-By: Claude ...` 或任何 AI 署名 trailer。

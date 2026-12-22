@@ -762,7 +762,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
           )}
         </div>
       )}
-      <div className="hidden md:flex flex-wrap items-end justify-between gap-3 mb-5">
+      <div className="window-titlebar-safe-header hidden md:flex flex-wrap items-end justify-between gap-3 mb-5">
         <div className="min-w-0">
           <div className="flex items-baseline gap-2.5">
             <h1 className="min-w-0 truncate text-22 font-semibold tracking-tight text-[color:var(--text-primary)]">
