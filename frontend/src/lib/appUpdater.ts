@@ -4,7 +4,7 @@ import { readStorageItem, storageKeyPair, writeStorageItem } from './storageKeys
 import { isAndroidCapacitor } from '../native/androidBridge';
 import { isTauri, openTrustedReleaseUrl } from '../native/tauriBridge';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.0.1';
 
 export type UpdatePlatform = 'windows' | 'android';
 

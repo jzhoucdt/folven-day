@@ -1,6 +1,6 @@
 [package]
 name = "folven-day"
-version = "1.0.0"
+version = "1.0.1"
 description = "Folven Day Windows desktop"
 authors = ["Folven Day"]
 edition = "2021"

@@ -763,7 +763,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
               <div className="space-y-6">
                 {/* Sidebar Header with Time-Aware Greeting, Light/Dark Toggle & Sleep Mode Pill Button */}
                 <div className="space-y-3 px-1">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="window-titlebar-sidebar-actions flex items-start justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => {
