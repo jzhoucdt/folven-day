@@ -122,9 +122,9 @@ describe('AuthView single sign-on', () => {
     const triggerClick = vi.spyOn(trigger, 'click');
     await act(async () => send?.click());
     expect(initCaptcha).toHaveBeenCalledWith(expect.objectContaining({
-      prefix: 'example-prefix', SceneId: 'example-scene', region: 'cn',
+      prefix: 'example-prefix', SceneId: 'example-scene', region: 'cn', immediate: true,
     }));
-    expect(triggerClick).not.toHaveBeenCalled();
+    expect(triggerClick).toHaveBeenCalledOnce();
     // Switch to SMS signup view: invite code + external apply link + terms consent appear.
     const toSignup = [...container.querySelectorAll('button')].find((button) => button.textContent === '注册新账号');
     expect(toSignup).toBeTruthy();

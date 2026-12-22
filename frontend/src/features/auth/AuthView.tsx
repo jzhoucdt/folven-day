@@ -441,8 +441,21 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
       setFeedback({ error: true, message: 'auth.inviteRequired' });
       return;
     }
-    if (aliyun.enabled) {
-      const error = await aliyun.open();
+    let current = config;
+    if (!current) {
+      setBusy(true);
+      setFeedback(undefined);
+      try {
+        current = await connect(server);
+      } catch (error) {
+        setFeedback({ error: true, message: authErrorKey(error) });
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    if (current.provider === 'aliyun') {
+      const error = await aliyun.open(current.aliyunCaptcha);
       if (error) setFeedback({ error: true, message: error });
     } else {
       await authenticate('send', captchaToken);
@@ -540,7 +553,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
           </>}
           {captchaAction && config?.provider === 'aliyun' && <>
             <div id="aliyun-captcha-element" />
-            <button id="aliyun-captcha-trigger" type="button" tabIndex={-1} aria-hidden="true" className="hidden" />
+            <button id="aliyun-captcha-trigger" type="button" hidden tabIndex={-1} aria-hidden="true" />
           </>}
           {captchaAction && config?.provider === 'turnstile' && <Turnstile key={captchaReset} siteKey={config.site_key} onToken={setCaptchaToken} />}
           {feedback && <p className={'text-xs ' + (feedback.error ? 'text-[color:var(--priority-high)]' : 'text-[color:var(--text-secondary)]')}
