@@ -42,11 +42,13 @@ export function resolveLocale(preference: LanguagePreference, systemLanguage = g
 
 /**
  * The language a demo entry boots in: `/` is English and `/zh/` is Chinese, regardless of the browser language.
- * The build injects `window.__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__`; the path is a fallback for the dev server.
+ * Older entries supply a global, newer ones declare the locale on the document.
  */
 export function getDemoEntryLocale(): ResolvedLocale {
   const injected = (globalThis as { __FOLVEN_DAY_DEMO_DEFAULT_LOCALE__?: unknown }).__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__;
   if (injected === 'zh-CN' || injected === 'en-US') return injected;
+  const locale = globalThis.document?.documentElement.dataset.demoLocale;
+  if (locale === 'zh-CN' || locale === 'en-US') return locale;
   return /^\/zh(\/|$)/.test(globalThis.location?.pathname ?? '') ? 'zh-CN' : 'en-US';
 }
 

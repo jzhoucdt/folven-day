@@ -21,6 +21,7 @@ describe('demo entry language', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    delete document.documentElement.dataset.demoLocale;
     delete (globalThis as DemoWindow).__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__;
     window.history.replaceState(null, '', '/');
     localStorage.clear();
@@ -41,6 +42,11 @@ describe('demo entry language', () => {
     localStorage.setItem('dailyos-demo:dailyos.language', 'en-US');
     const { getLocale } = await bootEntry('zh-CN');
     expect(getLocale()).toBe('zh-CN');
+  });
+
+  it('reads the document locale when mounted under a custom base', async () => {
+    document.documentElement.dataset.demoLocale = 'zh-CN';
+    expect((await bootEntry(undefined, '/demo/zh/')).getLocale()).toBe('zh-CN');
   });
 
   it('falls back to the path when the entry script is missing (dev server)', async () => {

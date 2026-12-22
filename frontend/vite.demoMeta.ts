@@ -39,8 +39,6 @@ function buildMetaTags(meta: typeof EN_META): HtmlTagDescriptor[] {
   ];
 }
 
-export const DEMO_DEFAULT_LOCALE_SCRIPT = "window.__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__='en-US';";
-
 export function buildZhIndexHtml(enHtml: string): string {
   return enHtml
     .replace(/<html\s+lang="[^"]*"/i, `<html lang="${ZH_META.lang}"`)
@@ -77,8 +75,8 @@ export function buildZhIndexHtml(enHtml: string): string {
       /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
       `<meta name="twitter:image" content="${escapeAttr(ZH_META.image)}">`,
     )
-    // The English entry already carries the default-locale script; flip it in place instead of adding a second one.
-    .replace("__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__='en-US'", "__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__='zh-CN'");
+    .replace('data-demo-locale="en-US"', 'data-demo-locale="zh-CN"')
+    .replace(/\b(src|href)="\.\//g, '$1="../');
 }
 
 export function demoHtmlMeta(): Plugin {
@@ -89,19 +87,19 @@ export function demoHtmlMeta(): Plugin {
     configResolved(config) {
       isDemo = config.env.VITE_DEMO_MODE === 'true';
     },
-    transformIndexHtml(html) {
+    transformIndexHtml(html, context) {
       if (!isDemo) return html;
 
+      const chinese = /\/zh\/?(?:[?#]|$)/.test(context.originalUrl ?? context.path);
+      const meta = chinese ? ZH_META : EN_META;
+      const locale = chinese ? 'zh-CN' : 'en-US';
       const updatedHtml = html
-        .replace(/<html\s+lang="[^"]*"/i, `<html lang="${EN_META.lang}"`)
-        .replace(/<title>[^<]*<\/title>/i, `<title>${EN_META.title}</title>`);
+        .replace(/<html\s+lang="[^"]*"/i, `<html lang="${meta.lang}" data-demo-locale="${locale}"`)
+        .replace(/<title>[^<]*<\/title>/i, `<title>${meta.title}</title>`);
 
       return {
         html: updatedHtml,
-        tags: [
-          { tag: 'script', children: DEMO_DEFAULT_LOCALE_SCRIPT, injectTo: 'head-prepend' },
-          ...buildMetaTags(EN_META),
-        ],
+        tags: buildMetaTags(meta),
       };
     },
     generateBundle: {

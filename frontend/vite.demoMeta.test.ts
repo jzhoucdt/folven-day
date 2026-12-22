@@ -1,14 +1,13 @@
-// @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { buildZhIndexHtml, DEMO_DEFAULT_LOCALE_SCRIPT } from './vite.demoMeta';
+import { buildZhIndexHtml } from './vite.demoMeta';
 
 describe('demo entry HTML', () => {
-  it('flips the injected default locale to zh-CN without duplicating the script', () => {
-    const enHtml = `<!doctype html><html lang="en"><head><script>${DEMO_DEFAULT_LOCALE_SCRIPT}</script><title>Folven Day</title></head><body></body></html>`;
+  it('sets the Chinese locale and resolves relative assets from the parent directory', () => {
+    const enHtml = '<html lang="en" data-demo-locale="en-US"><head><link href="./theme-boot.css"><script src="./theme-boot.js"></script><script src="/app.js"></script></head></html>';
     const zhHtml = buildZhIndexHtml(enHtml);
-    expect(zhHtml).toContain("<script>window.__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__='zh-CN';</script>");
-    expect(zhHtml).not.toContain("'en-US'");
-    expect(zhHtml.match(/__FOLVEN_DAY_DEMO_DEFAULT_LOCALE__/g)).toHaveLength(1);
-    expect(zhHtml).toContain('<html lang="zh-Hans"');
+    expect(zhHtml).toContain('<html lang="zh-Hans" data-demo-locale="zh-CN"');
+    expect(zhHtml).toContain('href="../theme-boot.css"');
+    expect(zhHtml).toContain('src="../theme-boot.js"');
+    expect(zhHtml).toContain('src="/app.js"');
   });
 });

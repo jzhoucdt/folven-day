@@ -35,3 +35,8 @@
    - 前端 `localStorage` 统一通过 `frontend/src/lib/storageKeys.ts` 优先读取 `folven-day-*`，回退读取旧 `dailyos-*`，并在写入时迁移至新键（同时清理旧键，防止删除后旧值回魂）。
    - CLI 在 `cli/pyproject.toml` 同时暴露 `folven-day` 与 `dailyos` 两个 console script，指向同一入口。
 3. **Phase 3（Contract 清理，延后至完整弃用周期后）**：须遵循铁律第 1 条，在至少一个完整大版本弃用周期并确认存量用户完成迁移后，才可移除旧 `dailyos-*` `localStorage` 回退读取或 `dailyos` CLI 别名；永久保留清单中的标识符不进入 Contract 阶段。
+
+## AI Git 署名约束
+
+严禁以 Claude 或任何 AI 身份作为 Git `Author` / `Committer` 提交代码。
+严禁在 commit message 中附带 `Co-Authored-By: Claude ...` 或任何 AI 署名 trailer。
