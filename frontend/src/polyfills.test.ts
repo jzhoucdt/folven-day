@@ -1,5 +1,10 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyPolyfills } from './polyfills';
+import { applyPolyfills, sha256Digest, sha256Fallback, structuredClonePolyfill } from './polyfills';
+import { habitCheckin } from './utils/viewData';
+import { demoFetch } from './demo/demoApi';
 
 type Saved = { target: object; key: string; descriptor?: PropertyDescriptor };
 const saved: Saved[] = [];
@@ -18,6 +23,8 @@ afterEach(() => {
 });
 
 const g = globalThis as any;
+const toHex = (buffer: ArrayBuffer) =>
+  Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, '0')).join('');
 const at = (value: any, ...args: any[]) => value.at(...args);
 const replaceAll = (value: string, ...args: any[]) => (value as any).replaceAll(...args);
 
@@ -155,5 +162,210 @@ describe('polyfills', () => {
     expect(replaceAll('a1b22c', /[0-9]+/g, '#')).toBe('a#b#c');
     expect(replaceAll('abc', 'b', (match: string) => match.toUpperCase())).toBe('aBc');
     expect(() => replaceAll('abc', /b/, 'x')).toThrow(TypeError);
+  });
+
+  it('imports ./polyfills as the very first statement in main.tsx', () => {
+    const mainSource = readFileSync(resolve(__dirname, 'main.tsx'), 'utf8');
+    const firstStatement = mainSource
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0 && !line.startsWith('//'));
+    expect(firstStatement).toBe("import './polyfills';");
+  });
+
+  it('preserves aliases and timestamps for shared dates', () => {
+    const original = new Date('2026-12-21T08:30:00.123Z');
+    const cloned = structuredClonePolyfill({ a: original, b: original });
+    expect(cloned.a).toBe(cloned.b);
+    expect(cloned.a).not.toBe(original);
+    expect(cloned.a.getTime()).toBe(original.getTime());
+  });
+
+  it('preserves aliases, flags and lastIndex for shared regular expressions', () => {
+    const original = /folven/giu;
+    original.lastIndex = 7;
+    const cloned = structuredClonePolyfill({ a: original, b: original });
+    expect(cloned.a).toBe(cloned.b);
+    expect(cloned.a).not.toBe(original);
+    expect(cloned.a.source).toBe(original.source);
+    expect(cloned.a.flags).toBe(original.flags);
+    expect(cloned.a.lastIndex).toBe(original.lastIndex);
+  });
+
+  it('clones Blob and File instances with binary data and metadata intact', async () => {
+    const blobBytes = new Uint8Array([0, 1, 2, 127, 255]);
+    const blob = new Blob([blobBytes], { type: 'application/octet-stream' });
+    const blobCopy = structuredClonePolyfill(blob);
+    expect(blobCopy).toBeInstanceOf(Blob);
+    expect(blobCopy).not.toBe(blob);
+    expect(blobCopy.type).toBe('application/octet-stream');
+    expect(blobCopy.size).toBe(blobBytes.length);
+    expect(Array.from(new Uint8Array(await blobCopy.arrayBuffer()))).toEqual(Array.from(blobBytes));
+
+    const file = new File(['hello folven'], 'note.txt', { type: 'text/plain', lastModified: 1700000123456 });
+    const fileCopy = structuredClonePolyfill(file);
+    expect(fileCopy).toBeInstanceOf(File);
+    expect(fileCopy).not.toBe(file);
+    expect(fileCopy.name).toBe('note.txt');
+    expect(fileCopy.type).toBe('text/plain');
+    expect(fileCopy.lastModified).toBe(1700000123456);
+    expect(fileCopy.size).toBe(12);
+    expect(await fileCopy.text()).toBe('hello folven');
+  });
+
+  it('clones Error subclasses and DOMException including stack, cause, own properties, and cycles', () => {
+    const rootCause = new TypeError('bad input');
+    const err = new RangeError('out of range', { cause: rootCause }) as RangeError & {
+      code?: string;
+      self?: unknown;
+    };
+    err.code = 'E_RANGE';
+    err.self = err;
+
+    const errCopy = structuredClonePolyfill(err);
+    expect(errCopy).toBeInstanceOf(RangeError);
+    expect(errCopy).not.toBe(err);
+    expect(errCopy.name).toBe('RangeError');
+    expect(errCopy.message).toBe('out of range');
+    expect(errCopy.stack).toBe(err.stack);
+    expect(errCopy.code).toBe('E_RANGE');
+    expect(errCopy.self).toBe(errCopy);
+    expect((errCopy as { cause?: unknown }).cause).toBeInstanceOf(TypeError);
+    expect((errCopy as { cause?: unknown }).cause).not.toBe(rootCause);
+    expect(((errCopy as { cause?: Error }).cause)?.message).toBe('bad input');
+
+    const cyclicCauseErr = new Error('cyclic');
+    Object.defineProperty(cyclicCauseErr, 'cause', { value: cyclicCauseErr, writable: true, configurable: true });
+    const cyclicCauseCopy = structuredClonePolyfill(cyclicCauseErr);
+    expect(cyclicCauseCopy).toBeInstanceOf(Error);
+    expect((cyclicCauseCopy as { cause?: unknown }).cause).toBe(cyclicCauseCopy);
+
+    class CustomAppError extends Error {
+      status: number;
+      constructor(message: string, status: number) {
+        super(message);
+        this.name = 'CustomAppError';
+        this.status = status;
+      }
+    }
+    const custom = new CustomAppError('boom', 503);
+    const customCopy = structuredClonePolyfill(custom);
+    expect(customCopy).toBeInstanceOf(CustomAppError);
+    expect(customCopy).toBeInstanceOf(Error);
+    expect(customCopy).not.toBe(custom);
+    expect(customCopy.name).toBe('CustomAppError');
+    expect(customCopy.message).toBe('boom');
+    expect(customCopy.status).toBe(503);
+    expect(customCopy.stack).toBe(custom.stack);
+
+    const domErr = new DOMException('Aborted by user', 'AbortError') as DOMException & {
+      detail?: { retry: boolean };
+      self?: unknown;
+    };
+    Object.defineProperty(domErr, 'cause', { value: { reason: 'timeout' }, writable: true, configurable: true });
+    domErr.detail = { retry: true };
+    domErr.self = domErr;
+
+    const domCopy = structuredClonePolyfill(domErr);
+    expect(domCopy).toBeInstanceOf(DOMException);
+    expect(domCopy).not.toBe(domErr);
+    expect(domCopy.name).toBe('AbortError');
+    expect(domCopy.message).toBe('Aborted by user');
+    expect(domCopy.stack).toBe(domErr.stack);
+    expect(domCopy.detail).toEqual({ retry: true });
+    expect(domCopy.detail).not.toBe(domErr.detail);
+    expect(domCopy.self).toBe(domCopy);
+    expect((domCopy as { cause?: unknown }).cause).toEqual({ reason: 'timeout' });
+  });
+
+  it('falls back to Crypto.prototype when globalThis.crypto rejects own property definitions', () => {
+    class MockCrypto {
+      getRandomValues<T extends ArrayBufferView>(array: T): T {
+        const view = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+        view.fill(3);
+        return array;
+      }
+    }
+    const frozenCrypto = Object.freeze(new MockCrypto());
+    saved.push({ target: globalThis, key: 'Crypto', descriptor: Object.getOwnPropertyDescriptor(globalThis, 'Crypto') });
+    saved.push({ target: globalThis, key: 'crypto', descriptor: Object.getOwnPropertyDescriptor(globalThis, 'crypto') });
+    Object.defineProperty(globalThis, 'Crypto', { value: MockCrypto, writable: true, configurable: true });
+    Object.defineProperty(globalThis, 'crypto', { value: frozenCrypto, writable: true, configurable: true });
+
+    applyPolyfills();
+
+    expect(typeof (MockCrypto.prototype as any).randomUUID).toBe('function');
+    expect(typeof (g.crypto as any).randomUUID).toBe('function');
+    const uuid = (g.crypto as any).randomUUID();
+    expect(uuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+
+  it('matches native SHA-256 across padding boundaries and sliced inputs', async () => {
+    const encoder = new TextEncoder();
+
+    const inputs: BufferSource[] = [
+      new Uint8Array(0),
+      encoder.encode('abc'),
+      encoder.encode('dailyos:habit-checkin:habit-1:2026-12-21'),
+      encoder.encode('你好，行板 Folven Day 🚀'),
+      new Uint8Array(55).fill(0x61),
+      new Uint8Array(56).fill(0x62),
+      new Uint8Array(63).fill(0x63),
+      new Uint8Array(64).fill(0x64),
+      new Uint8Array(65).fill(0x65),
+      new Uint8Array(128).map((_, idx) => idx & 0xff),
+      new Uint8Array([9, 9, 1, 2, 3, 4, 9, 9]).subarray(2, 6),
+    ];
+
+    for (const input of inputs) {
+      const nativeDigest = await globalThis.crypto.subtle.digest('SHA-256', input);
+      const fallbackDigest = sha256Fallback(input);
+      expect(fallbackDigest.byteLength).toBe(32);
+      expect(toHex(fallbackDigest)).toBe(toHex(nativeDigest));
+    }
+  });
+
+  it('keeps check-in IDs and demo upload hashes stable without crypto.subtle', async () => {
+    hide(globalThis, 'localStorage');
+    const habit = {
+      id: 'habit-http-parity',
+      userId: 'user-1',
+      name: 'Read',
+      icon: null,
+      colorHex: '#2DBE60',
+      frequency: { type: 'daily' },
+      targetCount: 1,
+      sortOrder: 0,
+      reminderTime: null,
+      archivedAt: null,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      deletedAt: null,
+      version: 1,
+    };
+
+    const httpsCheckin = await habitCheckin(habit, '2026-12-21', undefined);
+    const sampleBytes = new TextEncoder().encode('plain-http-upload-payload');
+    const expectedUploadSha = toHex(await globalThis.crypto.subtle.digest('SHA-256', sampleBytes));
+
+    async function uploadHash() {
+      const body = new FormData();
+      body.set('file', new Blob([sampleBytes], { type: 'text/plain' }), 'hello.txt');
+      const response = await demoFetch('http://localhost/files/upload', { method: 'POST', body });
+      expect(response.ok).toBe(true);
+      return (await response.json()).sha256;
+    }
+    expect(await uploadHash()).toBe(expectedUploadSha);
+
+    hide(g.crypto, 'subtle');
+    expect(g.crypto.subtle).toBeUndefined();
+
+    const httpDigest = await sha256Digest(sampleBytes);
+    expect(toHex(httpDigest)).toBe(expectedUploadSha);
+
+    const httpCheckin = await habitCheckin(habit, '2026-12-21', undefined);
+    expect(httpCheckin.id).toBe(httpsCheckin.id);
+
+    expect(await uploadHash()).toBe(expectedUploadSha);
   });
 });

@@ -38,7 +38,7 @@ interface SuiteApp {
   id: string;
   name: string;
   description: string;
-  icon?: string;
+  icon?: { light: string; dark: string };
   href?: string;
   action?: () => void;
   current?: boolean;
@@ -61,7 +61,10 @@ function configuredApps(value: string | undefined): SuiteApp[] {
 }
 
 const extraApps = configuredApps(import.meta.env.VITE_SUITE_EXTRA_APPS_JSON);
-const icon = (app: string) => `${import.meta.env.BASE_URL}icons/folven-${app}-ceramic.svg`;
+const iconPair = (app: string) => ({
+  light: `${import.meta.env.BASE_URL}icons/folven-${app}-glyph.svg`,
+  dark: `${import.meta.env.BASE_URL}icons/folven-${app}-glyph-dark.svg`,
+});
 
 type SuiteSwitcherVariant = 'default' | 'rail' | 'inline';
 
@@ -85,9 +88,9 @@ export function SuiteSwitcher({ connected, onOpenSync, variant = 'default', onNa
     locale,
   );
   const apps: SuiteApp[] = [
-    { id: 'day', name: t('app.title'), description: t('suite.dayDescription'), icon: icon('day'), current: true },
-    { id: 'canvas', name: t('suite.canvasName'), description: t(canvasUrl ? 'suite.canvasOpen' : 'suite.canvasLearn'), icon: icon('canvas'), href: canvasUrl ?? canvasInfoUrl, externalAction: true },
-    { id: 'id', name: t('suite.idName'), description: t(connected ? 'suite.connectedDescription' : 'suite.localDescription'), icon: icon('mark'), href: idUrl, action: idUrl ? undefined : onOpenSync },
+    { id: 'day', name: t('app.title'), description: t('suite.dayDescription'), icon: iconPair('day'), current: true },
+    { id: 'canvas', name: t('suite.canvasName'), description: t(canvasUrl ? 'suite.canvasOpen' : 'suite.canvasLearn'), icon: iconPair('canvas'), href: canvasUrl ?? canvasInfoUrl, externalAction: true },
+    { id: 'id', name: t('suite.idName'), description: t(connected ? 'suite.connectedDescription' : 'suite.localDescription'), icon: iconPair('mark'), href: idUrl, action: idUrl ? undefined : onOpenSync },
     ...extraApps.map((app) => ({ ...app, href: withSuiteLanguage(app.href, locale) })),
   ];
   const columns = apps.length >= 5 ? 2 : 1;
@@ -131,7 +134,10 @@ export function SuiteSwitcher({ connected, onOpenSync, variant = 'default', onNa
     <div id={menuId} role="menu" aria-label={t('suite.title')} ref={menu} className="suite-switcher-menu">
       {apps.map((app) => {
         const content = <>
-          {app.icon ? <img src={app.icon} alt="" width="30" height="30" /> : <span className="suite-switcher-initial" aria-hidden="true">{Array.from(app.name)[0]}</span>}
+          {app.icon ? <>
+            <img src={app.icon.light} alt="" width="30" height="30" className="folven-mark-light" />
+            <img src={app.icon.dark} alt="" width="30" height="30" className="folven-mark-dark" />
+          </> : <span className="suite-switcher-initial" aria-hidden="true">{Array.from(app.name)[0]}</span>}
           <span className="suite-switcher-copy"><strong>{app.name}</strong>
             {app.description && <span className={app.externalAction ? 'suite-switcher-action' : undefined}>{app.description}</span>}
           </span>
@@ -164,7 +170,8 @@ export function SuiteSwitcher({ connected, onOpenSync, variant = 'default', onNa
         onClick={() => setOpen((value) => !value)} onKeyDown={(event) => {
           if (!open && event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); }
         }}>
-        <img src={icon('day')} alt="" width={variant === 'rail' ? '30' : '28'} height={variant === 'rail' ? '30' : '28'} />
+        <img src={iconPair('day').light} alt="" width={variant === 'rail' ? '30' : '28'} height={variant === 'rail' ? '30' : '28'} className="folven-mark-light" />
+        <img src={iconPair('day').dark} alt="" width={variant === 'rail' ? '30' : '28'} height={variant === 'rail' ? '30' : '28'} className="folven-mark-dark" />
         {variant !== 'rail' && <><span className="suite-switcher-trigger-name">{t('suite.dayName')}</span><ChevronDown size={12} aria-hidden="true" /></>}
       </button>
       {open && <div className={`suite-switcher-popover${variant === 'rail' ? ' suite-switcher-popover-rail' : ''}${columns === 2 ? ' suite-switcher-popover-grid' : ''}`}>

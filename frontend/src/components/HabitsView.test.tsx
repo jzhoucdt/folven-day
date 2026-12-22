@@ -1,0 +1,73 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HabitsView } from './HabitsView';
+import { useI18nStore } from '../i18n';
+import type { Habit } from '../types';
+import { recentDays } from '../utils/viewData';
+
+const NOW = new Date(2026, 11, 21, 9, 0, 0);
+const DAYS = recentDays(NOW, 7);
+
+function makeHabit(overrides: Partial<Habit> = {}): Habit {
+  return {
+    id: 'habit-1',
+    name: 'Read 20 minutes',
+    category: 'other',
+    targetLabel: 'Once per day',
+    color: '#5A4FD8',
+    streak: 3,
+    bestStreak: 5,
+    completedToday: false,
+    weekHistory: [false, false, false, false, false, false, false],
+    archived: false,
+    note: '',
+    ...overrides,
+  };
+}
+
+function renderHabits(habits: Habit[]) {
+  return render(
+    <HabitsView habits={habits} days={DAYS} checkins={[]} now={NOW} onToggleDate={vi.fn()}
+      onSaveHabit={vi.fn()} onSetArchived={vi.fn()} onDeleteHabit={vi.fn()} />,
+  );
+}
+
+describe('HabitsView adaptive empty states', () => {
+  beforeEach(() => {
+    useI18nStore.getState().setLanguage('en-US');
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 1024px)', addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    useI18nStore.getState().setLanguage('system');
+    vi.unstubAllGlobals();
+  });
+
+  it('centers the empty state and opens the form from its visible creation button', () => {
+    const { container } = renderHabits([]);
+    expect(screen.queryByText('Select a habit to see its details')).toBeNull();
+    expect(container.querySelector('.max-w-xl.mx-auto')).not.toBeNull();
+    expect(screen.getByText('No active habits yet')).toBeTruthy();
+    expect(screen.getByText('Track daily routines and build streaks over time.')).toBeTruthy();
+    const create = screen.getByText('New habit').closest('button');
+    expect(create).not.toBeNull();
+    fireEvent.click(create!);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('collapses the detail pane without a creation prompt on the empty archived tab', () => {
+    renderHabits([makeHabit()]);
+    fireEvent.click(screen.getByRole('button', { name: /Habits/i }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Archived' }));
+    expect(screen.getByText('No archived habits')).toBeTruthy();
+    expect(screen.queryByText('Select a habit to see its details')).toBeNull();
+    expect(screen.queryByText('New habit')).toBeNull();
+  });
+
+  it('preserves the desktop split pane for active habits', () => {
+    const { container } = renderHabits([makeHabit()]);
+    expect(container.querySelector('.max-w-\\[460px\\]')).not.toBeNull();
+    expect(screen.getAllByText('Read 20 minutes').length).toBeGreaterThanOrEqual(2);
+  });
+});
