@@ -12,7 +12,6 @@ use tauri::{
     AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, Runtime, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_notification::{Action, ActionType, NotificationExt};
 use tauri_plugin_updater::{UpdaterExt, Update};
@@ -53,8 +52,8 @@ fn set_desktop_locale(app: AppHandle, locale: String) -> Result<(), String> {
     }
     for (label, title) in [
         (MAIN_LABEL, desktop_text(is_zh, "行板 · Folven Day", "Folven Day")),
-        (WIDGET_LABEL, desktop_text(is_zh, "DailyOS 桌面小组件", "DailyOS Desktop Widget")),
-        (REMINDER_LABEL, desktop_text(is_zh, "DailyOS 提醒", "DailyOS Reminders")),
+        (WIDGET_LABEL, desktop_text(is_zh, "行板 · Folven Day 桌面小组件", "Folven Day Desktop Widget")),
+        (REMINDER_LABEL, desktop_text(is_zh, "行板 · Folven Day 提醒", "Folven Day Reminders")),
     ] {
         if let Some(window) = app.get_webview_window(label) {
             window.set_title(title).map_err(|error| error.to_string())?;
@@ -290,7 +289,7 @@ fn get_widget_pinned(app: AppHandle) -> bool {
 fn show_main_window(app: AppHandle) -> Result<(), String> {
     let window = app
         .get_webview_window(MAIN_LABEL)
-        .ok_or_else(|| "DailyOS 主窗口不可用".to_string())?;
+        .ok_or_else(|| "行板 · Folven Day 主窗口不可用".to_string())?;
     window.show().map_err(|error| error.to_string())?;
     window.unminimize().map_err(|error| error.to_string())?;
     window.set_focus().map_err(|error| error.to_string())
@@ -420,7 +419,7 @@ fn ensure_reminder_window<R: Runtime>(
     }
 
     let window = WebviewWindowBuilder::new(app, REMINDER_LABEL, WebviewUrl::App(REMINDER_URL.into()))
-        .title(desktop_text(desktop_is_zh(app), "DailyOS 提醒", "DailyOS Reminders"))
+        .title(desktop_text(desktop_is_zh(app), "行板 · Folven Day 提醒", "Folven Day Reminders"))
         .decorations(false)
         .transparent(true)
         .always_on_top(true)
@@ -518,7 +517,7 @@ fn remove_reminder_card(
 fn get_main_window_state(app: AppHandle) -> Result<MainWindowState, String> {
     let window = app
         .get_webview_window(MAIN_LABEL)
-        .ok_or_else(|| "DailyOS 主窗口不可用".to_string())?;
+        .ok_or_else(|| "行板 · Folven Day 主窗口不可用".to_string())?;
     Ok(MainWindowState {
         minimized: window
             .is_minimized()
@@ -801,46 +800,6 @@ fn install_predownloaded_update(app: AppHandle) -> Result<(), String> {
     app.restart();
 }
 
-#[tauri::command]
-async fn check_for_updates(app: AppHandle, silent: Option<bool>) -> Result<Option<String>, String> {
-    let is_zh = desktop_is_zh(&app);
-    let ok = desktop_text(is_zh, "确定", "OK").to_string();
-    let Some((update, _meta)) = fetch_update(&app).await? else {
-        if silent.unwrap_or_default() {
-            return Ok(None);
-        }
-        let _ = app
-            .dialog()
-            .message(desktop_text(is_zh, "DailyOS 已是最新版本。", "DailyOS is up to date."))
-            .title(desktop_text(is_zh, "检查更新", "Check for Updates"))
-            .buttons(MessageDialogButtons::OkCustom(ok))
-            .blocking_show();
-        return Ok(None);
-    };
-
-    let version = update.version.clone();
-    let message = if is_zh {
-        format!("发现 DailyOS {version}。现在下载并安装更新吗？")
-    } else {
-        format!("DailyOS {version} is available. Download and install it now?")
-    };
-    let should_install = app
-        .dialog()
-        .message(message)
-        .title(desktop_text(is_zh, "DailyOS 更新", "DailyOS Update"))
-        .buttons(MessageDialogButtons::OkCancelCustom(ok, desktop_text(is_zh, "取消", "Cancel").to_string()))
-        .blocking_show();
-    if !should_install {
-        return Ok(Some(version));
-    }
-
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|error| format!("无法安装更新: {error}"))?;
-    Ok(Some(version))
-}
-
 fn trusted_release_url(input: &str) -> Option<Url> {
     let url = Url::parse(input).ok()?;
     if url.scheme() != "https"
@@ -1012,7 +971,7 @@ fn quit<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn desktop_tray_menu(app: &AppHandle, is_zh: bool) -> tauri::Result<Menu<tauri::Wry>> {
-    let open = MenuItem::with_id(app, "open", desktop_text(is_zh, "打开 DailyOS", "Open DailyOS"), true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", desktop_text(is_zh, "打开 行板 · Folven Day", "Open Folven Day"), true, None::<&str>)?;
     let widget = MenuItem::with_id(app, "widget", desktop_text(is_zh, "显示或隐藏桌面小组件", "Show or Hide Desktop Widget"), true, None::<&str>)?;
     let sleep = MenuItem::with_id(app, "sleep", desktop_text(is_zh, "晚安 Sleep 模式", "Toggle Sleep Mode"), true, None::<&str>)?;
     let updates = MenuItem::with_id(app, "updates", desktop_text(is_zh, "检查更新", "Check for Updates"), true, None::<&str>)?;
@@ -1026,7 +985,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let icon = tauri::image::Image::from_bytes(icon_bytes)?;
     TrayIconBuilder::with_id("dailyos-tray")
         .icon(icon)
-        .tooltip("DailyOS")
+        .tooltip("行板 · Folven Day")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -1155,7 +1114,6 @@ pub fn run() {
 
     let app = builder
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1182,7 +1140,6 @@ pub fn run() {
             check_desktop_update,
             predownload_desktop_update,
             install_predownloaded_update,
-            check_for_updates,
             open_trusted_release_url,
             open_external_action_url
         ])

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.crud_helpers import dump_model, owned
+from app.api.crud_helpers import owned
 from app.api.deps import get_current_user
 from app.core.config import Settings
 from app.core.security import as_utc
@@ -38,11 +38,30 @@ async def resolve_avatar_url(db: AsyncSession, user: User, settings: Settings | 
 
 
 def profile_payload(user: User, avatar_url: str | None = None) -> dict[str, Any]:
-    payload = {**dump_model(user), "deleted_at": None}
+    payload: dict[str, Any] = {
+        "id": str(user.id),
+        "phone_e164": user.phone_e164,
+        "username": user.username,
+        "email": user.email,
+        "is_admin": user.is_admin,
+        "is_active": user.is_active,
+        "invited_by_code_id": str(user.invited_by_code_id) if user.invited_by_code_id is not None else None,
+        "nickname": user.nickname,
+        "bio": user.bio,
+        "avatar_file_id": str(user.avatar_file_id) if user.avatar_file_id is not None else None,
+        "custom_theme": user.custom_theme,
+        "custom_theme_updated_at": (
+            as_utc(user.custom_theme_updated_at).isoformat()
+            if user.custom_theme_updated_at is not None
+            else None
+        ),
+        "version": user.version,
+        "created_at": user.created_at.isoformat() if user.created_at is not None else None,
+        "updated_at": user.updated_at.isoformat() if user.updated_at is not None else None,
+        "deleted_at": None,
+    }
     if avatar_url is not None:
         payload["avatar_url"] = avatar_url
-    if user.custom_theme_updated_at is not None:
-        payload["custom_theme_updated_at"] = as_utc(user.custom_theme_updated_at).isoformat()
     return payload
 
 

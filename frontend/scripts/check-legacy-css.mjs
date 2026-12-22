@@ -14,8 +14,12 @@ function guarded(node) {
   return false;
 }
 
-for (const name of readdirSync(dir).filter((file) => file.endsWith('.css'))) {
-  const root = postcss.parse(readFileSync(join(dir, name), 'utf8'));
+const cssFiles = readdirSync(dir).filter((file) => file.endsWith('.css'));
+const hasCascadeBump = [];
+for (const name of cssFiles) {
+  const raw = readFileSync(join(dir, name), 'utf8');
+  if (raw.includes(':not(#\\#)')) hasCascadeBump.push(name);
+  const root = postcss.parse(raw);
   let layers = 0, mixes = 0, covered = 0, custom = 0, supportsGuarded = 0;
   const bare = [];
   root.walkAtRules('layer', () => { layers++; });
@@ -32,5 +36,9 @@ for (const name of readdirSync(dir).filter((file) => file.endsWith('.css'))) {
   console.log(`${name}: @layer=${layers} color-mix(unguarded)=${mixes} withFallback=${covered} supportsGuarded=${supportsGuarded} customProps=${custom}`);
   for (const line of bare.slice(0, 25)) console.log('  NO FALLBACK ' + line);
   if (layers > 0 || bare.length > 0) failed = true;
+}
+if (hasCascadeBump.length > 0 && cssFiles.length > hasCascadeBump.length) {
+  console.error(`Split CSS cascade-layers mismatch: bumped=[${hasCascadeBump.join(', ')}], all=[${cssFiles.join(', ')}]`);
+  failed = true;
 }
 if (failed) { console.error('Legacy CSS guard failed.'); process.exit(1); }

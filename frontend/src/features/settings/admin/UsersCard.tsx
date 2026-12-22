@@ -139,7 +139,9 @@ export function UsersCard({ notify, currentUser }: { notify: SettingsResult; cur
           })}
         </ul>
       )}
-      {resetUser && <dialog ref={resetDialog} aria-modal='true' aria-labelledby='reset-password-heading' onCancel={() => setResetUser(null)} className='fixed inset-0 z-50 m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-5 text-[color:var(--text-primary)] shadow-xl backdrop:bg-black/40'>
+      {resetUser && <dialog ref={resetDialog} aria-modal='true' aria-labelledby='reset-password-heading' onCancel={() => setResetUser(null)}
+        style={{ position: 'fixed', top: '50%', left: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', margin: 0 }}
+        className='z-50 w-[min(28rem,calc(100%-2rem))] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-5 text-[color:var(--text-primary)] shadow-xl backdrop:bg-black/40'>
         <h3 id='reset-password-heading' className='text-base font-semibold'>{t('settings.admin.users.resetPasswordTitle', { user: resetUser.username || resetUser.email || resetUser.id })}</h3>
         <p className={`${caption} mt-2`} role='note'>{t('settings.admin.users.resetPasswordWarning')}</p>
         <form className='mt-4 grid gap-3' onSubmit={(event) => void resetPassword(event)}>
