@@ -214,4 +214,5 @@ docker compose exec api python -m app.cli create-user --username admin --admin
 
 [贡献指南](CONTRIBUTING.md) · [安全披露](SECURITY.md) · [更新日志](CHANGELOG.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
-运营主体 · 折跃（南京）科技有限公司
+运营主体：折跃（南京）科技有限公司  
+特别鸣谢：杰鸣（杭州）科技有限公司提供技术与资金支持
