@@ -44,9 +44,15 @@
 }
 
 [data-windows-titlebar='true'] .window-titlebar-sidebar-actions > button {
+  position: relative;
+  z-index: 51;
   border-radius: 4px;
   app-region: no-drag;
   -webkit-app-region: no-drag;
+}
+
+[data-windows-titlebar='true'] .window-titlebar-sidebar-actions > button > * {
+  pointer-events: none;
 }
 
 [data-windows-titlebar='true'] .window-titlebar-safe-header,

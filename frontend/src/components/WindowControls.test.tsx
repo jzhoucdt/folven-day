@@ -92,7 +92,11 @@ describe('WindowControls', () => {
       expect(declarationsFor(`[data-windows-titlebar='true'] .window-titlebar-${area}`)['padding-top']).toBe('var(--window-drag-height)');
     }
     expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-sidebar-actions > button")).toMatchObject({
+      position: 'relative', 'z-index': '51',
       'app-region': 'no-drag', '-webkit-app-region': 'no-drag',
+    });
+    expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-sidebar-actions > button > *")).toMatchObject({
+      'pointer-events': 'none',
     });
     expect(declarationsFor('.window-controls')).toMatchObject({
       'app-region': 'no-drag', '-webkit-app-region': 'no-drag',
