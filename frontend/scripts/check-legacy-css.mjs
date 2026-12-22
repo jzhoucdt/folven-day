@@ -36,8 +36,12 @@ function isTransparentColorMix(value) {
   return parts.every(isZeroOrTransparent);
 }
 
-for (const name of readdirSync(dir).filter((file) => file.endsWith('.css'))) {
-  const root = postcss.parse(readFileSync(join(dir, name), 'utf8'));
+const cssFiles = readdirSync(dir).filter((file) => file.endsWith('.css'));
+const hasCascadeBump = [];
+for (const name of cssFiles) {
+  const raw = readFileSync(join(dir, name), 'utf8');
+  if (raw.includes(':not(#\\#)')) hasCascadeBump.push(name);
+  const root = postcss.parse(raw);
   let layers = 0, mixes = 0, covered = 0, custom = 0, supportsGuarded = 0, dvhTotal = 0;
   const bare = [];
   const transparentFallbacks = [];
@@ -110,6 +114,11 @@ for (const name of readdirSync(dir).filter((file) => file.endsWith('.css'))) {
   if (layers > 0 || bare.length > 0 || transparentFallbacks.length > 0 || whereSelectors.length > 0 || bareDvh.length > 0) {
     failed = true;
   }
+}
+
+if (hasCascadeBump.length > 0 && cssFiles.length > hasCascadeBump.length) {
+  console.error(`Split CSS cascade-layers mismatch: bumped=[${hasCascadeBump.join(', ')}], all=[${cssFiles.join(', ')}]`);
+  failed = true;
 }
 
 if (failed) {

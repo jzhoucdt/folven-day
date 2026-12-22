@@ -38,7 +38,7 @@ import { ProjectFormDialog } from './components/ProjectFormDialog';
 import { startTaskAttachmentUploads } from './features/tasks/taskFiles';
 import { taskRange } from './features/tasks/taskTiming';
 import { subscribeAndroidBack } from './native/androidBridge';
-import { isTauri, onDesktopTaskReminderOpen, sendNativeToast } from './native/tauriBridge';
+import { getWindowsTitlebarWindow, isTauri, onDesktopTaskReminderOpen, sendNativeToast } from './native/tauriBridge';
 import { APP_VERSION, checkLatestRelease, compareSemver, detectUpdatePlatform, dismissUpdate, downloadAndInstallUpdate, isUpdateDismissed, type ReleaseInfo } from './lib/appUpdater';
 import { deliverWebTaskReminder } from './native/webNotifications';
 import { VersionHintBanner } from './components/VersionHintBanner';
@@ -518,7 +518,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         onSetArchived={(id, archived) => { void data.setHabitArchived(id, archived).catch(report); }}
         onDeleteHabit={(id) => { void data.removeHabit(id).catch(report); }} isMobile={isMobile} />}
       {activeTab === 'stats' && <StatsView tasks={liveTasks} habits={habits} focusLogs={toFocusLogs(focus.sessions, records)}
-        customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile}
+        customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile} syncMode={syncMode} onNavigate={setActiveTab}
         savedCanvas={preferences.statsCanvas} onSaveCanvas={(canvas) => { void updatePreferences({ statsCanvas: canvas }).catch(report); }} />}
       {activeTab === 'settings' && <div className={`min-w-0 min-h-0 flex-1 h-full overflow-y-auto ${isMobile ? 'pb-[4.4rem]' : ''}`}>
         <SettingsView avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onChangeAvatar={handleChangeAvatarFile} onSignIn={setAuthServer} connected={connected}
@@ -982,17 +982,18 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             </aside>
           )}
 
-          <main id="workspace" tabIndex={-1} className="flex-1 flex min-w-0 min-h-0 h-full overflow-hidden">
+          <main id="workspace" tabIndex={-1} className="window-titlebar-workspace flex-1 flex min-w-0 min-h-0 h-full overflow-hidden">
             {workspaceView}
           </main>
         </div>
   );
+  const windowsTitlebar = !isMobile && Boolean(getWindowsTitlebarWindow());
   return (
-    <div className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
+    <div data-windows-titlebar={windowsTitlebar || undefined} className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
       <a href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById('workspace')?.focus(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-white focus:p-2 focus:text-[color:var(--text-primary)]">{t('app.nav.skip')}</a>
-      {!isMobile && <WindowControls />}
-      {(announcements.length > 0 || (connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt)) && <div className="shrink-0 grid gap-1.5 px-3 pt-2">
+      {windowsTitlebar && <WindowControls />}
+      {(announcements.length > 0 || (connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt)) && <div className="window-titlebar-banners shrink-0 grid gap-1.5 px-3 pt-2">
         {announcements.length > 0 && <AnnouncementBanner announcements={announcements} />}
         {connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt && <CloudSyncRestrictedBanner
           restriction={syncRestriction} serverBaseUrl={syncServerBaseUrl}

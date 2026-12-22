@@ -85,7 +85,9 @@ def safe_hash_equals(expected: str, actual: str) -> bool:
     return hmac.compare_digest(expected, actual)
 
 
-async def verify_pat(token: str, session: AsyncSession) -> McpToken | None:
+async def verify_pat(
+    token: str, session: AsyncSession, *, active_only: bool = True
+) -> McpToken | None:
     """Resolve a PAT by its public prefix and verify its full digest in constant time."""
     parts = token.split("_", 3)
     if (
@@ -95,9 +97,10 @@ async def verify_pat(token: str, session: AsyncSession) -> McpToken | None:
         or len(parts[3]) != 32
     ):
         return None
-    candidates = await session.scalars(
-        select(McpToken).where(McpToken.key_prefix == parts[2], McpToken.revoked_at.is_(None))
-    )
+    query = select(McpToken).where(McpToken.key_prefix == parts[2], McpToken.revoked_at.is_(None))
+    if active_only:
+        query = query.join(User, McpToken.user_id == User.id).where(User.is_active.is_(True))
+    candidates = await session.scalars(query)
     expected = hashlib.sha256(token.encode()).hexdigest()
     now = datetime.now(UTC)
     for row in candidates:
