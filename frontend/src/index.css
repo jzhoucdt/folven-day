@@ -330,3 +330,12 @@ input[type="range"].morandi-slider::-webkit-slider-thumb:hover {
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* Direction K brand marks: swap light/dark symbol assets cleanly without JS re-renders. */
+img.folven-mark-dark { display: none; }
+:root.dark img.folven-mark-light,
+.dark img.folven-mark-light,
+[data-theme="dark"] img.folven-mark-light { display: none; }
+:root.dark img.folven-mark-dark,
+.dark img.folven-mark-dark,
+[data-theme="dark"] img.folven-mark-dark { display: block; }

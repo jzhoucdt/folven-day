@@ -29,7 +29,14 @@ function normalizePayload(type: SyncEntityType, row: OwnedRow): OutboxEntry['pay
 export async function mergeLocalWorkspace(source: DailyOSDB, target: DailyOSDB, userId: string, workspace: string): Promise<boolean> {
   const types = entityTypes(source);
   const pendingMerge = await source.syncMeta.get('local-merge');
-  if (source !== target && pendingMerge?.mergeTarget && pendingMerge.mergeTarget !== workspace) return false;
+  if (source !== target && pendingMerge?.mergeTarget === workspace && pendingMerge.lastSeq > 0) {
+    const hasNewRows = await source.transaction('r', [...Object.values(source.entityTables), source.taskAttachmentUploads], async () => {
+      const rows = await Promise.all(types.map((type) => source.entityTable(type).toArray()));
+      return rows.some((entities) => entities.some((row) => row.version === 0 && matchesWorkspace(row as OwnedRow, workspace))) ||
+        await source.taskAttachmentUploads.filter((upload) => matchesWorkspace(upload, workspace)).count() > 0;
+    });
+    if (!hasNewRows) return true;
+  }
 
   const eligible = await source.transaction('r', [...Object.values(source.entityTables), source.outbox, source.taskAttachmentUploads], async () => {
     const [tables, entries, uploads] = await Promise.all([
@@ -51,8 +58,8 @@ export async function mergeLocalWorkspace(source: DailyOSDB, target: DailyOSDB, 
       !backup.outbox.every((entry) => isLocalOwner(mutationOwner(entry))) ||
       !(backup.taskAttachmentUploads ?? []).every((upload) => isLocalOwner(upload.userId))) return false;
 
-  const marker = { id: 'local-merge', lastSeq: 0, mergeTarget: workspace } as const;
-  // The source claim prevents an interrupted transfer from being retried into a different account.
+  const marker = { id: 'local-merge', lastSeq: 1, mergeTarget: workspace } as const;
+  // Keep the target transaction focused on account records and outbox entries.
   const allTables = (database: DailyOSDB) => [...Object.values(database.entityTables), database.outbox, database.syncMeta, database.taskAttachmentUploads];
 
   await target.transaction('rw', allTables(target), async () => {
@@ -103,7 +110,29 @@ export async function mergeLocalWorkspace(source: DailyOSDB, target: DailyOSDB, 
         await target.taskAttachmentUploads.put({ ...fields, userId, uploaded: undefined, error: undefined });
       }
     }
-    await target.syncMeta.put(marker);
+  });
+  // Mark copied guest rows after the account transaction succeeds. A later
+  // account can still receive newly-created unowned rows, while these rows
+  // remain ineligible for a second account merge.
+  await source.transaction('rw', [...Object.values(source.entityTables), source.taskAttachmentUploads, source.syncMeta], async () => {
+    for (const type of types) {
+      const candidates = (backup.entities[type] as OwnedRow[] | undefined)?.filter((row) =>
+        row.version === 0 && !row.deletedAt && matchesWorkspace(row, workspace)) ?? [];
+      const table = source.entityTable(type);
+      for (const row of candidates) {
+        const current = await table.get(row.id);
+        if (current?.version === 0 && current.updatedAt === row.updatedAt && matchesWorkspace(current as OwnedRow, workspace)) {
+          await table.update(row.id, { version: 1 });
+        }
+      }
+    }
+    for (const upload of backup.taskAttachmentUploads?.filter((entry) => matchesWorkspace(entry, workspace)) ?? []) {
+      const current = await source.taskAttachmentUploads.get(upload.id);
+      if (current && !current.offlineWorkspace) {
+        await source.taskAttachmentUploads.update(upload.id, { offlineWorkspace: workspace });
+      }
+    }
+    await source.syncMeta.put(marker);
   });
   return true;
 }

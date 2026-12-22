@@ -1,8 +1,24 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import postcss from 'postcss';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useI18nStore } from '../i18n';
 import { setTauriDesktopWindow } from '../native/tauriBridge';
 import { WindowControls } from './WindowControls';
+
+const windowControlsCss = postcss.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'window-controls.css'), 'utf8'));
+
+function declarationsFor(selector: string) {
+  const declarations: Record<string, string> = {};
+  windowControlsCss.walkRules((rule) => {
+    if (rule.selectors.includes(selector)) {
+      rule.walkDecls(({ prop, value }) => { declarations[prop] = value; });
+    }
+  });
+  return declarations;
+}
 
 describe('WindowControls', () => {
   beforeEach(() => useI18nStore.getState().setLanguage('zh-CN'));
@@ -49,23 +65,53 @@ describe('WindowControls', () => {
     };
     setTauriDesktopWindow(desktopWindow);
 
-    const { container, unmount } = render(<WindowControls />);
+    const { container, unmount } = render(<div data-windows-titlebar="true">
+      <WindowControls />
+      <main className="window-titlebar-workspace"><header className="window-titlebar-safe-header" /></main>
+    </div>);
     const chrome = container.querySelector('.window-titlebar-chrome');
     expect(chrome).not.toBeNull();
-    expect(chrome?.querySelector('span[data-tauri-drag-region]')).not.toBeNull();
+    const dragRegion = chrome!.querySelector('span[data-tauri-drag-region]')!;
+    const controls = chrome!.querySelector('.window-controls')!;
+    expect(dragRegion.parentElement).toBe(controls.parentElement);
+    expect(declarationsFor('.window-titlebar-chrome')).toMatchObject({
+      position: 'fixed', top: '0', left: '0', right: '0', height: '34px',
+      background: 'transparent', 'pointer-events': 'none', 'z-index': '50',
+    });
+    expect(declarationsFor('.window-titlebar-drag-region')).toMatchObject({
+      position: 'absolute', top: '0', left: '62px', 'pointer-events': 'auto',
+      right: 'var(--window-controls-width, 132px)', height: 'var(--window-drag-height, 34px)',
+      'touch-action': 'none',
+    });
+    expect(declarationsFor('.window-controls')).toMatchObject({
+      position: 'absolute', top: '0', right: '0', 'pointer-events': 'auto',
+    });
+    expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-workspace")['padding-top']).toBe('22px');
+    expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-safe-header")['padding-right']).toBe('calc(var(--window-controls-width) + 8px)');
     expect(chrome?.querySelectorAll('.window-controls button')).toHaveLength(3);
     expect(container.querySelector('[data-tauri-drag-region]')?.tagName).toBe('SPAN');
     expect(container.querySelector('[data-tauri-drag-region] button')).toBeNull();
     expect(screen.getByRole('group', { name: '窗口控制' })).toBeDefined();
 
-    fireEvent.click(screen.getByRole('button', { name: '最小化' }));
+    const minimize = screen.getByRole('button', { name: '最小化' });
+    const maximize = screen.getByRole('button', { name: '最大化' });
+    const close = screen.getByRole('button', { name: '关闭窗口' });
+    for (const button of [minimize, maximize, close]) {
+      expect(button.classList.contains('text-[color:var(--text-primary)]')).toBe(true);
+    }
+    for (const button of [minimize, maximize]) {
+      expect(button.classList.contains('hover:bg-[color:var(--surface-hover)]')).toBe(true);
+    }
+    expect(Array.from(close.classList)).toEqual(expect.arrayContaining(['hover:bg-[#C42B1C]', 'hover:text-white']));
+
+    fireEvent.click(minimize);
     expect(desktopWindow.minimize).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: '最大化' }));
+    fireEvent.click(maximize);
     expect(desktopWindow.toggleMaximize).toHaveBeenCalledOnce();
     await screen.findByRole('button', { name: '还原窗口' });
 
     await act(async () => { maximized = false; resize?.(); });
-    fireEvent.click(screen.getByRole('button', { name: '关闭窗口' }));
+    fireEvent.click(close);
     expect(desktopWindow.close).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: '最大化' })).toBeDefined();
     unmount();
