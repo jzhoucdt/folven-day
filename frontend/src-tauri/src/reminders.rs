@@ -186,7 +186,7 @@ fn ensure_reminder_window<R: Runtime>(
     }
 
     let window = WebviewWindowBuilder::new(app, REMINDER_LABEL, WebviewUrl::App(REMINDER_URL.into()))
-        .title(desktop_text(desktop_is_zh(app), "DailyOS 提醒", "DailyOS Reminders"))
+        .title(desktop_text(desktop_is_zh(app), "行板 · Folven Day 提醒", "Folven Day Reminders"))
         .decorations(false)
         .transparent(true)
         .always_on_top(true)

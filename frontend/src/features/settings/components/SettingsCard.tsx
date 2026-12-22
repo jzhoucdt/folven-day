@@ -10,7 +10,7 @@ export function SettingsCard({ id, icon: Icon, title, children }: {
 }) {
   const iconScale = useIconScale();
   return (
-    <section className={cardClass} aria-labelledby={title ? id : undefined}>
+    <section id={title ? undefined : id} className={cardClass} aria-labelledby={title ? id : undefined}>
       {title && (
         <div className='flex items-center gap-2.5'>
           {Icon && <span className={subtleIcon}><Icon size={17 * iconScale} aria-hidden /></span>}

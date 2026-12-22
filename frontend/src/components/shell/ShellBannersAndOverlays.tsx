@@ -48,7 +48,7 @@ export function ShellTopBanners({
   if (announcements.length === 0 && !showRestriction) return null;
 
   return (
-    <div className="shrink-0 grid gap-1.5 px-3 pt-2">
+    <div className="window-titlebar-banners shrink-0 grid gap-1.5 px-3 pt-2">
       {announcements.length > 0 && <AnnouncementBanner announcements={announcements} />}
       {showRestriction && syncRestriction && (
         <CloudSyncRestrictedBanner

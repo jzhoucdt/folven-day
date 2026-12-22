@@ -332,7 +332,7 @@ export function CalendarToolbar({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3.5 shrink-0">
+      <div className="window-titlebar-safe-header flex flex-wrap items-center justify-between gap-2.5 mb-3.5 shrink-0">
         <div className="flex items-center gap-3 min-w-0 shrink">
           <div className="flex min-w-0 items-center gap-2.5">
             <h1 className="text-22 font-semibold tracking-tight text-[color:var(--text-primary)] tabular-nums whitespace-nowrap">

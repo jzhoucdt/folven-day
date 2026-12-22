@@ -28,6 +28,7 @@ import { fileToAvatarDataUrl, readLocalAvatar, writeLocalAvatar } from './lib/av
 import type { CloudSyncRestriction } from './lib/serverActionError';
 import { useActiveAnnouncements } from './lib/useActiveAnnouncements';
 import { useCloseTopOverlay } from './lib/useCloseTopOverlay';
+import { getWindowsTitlebarWindow } from './native/tauriBridge';
 import { apiClient, db, deleteEntity, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncEngine, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
 import { hasRevocationNotice, subscribeRevocationNotice } from './sessionLifecycle';
 import { useSyncStatus } from './storage/useSyncStatus';
@@ -416,11 +417,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     </>
   );
 
+  const windowsTitlebar = !isMobile && Boolean(getWindowsTitlebarWindow());
   return (
-    <div className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
+    <div data-windows-titlebar={windowsTitlebar || undefined} className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
       <a href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById('workspace')?.focus(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-white focus:p-2 focus:text-[color:var(--text-primary)]">{t('app.nav.skip')}</a>
-      {!isMobile && <WindowControls />}
+      {windowsTitlebar && <WindowControls />}
       <ShellTopBanners
         announcements={announcements}
         connected={connected}
@@ -503,7 +505,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             onCommitProjectOrder={commitProjectOrder}
             onCommitTagOrder={commitTagOrder}
           />
-          <main id="workspace" tabIndex={-1} className="flex-1 flex min-w-0 min-h-0 h-full overflow-hidden">
+          <main id="workspace" tabIndex={-1} className="window-titlebar-workspace flex-1 flex min-w-0 min-h-0 h-full overflow-hidden">
             {workspaceView}
           </main>
         </div>
