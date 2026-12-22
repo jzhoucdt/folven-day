@@ -71,9 +71,10 @@ describe('WindowControls', () => {
     </div>);
     const chrome = container.querySelector('.window-titlebar-chrome');
     expect(chrome).not.toBeNull();
-    const dragRegion = chrome!.querySelector('span[data-tauri-drag-region]')!;
+    const dragRegion = chrome!.querySelector('.window-titlebar-drag-region')!;
     const controls = chrome!.querySelector('.window-controls')!;
     expect(dragRegion.parentElement).toBe(controls.parentElement);
+    expect(container.querySelector('[data-tauri-drag-region]')).toBeNull();
     expect(declarationsFor('.window-titlebar-chrome')).toMatchObject({
       position: 'fixed', top: '0', left: '0', right: '0', height: 'var(--window-drag-height, 34px)',
       background: 'transparent', 'pointer-events': 'none', 'z-index': '50',
@@ -81,7 +82,7 @@ describe('WindowControls', () => {
     expect(declarationsFor('.window-titlebar-drag-region')).toMatchObject({
       position: 'absolute', top: '0', left: '62px', 'pointer-events': 'auto',
       right: 'var(--window-controls-width, 132px)', height: 'var(--window-drag-height, 34px)',
-      'touch-action': 'none',
+      'touch-action': 'none', 'app-region': 'drag', '-webkit-app-region': 'drag',
     });
     expect(declarationsFor('.window-controls')).toMatchObject({
       position: 'absolute', top: '0', right: '0', 'pointer-events': 'auto',
@@ -90,11 +91,18 @@ describe('WindowControls', () => {
     for (const area of ['workspace', 'banners']) {
       expect(declarationsFor(`[data-windows-titlebar='true'] .window-titlebar-${area}`)['padding-top']).toBe('var(--window-drag-height)');
     }
-    expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-sidebar-actions > button")['z-index']).toBe('51');
+    expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-sidebar-actions > button")).toMatchObject({
+      'app-region': 'no-drag', '-webkit-app-region': 'no-drag',
+    });
+    expect(declarationsFor('.window-controls')).toMatchObject({
+      'app-region': 'no-drag', '-webkit-app-region': 'no-drag',
+    });
+    expect(declarationsFor('.window-controls button')).toMatchObject({
+      height: 'var(--window-drag-height, 34px)', 'app-region': 'no-drag', '-webkit-app-region': 'no-drag',
+    });
     expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-safe-header")['padding-right']).toBe('calc(var(--window-controls-width) + 8px)');
     expect(chrome?.querySelectorAll('.window-controls button')).toHaveLength(3);
-    expect(container.querySelector('[data-tauri-drag-region]')?.tagName).toBe('SPAN');
-    expect(container.querySelector('[data-tauri-drag-region] button')).toBeNull();
+    expect(container.querySelector('[data-tauri-drag-region]')).toBeNull();
     expect(screen.getByRole('group', { name: '窗口控制' })).toBeDefined();
 
     const minimize = screen.getByRole('button', { name: '最小化' });
@@ -122,7 +130,7 @@ describe('WindowControls', () => {
     await waitFor(() => expect(unlisten).toHaveBeenCalledOnce());
   });
 
-  function renderDragRegion() {
+  it.each(['mouse', 'pen', 'touch'])('does not invoke Tauri drag IPC for %s pointer events', () => {
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
     vi.stubGlobal('__TAURI_INTERNALS__', { invoke: vi.fn() });
     const startDragging = vi.fn().mockResolvedValue(undefined);
@@ -133,38 +141,12 @@ describe('WindowControls', () => {
       onResized: vi.fn().mockResolvedValue(() => undefined),
     });
     const { container } = render(<WindowControls />);
-    const region = container.querySelector('[data-tauri-drag-region]')!;
-    return { region, startDragging, toggleMaximize };
-  }
-
-  it('leaves mouse drag and double-click exclusively to Tauri', () => {
-    const { region, startDragging, toggleMaximize } = renderDragRegion();
-    expect(fireEvent.pointerDown(region, { pointerType: 'mouse', isPrimary: true, button: 0 })).toBe(true);
+    const region = container.querySelector('.window-titlebar-drag-region')!;
+    fireEvent.pointerDown(region, { pointerType: 'mouse', isPrimary: true, button: 0 });
+    fireEvent.pointerDown(region, { pointerType: 'pen', isPrimary: true, button: 0 });
+    fireEvent.pointerDown(region, { pointerType: 'touch', isPrimary: true, button: 0 });
     fireEvent.doubleClick(region);
     expect(startDragging).not.toHaveBeenCalled();
     expect(toggleMaximize).not.toHaveBeenCalled();
-  });
-
-  it.each(['pen', 'touch'])('cancels compatibility mousedown and starts one %s drag', (pointerType) => {
-    const { region, startDragging } = renderDragRegion();
-    expect(fireEvent.pointerDown(region, { pointerType, isPrimary: true, button: 0 })).toBe(false);
-    expect(startDragging).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    { isPrimary: false, button: 0 },
-    { isPrimary: true, button: 2 },
-  ])('ignores pen presses with isPrimary=$isPrimary and button=$button', (options) => {
-    const { region, startDragging } = renderDragRegion();
-    expect(fireEvent.pointerDown(region, { pointerType: 'pen', ...options })).toBe(true);
-    expect(startDragging).not.toHaveBeenCalled();
-  });
-
-  it('does not intercept presses on descendants of interactive controls', () => {
-    const { region, startDragging } = renderDragRegion();
-    const icon = document.createElement('span');
-    region.appendChild(document.createElement('button')).appendChild(icon);
-    expect(fireEvent.pointerDown(icon, { pointerType: 'pen', isPrimary: true, button: 0 })).toBe(true);
-    expect(startDragging).not.toHaveBeenCalled();
   });
 });

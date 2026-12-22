@@ -47,27 +47,9 @@ export function WindowControls() {
   const maximize = t(maximized ? 'window.restore' : 'window.maximize');
   const close = t('window.close');
 
-  const interactiveDragTarget = 'button, a, input, select, textarea, [role="button"], [data-no-drag]';
-  const startDrag = (event: React.PointerEvent<HTMLSpanElement>) => {
-    if (event.pointerType === 'mouse' || !event.isPrimary || event.button !== 0) return;
-    const target = event.target instanceof Element
-      ? event.target
-      : (event.target as Node | null)?.parentElement;
-    if (target?.closest?.(interactiveDragTarget)) return;
-    event.preventDefault();
-    if (typeof desktopWindow.startDragging === 'function') {
-      run(desktopWindow.startDragging());
-    }
-  };
-
   return (
     <div className="window-titlebar-chrome">
-      <span
-        className="window-titlebar-drag-region"
-        data-tauri-drag-region
-        aria-hidden="true"
-        onPointerDown={startDrag}
-      />
+      <span className="window-titlebar-drag-region" aria-hidden="true" />
       <div className="window-controls" role="group" aria-label={t('window.controls')}>
         <button type="button" className={standardButton} title={minimize} aria-label={minimize} onClick={() => run(desktopWindow.minimize())}>
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10" /></svg>
