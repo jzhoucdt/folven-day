@@ -1,11 +1,15 @@
-.safe-offline-dialog {
+dialog.safe-offline-dialog[open] {
   position: fixed;
-  inset: 0;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
   box-sizing: border-box;
   width: min(540px, 100vw);
   max-height: calc(100vh - 16px);
   max-height: calc(100dvh - 16px);
-  margin: auto;
+  margin: 0;
   padding: 16px;
   border: 0;
   background: transparent;
