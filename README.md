@@ -205,7 +205,7 @@ Try the public beta of [**Folven Canvas**](https://github.com/jzhoucdt/folven-ca
 
 ## Community and Acknowledgements
 
-Thank you to the LINUX DO community for trying Folven Day and taking the time to tell us how it fits into your day. And thank you to the open-source maintainers whose work across web, backend, desktop, Android, and CLI tooling makes this project possible — see [Third-party notices](THIRD_PARTY_NOTICES.md) for the full list and license texts.
+Thank you to the LINUX DO community for trying Folven Day and taking the time to tell us how it fits into your day. And thank you to the open-source maintainers whose work across web, backend, desktop, Android, and CLI tooling makes this project possible — see [Acknowledgements](ACKNOWLEDGEMENTS.md) for how they helped and [Third-party notices](THIRD_PARTY_NOTICES.md) for the full list and license texts.
 
 <p align="center">
     <a href="https://linux.do">
@@ -216,7 +216,7 @@ Thank you to the LINUX DO community for trying Folven Day and taking the time to
 
 Folven Day is open source under [GNU AGPL-3.0](LICENSE).
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Acknowledgements](ACKNOWLEDGEMENTS.md)
 
 Project operator: 折跃（南京）科技有限公司 (Zheyue (Nanjing) Technology Co., Ltd.)  
 Special thanks: 杰鸣（杭州）科技有限公司 for technical and financial support.
