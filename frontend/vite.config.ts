@@ -10,6 +10,7 @@ import { inlineThemeBoot } from './vite.themeBoot.ts';
 
 function offlineShell(): Plugin {
   const publicAssets = [
+    'theme-boot.css', 'theme-boot.js', 'boot-error.js',
     'manifest.webmanifest', 'favicon.ico', 'icons/png/folven-day/192.png', 'icons/png/folven-day/512.png',
     'icons/folven-day-favicon-light.svg', 'icons/folven-day-favicon-dark.svg',
     'icons/folven-day-ceramic.svg', 'icons/folven-canvas-ceramic.svg', 'icons/folven-mark-ceramic.svg',
