@@ -11,7 +11,7 @@ from app.api.crud_helpers import create_row, dump_model, owned, update_row
 from app.api.deps import get_current_user
 from app.db.models import Habit, HabitCheckin
 from app.db.session import get_session
-from app.services.sync_engine import commit_entity, find_habit_checkin, habit_checkin_id
+from app.services.sync_engine import commit_entity, find_habit_checkin, find_or_prepare_habit_checkin
 
 router = APIRouter(prefix="/habits", tags=["habits"])
 
@@ -70,14 +70,7 @@ async def checkin(habit_id: UUID, data: dict[str, Any], user=Depends(get_current
         existing.version += 1
         await commit_entity(db, existing)
         return dump_model(existing)
-    checkin_id = habit_checkin_id(habit.id, checkin_date)
-    row = await db.get(HabitCheckin, checkin_id)
-    if row is None:
-        row = HabitCheckin(id=checkin_id, user_id=user_id, habit_id=habit.id, checkin_date=checkin_date)
-        db.add(row)
-    else:
-        row.deleted_at = None
-        row.version += 1
+    row = await find_or_prepare_habit_checkin(db, user_id, habit.id, checkin_date)
     row.timezone, row.count, row.note = timezone.key, count or 1, data.get("note")
     await commit_entity(db, row)
     return dump_model(row)

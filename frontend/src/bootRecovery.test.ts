@@ -9,9 +9,8 @@ const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function extractPreBootScript(): string {
   const html = readFileSync(resolve(frontendRoot, 'index.html'), 'utf8');
-  const match = html.match(/<script>\s*([\s\S]*?)<\/script>/);
-  if (!match?.[1]) throw new Error('Pre-boot inline script not found in frontend/index.html');
-  return match[1];
+  expect(html).toContain('<script src="/boot-error.js"></script>');
+  return readFileSync(resolve(frontendRoot, 'public/boot-error.js'), 'utf8');
 }
 
 afterEach(() => {
