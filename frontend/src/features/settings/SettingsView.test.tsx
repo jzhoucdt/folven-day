@@ -24,6 +24,7 @@ vi.mock('../../sessionLifecycle', () => ({
   completeLogout: vi.fn(),
   flushPendingOutbox: vi.fn(),
   getPendingOutboxCount: async () => 2,
+  getPendingSyncCounts: async () => ({ outboxCount: 2, attachmentUploadCount: 0 }),
   getLocalTaskCount: async () => 12,
 }));
 vi.mock('../../runtime', () => ({

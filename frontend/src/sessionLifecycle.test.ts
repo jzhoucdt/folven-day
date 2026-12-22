@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   userId: 'account-a' as string | undefined,
-  setTokens: vi.fn(), revokeSession: vi.fn(async () => undefined),
+  setTokens: vi.fn(), setBaseUrl: vi.fn(), revokeSession: vi.fn(async () => undefined),
   stop: vi.fn(), start: vi.fn(), syncNow: vi.fn(), pushOutbox: vi.fn(async () => undefined),
   dbClose: vi.fn(), dbDelete: vi.fn(async () => undefined), dbOpen: vi.fn(async () => undefined),
   outboxEntries: [] as { entityType: string; entityId: string; status: string }[],
+  attachmentUploads: [] as { id: string; userId: string; uploaded?: unknown }[],
   entityRows: new Map<string, { userId?: string; version?: number; id?: string }>(),
   safetyBackup: vi.fn(async (options: { reason: string }) => ({
     id: 'backup-owner-switch', createdAt: new Date().toISOString(), reason: options.reason,
@@ -21,6 +22,7 @@ vi.mock('./lib/apiClient', () => ({
     getSessionId: () => 'session-a',
     getAccessToken: () => mocks.userId ? 'token' : undefined,
     setTokens: mocks.setTokens.mockImplementation((tokens) => { mocks.userId = tokens?.userId; }),
+    setBaseUrl: mocks.setBaseUrl,
     revokeSession: mocks.revokeSession,
     subscribeRevocation: () => () => undefined,
   },
@@ -39,7 +41,7 @@ vi.mock('./storage/db', () => {
     },
     entityTable: () => ({ get: async (id: string) => mocks.entityRows.get(id) }),
     syncMeta: { put: vi.fn() },
-    taskAttachmentUploads: { where: () => ({ equals: () => ({ toArray: async () => [] }) }) },
+    taskAttachmentUploads: { where: () => ({ equals: (userId: string) => ({ toArray: async () => mocks.attachmentUploads.filter((upload) => upload.userId === userId) }) }) },
   };
   return { getDb: () => db, getPreviousAccountDb: () => undefined, syncWorkspaceDatabase: () => db, localWorkspaceDb: db };
 });
@@ -64,11 +66,13 @@ describe('session lifecycle', () => {
     vi.resetModules();
     mocks.userId = 'account-a';
     mocks.setTokens.mockClear();
+    mocks.setBaseUrl.mockClear();
     mocks.revokeSession.mockClear();
     mocks.dbClose.mockClear();
     mocks.dbDelete.mockClear();
     mocks.dbOpen.mockClear();
     mocks.outboxEntries = [];
+    mocks.attachmentUploads = [];
     mocks.entityRows.clear();
     mocks.safetyBackup.mockClear();
     localStorage.clear();
@@ -99,6 +103,27 @@ describe('session lifecycle', () => {
     await expect(lifecycle.getPendingOutboxCount()).resolves.toBe(3);
     await expect(lifecycle.flushPendingOutbox()).rejects.toThrow('could not be synchronized');
     expect(mocks.pushOutbox).toHaveBeenCalledOnce();
+  });
+
+  it('counts current-user attachment uploads without uploaded metadata and ignores other users or uploaded files', async () => {
+    mocks.attachmentUploads = [
+      { id: 'pending-a', userId: 'account-a' },
+      { id: 'pending-b', userId: 'account-b' },
+      { id: 'uploaded-a', userId: 'account-a', uploaded: { id: 'remote-file' } },
+    ];
+    mocks.outboxEntries = [{ entityType: 'task', entityId: 'a1', status: 'pending' }];
+    mocks.entityRows.set('a1', { userId: 'account-a' });
+    const lifecycle = await import('./sessionLifecycle');
+    await expect(lifecycle.getPendingSyncCounts()).resolves.toEqual({ outboxCount: 1, attachmentUploadCount: 1 });
+  });
+
+  it('clears the session and stops sync for a server switch while retaining account IndexedDB', async () => {
+    const lifecycle = await import('./sessionLifecycle');
+    lifecycle.disconnectForServerSwitch('https://server-b.example.test');
+    expect(mocks.stop).toHaveBeenCalledOnce();
+    expect(mocks.setTokens).toHaveBeenCalledWith(null);
+    expect(mocks.setBaseUrl).toHaveBeenCalledWith('https://server-b.example.test');
+    expect(mocks.dbDelete).not.toHaveBeenCalled();
   });
 
   it('does not report an offline pending outbox as flushed', async () => {
