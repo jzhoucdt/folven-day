@@ -65,6 +65,11 @@
   background: var(--surface);
 }
 
+.suite-switcher img {
+  padding: 4px;
+  object-fit: contain;
+}
+
 .suite-switcher-initial {
   display: grid;
   width: 30px;

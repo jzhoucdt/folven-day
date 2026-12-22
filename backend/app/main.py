@@ -26,6 +26,7 @@ from app.api.v1.tags import router as tags_router
 from app.api.v1.tasks import router as tasks_router
 from app.api.v1.ws import router as ws_router
 from app.core.config import CorsSettings, Settings
+from app.core.gzip_compression import SelectiveGZipMiddleware
 from app.db.session import create_db_engine
 from app.mcp_server.asgi import create_mcp_asgi_app
 from app.services.password_login import PasswordLoginLimiter
@@ -103,12 +104,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             async with mcp_asgi_app.lifespan():
                 yield
         finally:
+            await hub.shutdown()
             await engine.dispose()
 
     application = FastAPI(title="DailyOS API", version=APP_VERSION, lifespan=lifespan)
     cors_origins = (
         settings.cors_origins if settings is not None else CorsSettings().cors_origins
     )
+    application.add_middleware(SelectiveGZipMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,

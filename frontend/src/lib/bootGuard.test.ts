@@ -5,12 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const indexHtml = readFileSync(resolve(frontendRoot, 'index.html'), 'utf8');
-
-function extractInlineBootScript(html: string): string {
-  const match = html.match(/<script>\s*([\s\S]*?)\s*<\/script>/);
-  if (!match?.[1]) throw new Error('Inline boot script not found in frontend/index.html');
-  return match[1];
-}
+const bootErrorScript = readFileSync(resolve(frontendRoot, 'public/boot-error.js'), 'utf8');
 
 describe('index.html pre-boot guard and noscript fallback', () => {
   afterEach(() => {
@@ -25,20 +20,23 @@ describe('index.html pre-boot guard and noscript fallback', () => {
     expect(indexHtml).toContain('JavaScript is required');
   });
 
-  it('keeps the inline pre-boot error guard strict ES5', () => {
-    const script = extractInlineBootScript(indexHtml);
-    expect(script).not.toMatch(/\b(const|let)\b/);
-    expect(script).not.toContain('=>');
-    expect(script).not.toContain('?.');
-    expect(script).not.toContain('??');
-    expect(script).not.toMatch(/catch\s*\{/);
+  it('loads the pre-boot error guard from external /boot-error.js without inline scripts', () => {
+    expect(indexHtml).toContain('<script src="/boot-error.js"></script>');
+    expect(indexHtml).not.toMatch(/<script(?:\s+[^>]*)?>\s*[^<\s]/);
+  });
+
+  it('keeps the pre-boot error guard strict ES5', () => {
+    expect(bootErrorScript).not.toMatch(/\b(const|let)\b/);
+    expect(bootErrorScript).not.toContain('=>');
+    expect(bootErrorScript).not.toContain('?.');
+    expect(bootErrorScript).not.toContain('??');
+    expect(bootErrorScript).not.toMatch(/catch\s*\{/);
   });
 
   it('shows the pre-boot error card and removes it when __DAILYOS_BOOT_SUCCEEDED__ is called', () => {
     document.body.innerHTML = '<div id="root"></div>';
-    const script = extractInlineBootScript(indexHtml);
     // Execute the ES5 IIFE in the jsdom window
-    window.eval(script);
+    window.eval(bootErrorScript);
 
     expect(typeof window.__DAILYOS_SHOW_BOOT_ERROR__).toBe('function');
     expect(typeof window.__DAILYOS_BOOT_SUCCEEDED__).toBe('function');
