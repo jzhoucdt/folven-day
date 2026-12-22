@@ -54,6 +54,16 @@ body:has(dialog.auth-dialog[data-cloud-captcha])::after {
   background: rgba(10, 10, 10, 0.24);
 }
 
+[data-windows-titlebar='true']:has(.auth-backdrop) .window-titlebar-chrome {
+  z-index: 1001;
+}
+
+[data-windows-titlebar='true'] dialog.auth-dialog[open] {
+  top: calc(50% + var(--window-drag-height) / 2);
+  max-height: calc(100vh - var(--window-drag-height) - 2rem);
+  max-height: calc(100dvh - var(--window-drag-height) - 2rem);
+}
+
 dialog.auth-dialog[open] {
   position: fixed;
   top: 50%;

@@ -8,7 +8,7 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 34px;
+  height: var(--window-drag-height, 34px);
   background: transparent;
   pointer-events: none;
   user-select: none;
@@ -36,7 +36,16 @@
 /* Reserve the top drag strip cleanly inside the canvas while keeping both sidebars flush. */
 [data-windows-titlebar='true'] .window-titlebar-workspace,
 [data-windows-titlebar='true'] .window-titlebar-banners {
-  padding-top: 22px;
+  padding-top: var(--window-drag-height);
+}
+
+[data-windows-titlebar='true'] .window-titlebar-sidebar-actions > button {
+  z-index: 51;
+  border-radius: 4px;
+}
+
+[data-windows-titlebar='true'] .window-titlebar-sidebar-actions > button > * {
+  pointer-events: none;
 }
 
 [data-windows-titlebar='true'] .window-titlebar-safe-header,

@@ -49,15 +49,15 @@ export function WindowControls() {
 
   const interactiveDragTarget = 'button, a, input, select, textarea, [role="button"], [data-no-drag]';
   const startDrag = (event: React.PointerEvent<HTMLSpanElement>) => {
-    if (!event.isPrimary || event.button !== 0) return;
-    if ((event.target as Element | null)?.closest?.(interactiveDragTarget)) return;
+    if (event.pointerType === 'mouse' || !event.isPrimary || event.button !== 0) return;
+    const target = event.target instanceof Element
+      ? event.target
+      : (event.target as Node | null)?.parentElement;
+    if (target?.closest?.(interactiveDragTarget)) return;
+    event.preventDefault();
     if (typeof desktopWindow.startDragging === 'function') {
       run(desktopWindow.startDragging());
     }
-  };
-  const toggleMaximizeOnDoubleClick = (event: React.MouseEvent<HTMLSpanElement>) => {
-    if ((event.target as Element | null)?.closest?.(interactiveDragTarget)) return;
-    run(desktopWindow.toggleMaximize());
   };
 
   return (
@@ -67,7 +67,6 @@ export function WindowControls() {
         data-tauri-drag-region
         aria-hidden="true"
         onPointerDown={startDrag}
-        onDoubleClick={toggleMaximizeOnDoubleClick}
       />
       <div className="window-controls" role="group" aria-label={t('window.controls')}>
         <button type="button" className={standardButton} title={minimize} aria-label={minimize} onClick={() => run(desktopWindow.minimize())}>

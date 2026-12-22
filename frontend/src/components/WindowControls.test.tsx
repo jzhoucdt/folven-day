@@ -75,7 +75,7 @@ describe('WindowControls', () => {
     const controls = chrome!.querySelector('.window-controls')!;
     expect(dragRegion.parentElement).toBe(controls.parentElement);
     expect(declarationsFor('.window-titlebar-chrome')).toMatchObject({
-      position: 'fixed', top: '0', left: '0', right: '0', height: '34px',
+      position: 'fixed', top: '0', left: '0', right: '0', height: 'var(--window-drag-height, 34px)',
       background: 'transparent', 'pointer-events': 'none', 'z-index': '50',
     });
     expect(declarationsFor('.window-titlebar-drag-region')).toMatchObject({
@@ -86,7 +86,11 @@ describe('WindowControls', () => {
     expect(declarationsFor('.window-controls')).toMatchObject({
       position: 'absolute', top: '0', right: '0', 'pointer-events': 'auto',
     });
-    expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-workspace")['padding-top']).toBe('22px');
+    expect(declarationsFor("[data-windows-titlebar='true']")['--window-drag-height']).toBe('34px');
+    for (const area of ['workspace', 'banners']) {
+      expect(declarationsFor(`[data-windows-titlebar='true'] .window-titlebar-${area}`)['padding-top']).toBe('var(--window-drag-height)');
+    }
+    expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-sidebar-actions > button")['z-index']).toBe('51');
     expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-safe-header")['padding-right']).toBe('calc(var(--window-controls-width) + 8px)');
     expect(chrome?.querySelectorAll('.window-controls button')).toHaveLength(3);
     expect(container.querySelector('[data-tauri-drag-region]')?.tagName).toBe('SPAN');
@@ -116,5 +120,51 @@ describe('WindowControls', () => {
     expect(screen.getByRole('button', { name: '最大化' })).toBeDefined();
     unmount();
     await waitFor(() => expect(unlisten).toHaveBeenCalledOnce());
+  });
+
+  function renderDragRegion() {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke: vi.fn() });
+    const startDragging = vi.fn().mockResolvedValue(undefined);
+    const toggleMaximize = vi.fn().mockResolvedValue(undefined);
+    setTauriDesktopWindow({
+      minimize: vi.fn(), close: vi.fn(), startDragging, toggleMaximize,
+      isMaximized: vi.fn().mockResolvedValue(false),
+      onResized: vi.fn().mockResolvedValue(() => undefined),
+    });
+    const { container } = render(<WindowControls />);
+    const region = container.querySelector('[data-tauri-drag-region]')!;
+    return { region, startDragging, toggleMaximize };
+  }
+
+  it('leaves mouse drag and double-click exclusively to Tauri', () => {
+    const { region, startDragging, toggleMaximize } = renderDragRegion();
+    expect(fireEvent.pointerDown(region, { pointerType: 'mouse', isPrimary: true, button: 0 })).toBe(true);
+    fireEvent.doubleClick(region);
+    expect(startDragging).not.toHaveBeenCalled();
+    expect(toggleMaximize).not.toHaveBeenCalled();
+  });
+
+  it.each(['pen', 'touch'])('cancels compatibility mousedown and starts one %s drag', (pointerType) => {
+    const { region, startDragging } = renderDragRegion();
+    expect(fireEvent.pointerDown(region, { pointerType, isPrimary: true, button: 0 })).toBe(false);
+    expect(startDragging).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { isPrimary: false, button: 0 },
+    { isPrimary: true, button: 2 },
+  ])('ignores pen presses with isPrimary=$isPrimary and button=$button', (options) => {
+    const { region, startDragging } = renderDragRegion();
+    expect(fireEvent.pointerDown(region, { pointerType: 'pen', ...options })).toBe(true);
+    expect(startDragging).not.toHaveBeenCalled();
+  });
+
+  it('does not intercept presses on descendants of interactive controls', () => {
+    const { region, startDragging } = renderDragRegion();
+    const icon = document.createElement('span');
+    region.appendChild(document.createElement('button')).appendChild(icon);
+    expect(fireEvent.pointerDown(icon, { pointerType: 'pen', isPrimary: true, button: 0 })).toBe(true);
+    expect(startDragging).not.toHaveBeenCalled();
   });
 });
