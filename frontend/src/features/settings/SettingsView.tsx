@@ -53,7 +53,7 @@ export function SettingsView({ avatarUrl, avatarCustom, onChangeAvatar, navigati
       onBack={nav.back} onUpdateFound={setUpdateVersion} onSignIn={onSignIn} />
   );
   const title = (
-    <header className='mb-5 flex shrink-0 items-center gap-1'>
+    <header className='window-titlebar-safe-header mb-5 flex shrink-0 items-center gap-1'>
       {!nav.isWide && navigation?.backToPrevious && <SettingsBackButton label={t('app.nav.back')} onBack={navigation.backToPrevious} />}
       <h1 className='text-22 font-semibold tracking-tight text-[color:var(--text-primary)]'>{t('settings.title')}</h1>
     </header>

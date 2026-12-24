@@ -34,5 +34,33 @@ describe('local workspace merge', () => {
     expect(await target.outbox.filter((entry) => entry.entityId === taskId).count()).toBe(1);
     expect(await target.outbox.where('status').equals('pending').count()).toBe(1);
     expect(await getLatestLocalSafetyBackup()).toMatchObject({ reason: 'local-merge', nextOwnerUserId: 'cloud-user' });
+    expect(await source.syncMeta.get('local-merge')).toMatchObject({ mergeTarget: '["https://cloud.example/", "cloud-user"]' });
+    expect(await target.syncMeta.get('local-merge')).toBeUndefined();
+  });
+
+  it('allows new unowned local rows into another account and skips rows owned by the previous workspace', async () => {
+    source = new DailyOSDB(`DailyOSDB-local-merge-source-${crypto.randomUUID()}`);
+    target = new DailyOSDB(`DailyOSDB-local-merge-target-${crypto.randomUUID()}`);
+    const workspaceA = '["https://server-a.example/", "account-a"]';
+    const workspaceB = '["https://server-b.example/", "account-b"]';
+    const baseTask = {
+      userId: LOCAL_USER_ID, version: 0, createdAt: '2026-12-20T00:00:00Z', updatedAt: '2026-12-20T00:00:00Z', deletedAt: null,
+      projectId: null, content: null, priority: 0 as const, status: 'todo' as const, isAllDay: true,
+      startAt: null, endAt: null, dueAt: null, completedAt: null, timezone: null, rrule: null, tagIds: [], reminderOffsets: [], sortOrder: 0,
+    };
+    await source.tasks.put({ ...baseTask, id: 'account-a-task', title: 'Account A task', offlineWorkspace: workspaceA } as typeof baseTask & { id: string; title: string; offlineWorkspace: string });
+    await source.syncMeta.put({ id: 'local-merge', lastSeq: 0, mergeTarget: workspaceA });
+
+    expect(await mergeLocalWorkspace(source, target, 'account-b', workspaceB)).toBe(false);
+
+    await source.tasks.put({ ...baseTask, id: 'new-local-task', title: 'Created after sign out' });
+    expect(await mergeLocalWorkspace(source, target, 'account-b', workspaceB)).toBe(true);
+
+    expect(await target.tasks.get('new-local-task')).toMatchObject({ userId: 'account-b', title: 'Created after sign out', version: 0 });
+    expect(await target.tasks.get('account-a-task')).toBeUndefined();
+    expect(await target.outbox.filter((entry) => entry.entityId === 'new-local-task').count()).toBe(1);
+    expect(await source.tasks.get('new-local-task')).toMatchObject({ version: 1 });
+    expect(await source.syncMeta.get('local-merge')).toMatchObject({ mergeTarget: workspaceB });
+    expect(await target.syncMeta.get('local-merge')).toBeUndefined();
   });
 });
