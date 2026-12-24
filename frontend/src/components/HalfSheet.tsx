@@ -37,6 +37,7 @@ interface Drag {
 const spring = { type: 'spring', stiffness: 420, damping: 32 } as const;
 const mobileQuery = '(width < 768px)';
 const viewportHeight = () => window.visualViewport?.height ?? (document.documentElement.clientHeight || window.innerHeight);
+const viewportHeightUnit = () => (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('height', '100dvh') ? 'dvh' : 'vh');
 
 function hasScrolledAncestor(target: EventTarget | null, container: HTMLElement) {
   let element = target instanceof Element ? target : container;
@@ -68,7 +69,8 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
   const skipClick = useRef(false);
   const animation = useRef<{ stop: () => void } | null>(null);
   const extra = useMotionValue(0);
-  const height = useTransform(extra, (delta) => `calc(52dvh + ${Math.max(0, delta)}px)`);
+  const vhUnit = viewportHeightUnit();
+  const height = useTransform(extra, (delta) => `calc(52${vhUnit} + ${Math.max(0, delta)}px)`);
   const bottom = useTransform(extra, (delta) => Math.min(0, delta));
   const bottomPlacement = compact || placement === 'bottom';
 
@@ -245,7 +247,7 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
         : 'inset-y-0 right-0 w-[min(30rem,calc(100vw-3rem))] rounded-tl-2xl'} ${className ?? ''}`}
       initial={reduced ? false : offscreen} animate={{ x: 0, y: 0, opacity: 1, scale: 1 }} exit={reduced ? { opacity: 0 } : offscreen}
       transition={reduced ? { duration: 0 } : spring}
-      style={compact ? { height, bottom } : centered ? undefined : bottomPlacement ? { height: 'min(82dvh, 740px)' } : undefined}>
+      style={compact ? { height, bottom } : centered ? undefined : bottomPlacement ? { height: `min(82${vhUnit}, 740px)` } : undefined}>
       {compact && <button type="button" className="grid min-h-7 w-full shrink-0 touch-none place-items-center active:scale-[0.97]"
         aria-label={expanded ? t('tasks.collapseDetails') : t('tasks.expandDetails')} aria-expanded={expanded}
         onClick={(event) => { if (!skipClick.current || event.detail === 0) settle(!expanded); }}
