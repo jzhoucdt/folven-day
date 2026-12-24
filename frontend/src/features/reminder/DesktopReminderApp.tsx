@@ -138,9 +138,13 @@ export function DesktopReminderApp() {
       }).catch(() => undefined);
     };
     report();
-    const observer = new ResizeObserver(report);
-    observer.observe(root);
-    return () => { active = false; observer.disconnect(); };
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(report);
+      observer.observe(root);
+      return () => { active = false; observer.disconnect(); };
+    }
+    window.addEventListener('resize', report);
+    return () => { active = false; window.removeEventListener('resize', report); };
   }, [cardCount]);
 
   const runAction = (payload: ReminderCardPayload, action: ReminderCardAction, minutes?: number) => {

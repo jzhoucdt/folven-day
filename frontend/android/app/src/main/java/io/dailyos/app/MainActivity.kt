@@ -2,6 +2,8 @@ package io.dailyos.app
 
 import android.Manifest
 import android.app.AlarmManager
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -9,9 +11,11 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebViewCompat
 import com.getcapacitor.BridgeActivity
 
 class MainActivity : BridgeActivity() {
@@ -83,6 +87,8 @@ class MainActivity : BridgeActivity() {
         ) {
             requestRuntimeNotificationPermission()
         }
+
+        checkWebViewVersion()
     }
 
     internal fun notificationPermissionPermanentlyDenied(): Boolean =
@@ -112,8 +118,68 @@ class MainActivity : BridgeActivity() {
         Toast.makeText(this, R.string.press_back_to_exit, Toast.LENGTH_SHORT).show()
     }
 
-    private companion object {
-        const val NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
-        const val NOTIFICATION_PERMISSION_DENIED = "notification_permission_permanently_denied"
+    private fun checkWebViewVersion() {
+        val webViewPackage = try {
+            WebViewCompat.getCurrentWebViewPackage(this)
+        } catch (_: Throwable) {
+            null
+        } ?: return
+
+        val versionName = webViewPackage.versionName
+        if (!isWebViewVersionOutdated(versionName)) return
+        if (isFinishing || isDestroyed) return
+
+        val packageName = webViewPackage.packageName.ifBlank { DEFAULT_WEBVIEW_PACKAGE }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.webview_outdated_title)
+            .setMessage(getString(R.string.webview_outdated_message, versionName))
+            .setPositiveButton(R.string.webview_outdated_update) { _, _ ->
+                openWebViewUpdatePage(packageName)
+            }
+            .setNegativeButton(R.string.webview_outdated_continue, null)
+            .setCancelable(true)
+            .show()
+    }
+
+    private fun openWebViewUpdatePage(packageName: String) {
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))
+        try {
+            startActivity(marketIntent)
+            return
+        } catch (_: Throwable) {
+            // Fall back to Play Store web URL when no store client handles market://.
+        }
+        try {
+            val webIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=$packageName"),
+            )
+            startActivity(webIntent)
+        } catch (_: Throwable) {
+            // Non-fatal if no browser is available on the device.
+        }
+    }
+
+    internal companion object {
+        const val MIN_SUPPORTED_WEBVIEW_MAJOR_VERSION = 80
+        private const val DEFAULT_WEBVIEW_PACKAGE = "com.google.android.webview"
+        private const val NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
+        private const val NOTIFICATION_PERMISSION_DENIED = "notification_permission_permanently_denied"
+
+        internal fun parseWebViewMajorVersion(versionName: String?): Int? {
+            if (versionName.isNullOrBlank()) return null
+            val majorToken = versionName.trim().substringBefore('.')
+            if (majorToken.isEmpty() || !majorToken.all { it in '0'..'9' }) return null
+            val major = majorToken.toIntOrNull() ?: return null
+            return if (major > 0) major else null
+        }
+
+        internal fun isWebViewVersionOutdated(
+            versionName: String?,
+            minMajorVersion: Int = MIN_SUPPORTED_WEBVIEW_MAJOR_VERSION,
+        ): Boolean {
+            val major = parseWebViewMajorVersion(versionName) ?: return false
+            return major < minMajorVersion
+        }
     }
 }
