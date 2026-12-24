@@ -188,7 +188,7 @@ function RangePanel({ value, onChange, onDismiss, title }: Omit<Props, 'open'>) 
                       ...current, date: key, endDate: current.endDate && current.endDate > key ? current.endDate : undefined,
                     }))}>
                     <span className="text-13 font-medium leading-none tabular-nums">{date.getDate()}</span>
-                    <span className={`text-10 leading-none ${selected ? 'text-white/85' : 'text-[color:var(--text-secondary)]'}`}>{label}</span>
+                    <span className={`text-10 leading-none ${selected ? 'text-[color:var(--on-accent)]/85' : 'text-[color:var(--text-secondary)]'}`}>{label}</span>
                   </button>;
                 })}
               </div>

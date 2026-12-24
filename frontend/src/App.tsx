@@ -1,4 +1,4 @@
-import { t, useI18n, type MessageKey } from './i18n';
+﻿import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
 import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
@@ -994,7 +994,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   return (
     <div data-windows-titlebar={windowsTitlebar || undefined} className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
       <a href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById('workspace')?.focus(); }}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-white focus:p-2 focus:text-[color:var(--text-primary)]">{t('app.nav.skip')}</a>
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-[color:var(--accent)] focus:p-2 focus:text-[color:var(--on-accent)]">{t('app.nav.skip')}</a>
       {windowsTitlebar && <WindowControls />}
       {(announcements.length > 0 || (connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt)) && <div className="window-titlebar-banners shrink-0 grid gap-1.5 px-3 pt-2">
         {announcements.length > 0 && <AnnouncementBanner announcements={announcements} />}
@@ -1154,3 +1154,4 @@ export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) 
 }
 
 let sessionUpdateChecked = false;
+
