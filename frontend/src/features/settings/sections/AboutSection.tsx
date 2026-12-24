@@ -1,5 +1,5 @@
 import { useI18n } from '../../../i18n';
-import { Check, Copy } from 'lucide-react';
+import { Check, ChevronRight, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { APP_VERSION, checkLatestRelease, compareSemver, detectUpdatePlatform, openDownloadUrl, openUpdateDownload, type ReleaseInfo } from '../../../lib/appUpdater';
 import { useVersionCheck } from '../../../lib/useVersionCheck';
@@ -9,9 +9,11 @@ import { apiClient } from '../../../runtime';
 import { messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { caption, heading, primaryButton, quietButton, subsection } from '../styles';
+import { OpenSourceAcknowledgments } from './OpenSourceAcknowledgments';
 
 export function AboutSection({ notify, onUpdateFound, connected = true }: { notify: SettingsResult; onUpdateFound?: (version: string | null) => void; connected?: boolean }) {
   const { t } = useI18n();
+  const [showNotices, setShowNotices] = useState(false);
   const [checking, setChecking] = useState(false);
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
   const [upToDate, setUpToDate] = useState(false);
@@ -61,6 +63,10 @@ export function AboutSection({ notify, onUpdateFound, connected = true }: { noti
     window.setTimeout(() => setCopied(false), 1800);
   }
 
+  if (showNotices) {
+    return <OpenSourceAcknowledgments notify={notify} onBack={() => setShowNotices(false)} />;
+  }
+
   return (
     <SettingsCard id='about-heading'>
       <div className='flex flex-wrap items-center gap-2.5'>
@@ -87,6 +93,11 @@ export function AboutSection({ notify, onUpdateFound, connected = true }: { noti
           <button type='button' className={quietButton} onClick={() => { setRelease(null); onUpdateFound?.(null); }}>{t('settings.about.later')}</button>
         </div>
       </div>}
+      <div className={subsection}>
+        <button type='button' className={quietButton} onClick={() => setShowNotices(true)}>
+          {t('settings.about.notices.title')}<ChevronRight size={14} aria-hidden />
+        </button>
+      </div>
     </SettingsCard>
   );
 }

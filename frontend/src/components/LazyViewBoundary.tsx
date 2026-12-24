@@ -8,6 +8,20 @@ export interface RetryableLazyComponent<T extends ComponentType<any>> {
   reset: () => void;
 }
 
+const CHUNK_LOAD_ERROR = Symbol('LazyChunkLoadError');
+
+type TaggedChunkLoadError = Error & { [CHUNK_LOAD_ERROR]?: boolean };
+
+function markChunkLoadError(error: unknown): Error {
+  const wrapped: TaggedChunkLoadError = error instanceof Error ? error : new Error(String(error));
+  wrapped[CHUNK_LOAD_ERROR] = true;
+  return wrapped;
+}
+
+function isLazyChunkLoadError(error: Error): boolean {
+  return Boolean((error as TaggedChunkLoadError)[CHUNK_LOAD_ERROR]);
+}
+
 /**
  * Wraps React.lazy so a failed dynamic import (for example when offline or after a deployment)
  * can be retried cleanly instead of re-throwing React's cached rejected promise.
@@ -16,10 +30,13 @@ export interface RetryableLazyComponent<T extends ComponentType<any>> {
 export function createLazyView<T extends ComponentType<any>>(
   loader: () => Promise<{ default: T }>,
 ): RetryableLazyComponent<T> {
-  let LazyComponent = lazy(loader);
+  const load = () => loader().catch((error: unknown) => {
+    throw markChunkLoadError(error);
+  });
+  let LazyComponent = lazy(load);
   const View: RetryableLazyComponent<T> = (props: ComponentProps<T>) => <LazyComponent {...props} />;
   View.reset = () => {
-    LazyComponent = lazy(loader);
+    LazyComponent = lazy(load);
   };
   return View;
 }
@@ -62,7 +79,9 @@ export class LazyViewBoundary extends Component<LazyViewBoundaryProps, LazyViewB
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('Failed to load lazy view:', error, info.componentStack);
+    if (isLazyChunkLoadError(error)) {
+      console.error('Failed to load lazy view:', error, info.componentStack);
+    }
   }
 
   componentDidUpdate(prevProps: LazyViewBoundaryProps): void {
@@ -78,6 +97,9 @@ export class LazyViewBoundary extends Component<LazyViewBoundaryProps, LazyViewB
 
   render(): ReactNode {
     if (this.state.error) {
+      if (!isLazyChunkLoadError(this.state.error)) {
+        throw this.state.error;
+      }
       const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
       const containerClass = this.props.overlay
         ? 'fixed inset-0 z-[80] flex items-center justify-center bg-[color:var(--canvas)]/95 backdrop-blur-xs p-6'

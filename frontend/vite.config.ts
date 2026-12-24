@@ -8,7 +8,7 @@ import { demoHtmlMeta } from './vite.demoMeta.ts';
 import { legacyCssCompat } from './vite.cssCompat.ts';
 import { inlineThemeBoot } from './vite.themeBoot.ts';
 
-function collectBootShellFiles(bundle: Record<string, { type: string; isEntry?: boolean; imports?: string[]; viteMetadata?: { importedCss?: Set<string> } }>): {
+function collectBootShellFiles(bundle: Record<string, { type: string; isEntry?: boolean; imports?: string[]; source?: string | Uint8Array; viteMetadata?: { importedCss?: Set<string> } }>): {
   shellFiles: string[];
   runtimeFiles: string[];
 } {
@@ -20,6 +20,14 @@ function collectBootShellFiles(bundle: Record<string, { type: string; isEntry?: 
     const output = bundle[file]!;
     if (file === 'index.html' || file.endsWith('/index.html')) {
       shellSet.add(file);
+      if (output.type === 'asset' && output.source !== undefined) {
+        const html = typeof output.source === 'string' ? output.source : Buffer.from(output.source).toString('utf8');
+        for (const candidate of allFiles) {
+          if (candidate.endsWith('.css') && html.includes(candidate)) {
+            shellSet.add(candidate);
+          }
+        }
+      }
     } else if (output.type === 'chunk' && output.isEntry) {
       shellSet.add(file);
       queue.push(file);
@@ -49,8 +57,13 @@ function collectBootShellFiles(bundle: Record<string, { type: string; isEntry?: 
 
 function offlineShell(): Plugin {
   const publicAssets = [
+    'theme-boot.css', 'theme-boot.js', 'boot-error.js',
     'manifest.webmanifest', 'favicon.ico', 'icons/png/folven-day/192.png', 'icons/png/folven-day/512.png',
+    'icons/folven-day-favicon-light.svg', 'icons/folven-day-favicon-dark.svg',
     'icons/folven-day-ceramic.svg', 'icons/folven-canvas-ceramic.svg', 'icons/folven-mark-ceramic.svg',
+    'icons/folven-day-glyph.svg', 'icons/folven-day-glyph-dark.svg',
+    'icons/folven-canvas-glyph.svg', 'icons/folven-canvas-glyph-dark.svg',
+    'icons/folven-mark-glyph.svg', 'icons/folven-mark-glyph-dark.svg',
   ];
 
   return {
@@ -91,6 +104,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss(), inlineThemeBoot(), demoHtmlMeta(), legacyCssCompat(), offlineShell()],
     server: apiTarget ? { proxy: { '/api': { target: apiTarget, changeOrigin: true } } } : undefined,
     build: {
+      cssCodeSplit: false,
       target: ['es2020', 'chrome83'],
       cssTarget: 'chrome83',
       rolldownOptions: {

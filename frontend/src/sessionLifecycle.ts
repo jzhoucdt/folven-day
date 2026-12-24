@@ -138,6 +138,9 @@ function resetMemoryStores(): void {
 async function clearLocalSession(clearCache: boolean, broadcast: boolean, forced = false): Promise<void> {
   const owner = apiClient.getUserId();
   const previousDb = db;
+  if (owner) {
+    await previousDb.syncMeta.put({ id: 'sync', lastSeq: 0 });
+  }
   apiClient.setTokens(null);
   resetMemoryStores();
   if (clearCache) {
@@ -175,17 +178,32 @@ if (typeof window !== 'undefined') {
   });
 }
 
-export async function getPendingOutboxCount(userId = apiClient.getUserId()): Promise<number> {
-  if (!userId) return 0;
+export interface PendingSyncCounts {
+  outboxCount: number;
+  attachmentUploadCount: number;
+}
+
+export async function getPendingSyncCounts(userId = apiClient.getUserId()): Promise<PendingSyncCounts> {
+  if (!userId) return { outboxCount: 0, attachmentUploadCount: 0 };
   const database = db;
-  const entries = await database.outbox.toArray();
+  const [entries, uploads] = await Promise.all([
+    database.outbox.toArray(),
+    database.taskAttachmentUploads.where('userId').equals(userId).toArray(),
+  ]);
   const owned = await Promise.all(entries.map(async (entry) => {
     if (entry.entityType === 'userProfile') return entry.entityId === userId;
     const entity = await database.entityTable(entry.entityType).get(entry.entityId);
     const payloadOwner = (entry.payload as { userId?: string } | null)?.userId;
     return entity && 'userId' in entity ? entity.userId === userId : payloadOwner === userId;
   }));
-  return owned.filter(Boolean).length;
+  return {
+    outboxCount: owned.filter(Boolean).length,
+    attachmentUploadCount: uploads.filter((upload) => !upload.uploaded).length,
+  };
+}
+
+export async function getPendingOutboxCount(userId = apiClient.getUserId()): Promise<number> {
+  return (await getPendingSyncCounts(userId)).outboxCount;
 }
 
 /** Counts visible tasks and calendar events in the active local workspace. */
@@ -229,15 +247,27 @@ async function preserveWorkspaceLocally(userId: string): Promise<void> {
 
 export async function flushPendingOutbox(): Promise<void> {
   const userId = apiClient.getUserId();
-  if (!userId || await getPendingOutboxCount(userId) === 0) return;
+  if (!userId) return;
+  const initial = await getPendingSyncCounts(userId);
+  if (initial.outboxCount + initial.attachmentUploadCount === 0) return;
   if (!navigator.onLine) {
     throw new Error('Pending changes cannot synchronize while offline.');
   }
   const workspace = apiClient.getWorkspaceKey();
   await syncEngine.pushOutbox();
-  if (apiClient.getWorkspaceKey() !== workspace || await getPendingOutboxCount(userId) > 0) {
+  const remaining = await getPendingSyncCounts(userId);
+  if (apiClient.getWorkspaceKey() !== workspace || remaining.outboxCount + remaining.attachmentUploadCount > 0) {
     throw new Error('Pending changes could not be synchronized yet.');
   }
+}
+
+/** Switch servers without deleting the current account's isolated IndexedDB. */
+export function disconnectForServerSwitch(nextServerUrl: string): void {
+  syncEngine.stop();
+  void db.syncMeta.put({ id: 'sync', lastSeq: 0 });
+  apiClient.setTokens(null);
+  resetMemoryStores();
+  apiClient.setBaseUrl(nextServerUrl);
 }
 
 export async function completeLogout(options: { clearCache: boolean }): Promise<void> {

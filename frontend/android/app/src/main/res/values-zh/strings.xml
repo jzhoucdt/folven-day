@@ -24,4 +24,9 @@
     <string name="widget_focus_running">专注中</string>
     <string name="widget_focus_paused">专注已暂停</string>
     <string name="widget_focus_idle">暂无专注</string>
+
+    <string name="webview_outdated_title">建议更新 Android System WebView</string>
+    <string name="webview_outdated_message">当前系统的 Android System WebView（%1$s）版本过旧，部分功能可能无法正常使用。请在应用商店更新 Android System WebView。</string>
+    <string name="webview_outdated_update">去更新</string>
+    <string name="webview_outdated_continue">继续使用</string>
 </resources>

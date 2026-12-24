@@ -5,7 +5,9 @@ import { ApiError } from '../../lib/apiClient';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient } from '../../runtime';
-import { useAliyunCaptcha } from './useAliyunCaptcha';
+import { useAliyunCaptcha, type CaptchaConfig } from './useAliyunCaptcha';
+import { openExternalActionUrl } from '../../lib/safeExternalActionUrl';
+import { isTauri } from '../../native/tauriBridge';
 import { Turnstile } from './Turnstile';
 import { AnnouncementBanner } from '../../components/AnnouncementBanner';
 import type { Announcement } from '../../lib/announcements';
@@ -15,6 +17,8 @@ import { OidcCallbackFeedback } from './OidcCallbackFeedback';
 import './authView.css';
 
 const authPath = '/api/v1/auth';
+const folvenIdOrigin = 'https://id.jzhou.zj.cn';
+const inviteRegistrationUrl = folvenIdOrigin + '/register';
 const field = 'grid min-w-0 gap-1.5 text-xs font-medium text-[color:var(--fv-ink-secondary)]';
 const input = 'h-10 w-full min-w-0 px-3.5 rounded-lg bg-[color:var(--fv-bg-canvas)] border border-[color:var(--border-hairline)] text-13 font-normal text-[color:var(--fv-ink-primary)] placeholder:text-[color:var(--fv-ink-tertiary)] focus:outline-none focus:border-[color:var(--fv-accent-fill)] transition-colors';
 
@@ -32,19 +36,87 @@ function readInviteParam(): string {
 
 interface AuthConfig {
   auth_mode: 'password' | 'sms';
+  folvenId?: boolean;
   allow_signup: boolean;
   signup_mode?: 'closed' | 'invite' | 'open';
   needs_setup?: boolean;
   announcements?: Announcement[];
   provider: 'none' | 'aliyun' | 'turnstile';
   site_key: string;
+  aliyunCaptcha?: CaptchaConfig;
+  terms_version?: string;
+  privacy_version?: string;
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError';
+}
+
+async function loadAuthConfig(signal: AbortSignal): Promise<AuthConfig> {
+  const options = { auth: false, allowLocal: true, cache: 'no-store', signal } as const;
+  let next: unknown;
+  try {
+    next = await apiClient.request<unknown>(authPath + '/config', options);
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new AuthInputError('auth.serverUnavailable');
+    throw error;
+  }
+  if (!isJsonObject(next) || (next.auth_mode !== undefined && typeof next.auth_mode !== 'string')) {
+    throw new AuthInputError('auth.serverUnavailable');
+  }
+  if (next.auth_mode === 'password' || next.auth_mode === 'sms') return next as unknown as AuthConfig;
+
+  signal.throwIfAborted();
+  let idConfig: unknown;
+  try {
+    idConfig = await apiClient.request<unknown>('/api/id/config', options);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+  }
+  signal.throwIfAborted();
+  if (!isJsonObject(idConfig)) {
+    return {
+      ...next,
+      auth_mode: 'password',
+      allow_signup: Boolean(next.allow_signup),
+      provider: next.provider === 'aliyun' || next.provider === 'turnstile' ? next.provider : 'none',
+      site_key: typeof next.site_key === 'string' ? next.site_key : '',
+    };
+  }
+
+  const { signup_mode, captcha_enabled, captcha_prefix, captcha_scene_id, terms_version, privacy_version } = idConfig;
+  const aliyunCaptcha = captcha_enabled === true && typeof captcha_prefix === 'string' && captcha_prefix
+    && typeof captcha_scene_id === 'string' && captcha_scene_id
+    ? { enabled: true, prefix: captcha_prefix, scene_id: captcha_scene_id, region: 'cn' }
+    : undefined;
+  return {
+    auth_mode: 'sms',
+    folvenId: true,
+    allow_signup: typeof next.allow_signup === 'boolean' ? next.allow_signup : false,
+    signup_mode: signup_mode === 'closed' || signup_mode === 'invite' || signup_mode === 'open' ? signup_mode : undefined,
+    provider: captcha_enabled === true ? 'aliyun' : 'none',
+    site_key: '',
+    aliyunCaptcha,
+    terms_version: typeof terms_version === 'string' ? terms_version : undefined,
+    privacy_version: typeof privacy_version === 'string' ? privacy_version : undefined,
+  };
 }
 
 const authDetails: Record<string, MessageKey> = {
   'Phone must be in E.164 format': 'auth.invalidPhone',
+  'CAPTCHA_REQUIRED': 'auth.captchaRequired',
+  'CAPTCHA_FAILED': 'auth.captchaFailed',
+  'CAPTCHA_UNAVAILABLE': 'auth.captchaUnavailable',
   'CAPTCHA verification is required': 'auth.captchaRequired',
   'CAPTCHA provider unavailable': 'auth.captchaUnavailable',
   'CAPTCHA verification failed': 'auth.captchaFailed',
+  '请先完成人机验证': 'auth.captchaRequired',
+  '人机验证服务暂时不可用，请稍后重试': 'auth.captchaUnavailable',
+  '人机验证未通过，请重试': 'auth.captchaFailed',
   'SMS login is disabled': 'auth.smsDisabled',
   'Unsupported SMS template': 'auth.unsupportedTemplate',
   'Please wait before requesting another code': 'auth.rateLimit',
@@ -57,7 +129,21 @@ const authDetails: Record<string, MessageKey> = {
   'Account signup is disabled': 'auth.signupDisabled',
   'Account is disabled': 'auth.accountDisabled',
   'An invite code is required': 'auth.inviteRequired',
+  'INVITE_REQUIRED': 'auth.inviteRequired',
+  'INVITE_INVALID': 'auth.inviteInvalid',
+  'INVITE_REVOKED': 'auth.inviteRevoked',
+  'INVITE_EXPIRED': 'auth.inviteExpired',
+  'INVITE_EXHAUSTED': 'auth.inviteExhausted',
+  'SIGNUP_CLOSED': 'auth.signupDisabled',
+  'TERMS_REQUIRED': 'auth.termsRequired',
+  'ACCOUNT_EXISTS': 'auth.accountExists',
+  'Phone is already registered': 'auth.phoneExists',
+  'Account already exists': 'auth.phoneExists',
+  'OTP_INVALID': 'auth.invalidCode',
   'Invalid invite code': 'auth.inviteInvalid',
+  'Invite code was revoked': 'auth.inviteRevoked',
+  'Invite code expired': 'auth.inviteExpired',
+  'Invite code has no uses remaining': 'auth.inviteExhausted',
   'Invite code has been revoked': 'auth.inviteRevoked',
   'Invite code has expired': 'auth.inviteExpired',
   'Invite code is exhausted': 'auth.inviteExhausted',
@@ -79,7 +165,10 @@ function authErrorKey(error: unknown): MessageKey {
   if (error instanceof AuthCredentialsError) return 'auth.credentialsMissing';
   if (error instanceof ApiError) {
     const { body } = error;
-    const detail = typeof body === 'string' ? body : body && typeof body === 'object' && 'detail' in body ? body.detail : undefined;
+    const detail = typeof body === 'string' ? body : body && typeof body === 'object' && 'detail' in body
+      ? typeof body.detail === 'string' ? body.detail
+        : body.detail && typeof body.detail === 'object' && 'code' in body.detail ? body.detail.code : undefined
+      : undefined;
     if (typeof detail === 'string' && Object.hasOwn(authDetails, detail)) {
       const key = authDetails[detail];
       if (key) return key;
@@ -91,7 +180,8 @@ function authErrorKey(error: unknown): MessageKey {
   return 'auth.requestFailed';
 }
 
-const button = 'h-10 rounded-lg px-3 auth-primary text-xs font-medium disabled:opacity-40';
+const button = 'h-10 rounded-lg bg-[color:var(--fv-accent-fill)] px-3 text-xs font-medium text-[color:var(--fv-accent-text-on)] hover:bg-[color:var(--fv-accent-fill-hover)] disabled:opacity-40 disabled:hover:bg-[color:var(--fv-accent-fill)]';
+const iconButton = 'auth-icon-button rounded-[var(--fv-r-sm)] text-[color:var(--fv-ink-secondary)] hover:bg-[color:var(--fv-bg-subtle)] hover:text-[color:var(--fv-ink-primary)]';
 
 interface AuthViewProps {
   oidcError?: MessageKey;
@@ -117,6 +207,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const [confirmPassword, setConfirmPassword] = useState('');
   const [code, setCode] = useState('');
   const [signup, setSignup] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [inviteCode, setInviteCode] = useState(readInviteParam);
   const [busy, setBusy] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -127,25 +218,33 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const configRequest = useRef<AbortController | undefined>(undefined);
   const formRequest = useRef<AbortController | undefined>(undefined);
   const sms = config?.auth_mode === 'sms';
+  const folvenId = sms && config?.folvenId === true;
   const setup = config?.needs_setup === true && !isDemoMode();
   const signupMode = config?.signup_mode ?? (config?.allow_signup ? 'open' : 'closed');
   const signupAllowed = signupMode !== 'closed';
   const inviteRequired = signupMode === 'invite';
   const captchaAction = !setup && (sms || signup);
-  const aliyun = useAliyunCaptcha(captchaAction && config?.provider === 'aliyun', async (token) => {
-    const ok = await authenticate(sms ? 'send' : 'signup', token);
-    return { captchaResult: ok, bizResult: ok };
-  });
+  const aliyun = useAliyunCaptcha(captchaAction && config?.provider === 'aliyun', async (token, meta) => {
+    const { ok, errorKey } = await authenticate(sms ? 'send' : 'signup', token, meta);
+    return { captchaResult: errorKey !== 'auth.captchaRequired' && errorKey !== 'auth.captchaFailed', bizResult: ok };
+  }, config?.aliyunCaptcha, () => setFeedback({ error: true, message: 'auth.captchaFailed' }));
 
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (typeof element.showModal === 'function') {
-      element.showModal();
-      return () => element.close();
-    }
     element.open = true;
-  }, [modal]);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.getElementById('aliyunCaptcha-window-popup')) return;
+      event.preventDefault();
+      onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      element.open = false;
+    };
+  }, [modal, onClose]);
 
   useEffect(() => {
     if (!seconds) return;
@@ -159,20 +258,17 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     const request = new AbortController();
     configRequest.current = request;
     try { apiClient.setBaseUrl(value); } catch { throw new AuthInputError('auth.invalidServer'); }
-    const next = await apiClient.request<AuthConfig>(authPath + '/config', {
-      auth: false, allowLocal: true, cache: 'no-store', signal: request.signal,
-    });
-    if (!['password', 'sms'].includes(next?.auth_mode)) throw new AuthInputError('auth.serverUnavailable');
+    const next = await loadAuthConfig(request.signal);
     request.signal.throwIfAborted();
     setConfig(next);
-    if (next.signup_mode === 'invite' && readInviteParam()) setSignup(true);
+    if (next.auth_mode === 'password' && next.signup_mode === 'invite' && readInviteParam()) setSignup(true);
     return next;
   }
 
   function discover(value: string, selfHosted: boolean) {
     if (navigator.onLine === false) return;
     void connect(value, selfHosted).catch((error: unknown) => {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      if (!isAbortError(error)) {
         setFeedback({ error: true, message: authErrorKey(error) });
       }
     });
@@ -207,26 +303,45 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     if (useSelfHosted && apiClient.getOfficialBaseUrl()) discover('', false);
   }
 
-  async function authenticate(action: 'send' | 'login' | 'signup', token?: string) {
+  async function authenticate(action: 'send' | 'login' | 'signup', token?: string, options?: { silentCaptchaFail?: boolean }): Promise<{ ok: boolean; errorKey?: MessageKey }> {
     setBusy(true);
     setFeedback(undefined);
+    let useFolvenId = folvenId;
     try {
       const settings = config ?? await connect(server);
       const smsMode = settings.auth_mode === 'sms';
-      if (smsMode && action === 'login' && !sms) return false;
+      useFolvenId = smsMode && settings.folvenId === true;
+      const isSignup = action === 'signup' || (useFolvenId && action === 'send' && signup);
+      if (smsMode && action === 'login' && !sms) return { ok: false };
       const number = smsMode ? normalizePhone(phone) : null;
       if (smsMode && !number) throw new AuthInputError('auth.invalidPhone');
-      if (action === 'signup' && settings.signup_mode === 'invite' && !inviteCode.trim()) throw new AuthInputError('auth.inviteRequired');
-      if ((action === 'send' || action === 'signup') && settings.provider !== 'none' && !token) {
+      if (isSignup && settings.signup_mode === 'invite' && !inviteCode.trim()) throw new AuthInputError('auth.inviteRequired');
+      if ((action === 'send' || (action === 'signup' && !smsMode)) && settings.provider !== 'none' && !token) {
         throw new AuthInputError('auth.captchaRequired');
       }
-      const endpoint = action === 'send' ? '/sms/send' : action === 'signup' ? '/signup' : smsMode ? '/verify-code' : '/login';
-      const credentials = action === 'send' ? { phone: number, captcha_verify_param: token }
+      if (useFolvenId && action === 'signup' && !acceptedTerms) throw new AuthInputError('auth.termsRequired');
+      if (useFolvenId && isSignup && settings.signup_mode === 'invite') {
+        await apiClient.request('/api/id/invites/validate', {
+          method: 'POST', auth: false, allowLocal: true, cache: 'no-store',
+          json: { code: inviteCode.trim() },
+        });
+      }
+      const endpoint = useFolvenId
+        ? action === 'send' ? '/api/id/sms/send-code' : action === 'signup' ? '/api/id/register' : '/api/id/login'
+        : authPath + (action === 'send' ? '/sms/send' : action === 'signup' ? '/signup' : smsMode ? '/verify-code' : '/login');
+      const credentials = action === 'send' ? useFolvenId
+        ? { phone: number, purpose: signup ? 'register' : 'login', invite_code: signup && settings.signup_mode === 'invite' ? inviteCode.trim() : undefined, captcha_verify_param: token }
+        : { phone: number, captcha_verify_param: token }
+        : useFolvenId && action === 'signup' ? {
+          phone: number, sms_code: code, invite_code: settings.signup_mode === 'invite' ? inviteCode.trim() : undefined,
+          terms_accepted: true, terms_version: settings.terms_version, privacy_version: settings.privacy_version,
+        }
         : action === 'signup' ? { username: username.trim() || undefined, email: email.trim() || undefined, password, captcha_verify_param: token, invite_code: settings.signup_mode === 'invite' ? inviteCode.trim() : undefined }
+        : useFolvenId ? { phone: number, sms_code: code }
         : smsMode ? { phone: number, code } : { identifier, password };
       const request = new AbortController();
       formRequest.current = request;
-      const result = await apiClient.request<LoginResult>(authPath + endpoint, {
+      const result = await apiClient.request<LoginResult>(endpoint, {
         method: 'POST', auth: false, allowLocal: true, cache: 'no-store', signal: request.signal,
         json: action === 'send' ? credentials : { ...credentials, ...getAuthDevice(), client_id: getClientId() },
       });
@@ -234,20 +349,25 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
       if (action === 'send') {
         setSeconds(60);
         setFeedback({ error: false, message: 'auth.smsSent' });
-      } else if (action === 'signup') {
+      } else if (action === 'signup' && !useFolvenId) {
         setIdentifier(username.trim() || email.trim());
         setSignup(false);
         setPassword('');
         setFeedback({ error: false, message: 'auth.accountCreated' });
       } else {
-        if (!result?.user?.id) throw new AuthCredentialsError();
+        if (!result?.user?.id || (useFolvenId && !result.access_token)) throw new AuthCredentialsError();
         storeAuthSession(result);
         onAuthenticated?.();
       }
-      return true;
+      return { ok: true };
     } catch (error) {
-      setFeedback({ error: true, message: authErrorKey(error) });
-      return false;
+      const key = authErrorKey(error);
+      const isPhoneExists = useFolvenId && action === 'signup' && key === 'auth.accountExists';
+      const errorKey = isPhoneExists ? 'auth.phoneExists' : key;
+      if (!(errorKey === 'auth.captchaFailed' && options?.silentCaptchaFail === true)) {
+        setFeedback({ error: true, message: errorKey });
+      }
+      return { ok: false, errorKey };
     } finally {
       if (action !== 'login') {
         setCaptchaToken('');
@@ -304,7 +424,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
       await setupAdmin();
       return;
     }
-    if (signup && aliyun.enabled) {
+    if (signup && !sms && aliyun.enabled) {
       const error = await aliyun.open();
       if (error) setFeedback({ error: true, message: error });
       return;
@@ -317,8 +437,25 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
       setFeedback({ error: true, message: 'auth.invalidPhone' });
       return;
     }
-    if (aliyun.enabled) {
-      const error = await aliyun.open();
+    if (folvenId && signup && inviteRequired && !inviteCode.trim()) {
+      setFeedback({ error: true, message: 'auth.inviteRequired' });
+      return;
+    }
+    let current = config;
+    if (!current) {
+      setBusy(true);
+      setFeedback(undefined);
+      try {
+        current = await connect(server);
+      } catch (error) {
+        setFeedback({ error: true, message: authErrorKey(error) });
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    if (current.provider === 'aliyun') {
+      const error = await aliyun.open(current.aliyunCaptcha);
       if (error) setFeedback({ error: true, message: error });
     } else {
       await authenticate('send', captchaToken);
@@ -328,12 +465,15 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const card = (
       <section className="auth-card w-full max-w-sm p-5 sm:p-7">
         <header className="flex items-center gap-3 mb-6">
-          <img src={`${import.meta.env.BASE_URL}icons/folven-mark-ceramic.svg`} alt="" className="size-10 shrink-0 rounded-xl" />
+          <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-[color:var(--fv-border-hair)] bg-[color:var(--surface)] p-1.5">
+            <img src={`${import.meta.env.BASE_URL}icons/folven-mark-glyph.svg`} alt="" className="folven-mark-light size-full" />
+            <img src={`${import.meta.env.BASE_URL}icons/folven-mark-glyph-dark.svg`} alt="" className="folven-mark-dark size-full" />
+          </span>
           <h1 id="auth-title" className="min-w-0 flex-1 text-20 font-semibold">{t('suite.idName')}</h1>
-          {onClose ? <button type="button" aria-label={t('app.close')} onClick={onClose} className="auth-icon-button">
+          {onClose ? <button type="button" aria-label={t('app.close')} onClick={onClose} className={iconButton}>
             <X className="size-4" aria-hidden />
           </button> : <button type="button" aria-label={t('auth.switchLanguage')} title={t('auth.switchLanguage')}
-            className="auth-icon-button"
+            className={iconButton}
             onClick={() => { setLanguage(isZh ? 'en-US' : 'zh-CN'); setCaptchaToken(''); }}>
             <Globe className="size-4" aria-hidden />
           </button>}
@@ -364,6 +504,17 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
               <input className={input} name="confirm_password" type="password" required minLength={8} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
             </label>
           </> : sms ? <>
+            {signup && inviteRequired && <label className={field}><span>{t('auth.inviteCode')}</span>
+              <input className={input} name="invite_code" autoComplete="off" spellCheck={false} autoCapitalize="characters" required placeholder="DAILY-XXXX-XXXX"
+                value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} />
+              <a href={inviteRegistrationUrl} target="_blank" rel="noopener noreferrer"
+                className="justify-self-start text-xs text-[color:var(--fv-ink-secondary)] underline-offset-4 hover:underline"
+                onClick={(event) => {
+                  if (!isTauri()) return;
+                  event.preventDefault();
+                  void openExternalActionUrl(inviteRegistrationUrl, folvenIdOrigin);
+                }}>{t('auth.applyForInvite')}</a>
+            </label>}
             <label className={field}><span>{t('auth.phone')}</span>
               <input className={input} type="tel" autoComplete="tel" required value={phone} onChange={(event) => setPhone(event.target.value)} />
             </label>
@@ -376,6 +527,10 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
                 {seconds > 0 ? t('auth.resendCountdown', { count: seconds }) : t('auth.getCode')}
               </button>
             </div>
+            {folvenId && signup && <label className="flex items-start gap-2 text-xs leading-relaxed text-[color:var(--fv-ink-secondary)]">
+              <input className="mt-0.5" type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} />
+              <span>{t('auth.termsConsent', { terms: config?.terms_version || 'v1', privacy: config?.privacy_version || 'v1' })}</span>
+            </label>}
           </> : <>
             {signup ? <>
               <label className={field}><span>{t('auth.username')}</span>
@@ -398,7 +553,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
           </>}
           {captchaAction && config?.provider === 'aliyun' && <>
             <div id="aliyun-captcha-element" />
-            <button id="aliyun-captcha-trigger" type="button" tabIndex={-1} aria-hidden="true" className="hidden" />
+            <button id="aliyun-captcha-trigger" type="button" hidden tabIndex={-1} aria-hidden="true" />
           </>}
           {captchaAction && config?.provider === 'turnstile' && <Turnstile key={captchaReset} siteKey={config.site_key} onToken={setCaptchaToken} />}
           {feedback && <p className={'text-xs ' + (feedback.error ? 'text-[color:var(--priority-high)]' : 'text-[color:var(--text-secondary)]')}
@@ -410,6 +565,15 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
             aria-expanded={useSelfHosted} disabled={busy || aliyun.opening} onClick={toggleSelfHosted}>
             {t(useSelfHosted ? 'auth.useOfficialServer' : 'auth.useSelfHosted')}
           </button>}
+          {!setup && folvenId && signup && <button type="button" className="justify-self-start text-xs text-[color:var(--text-secondary)]"
+            disabled={busy || aliyun.opening} onClick={() => { setSignup(false); setCode(''); setCaptchaToken(''); setFeedback(undefined); setAcceptedTerms(false); }}>
+            {t('auth.backToSignIn')}
+          </button>}
+          {!setup && folvenId && !signup && signupAllowed && <button type="button" className="justify-self-start text-xs text-[color:var(--text-secondary)]"
+            disabled={busy || aliyun.opening} onClick={() => { setSignup(true); setCode(''); setCaptchaToken(''); setFeedback(undefined); }}>
+            {t('auth.createAccount')}
+          </button>}
+          {!setup && folvenId && !signup && !signupAllowed && <p className="text-xs text-[color:var(--text-tertiary)]">{t('auth.signupDisabled')}</p>}
           {!setup && !sms && signupAllowed && <button type="button" className="text-xs text-[color:var(--text-secondary)]"
             disabled={busy || aliyun.opening} onClick={() => { setSignup(!signup); setCaptchaToken(''); setFeedback(undefined); }}>
             {signup ? t('auth.backToSignIn') : t('auth.createAccount')}
@@ -420,10 +584,14 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   );
 
   return onClose ? (
-    <dialog ref={dialog} className="auth-dialog" aria-labelledby="auth-title" aria-modal="true"
-      onCancel={(event) => { event.preventDefault(); onClose(); }}>
-      {card}
-    </dialog>
+    <div className="auth-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <dialog ref={dialog} className="auth-dialog" aria-labelledby="auth-title" aria-modal="true"
+        onCancel={(event) => { event.preventDefault(); onClose(); }}>
+        {card}
+      </dialog>
+    </div>
   ) : (
     <main className="grid min-h-dvh place-items-center bg-[color:var(--surface-inset)] p-4" aria-labelledby="auth-title">
       {card}

@@ -3,12 +3,20 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './workspace.css';
 import App from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ensureLocaleLoaded, initializeI18n, useI18nStore } from './i18n';
 import { startLanguageSync } from './i18n/languageSync';
 import { apiClient, ensureApiClientReady } from './lib/apiClient';
 import { syncEngine } from './storage/syncEngine';
 import { startCustomThemeSync } from './theme/customThemeSync';
 import { ensureCacheOwner } from './sessionLifecycle';
+
+declare global {
+  interface Window {
+    __DAILYOS_BOOT_SUCCEEDED__?: () => void;
+    __DAILYOS_SHOW_BOOT_ERROR__?: (error: unknown) => void;
+  }
+}
 
 const root = document.getElementById('root');
 if (!root) throw new Error('DailyOS root element is missing');
@@ -25,9 +33,12 @@ void Promise.all([ensureLocaleLoaded(), ensureApiClientReady()]).then(() => {
 
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <ErrorBoundary scope="root">
+        <App />
+      </ErrorBoundary>
     </StrictMode>,
   );
+  window.__DAILYOS_BOOT_SUCCEEDED__?.();
 
   unsubscribe = apiClient.subscribeSession((authenticated) => {
     stopThemeSync();
@@ -49,6 +60,8 @@ void Promise.all([ensureLocaleLoaded(), ensureApiClientReady()]).then(() => {
     } else useI18nStore.getState().selectScope(null);
     if (!authenticated) void syncEngine.syncNativeOutbox();
   });
+}).catch((error: unknown) => {
+  window.__DAILYOS_SHOW_BOOT_ERROR__?.(error);
 });
 
 if (import.meta.hot) {
