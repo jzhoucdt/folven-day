@@ -47,28 +47,9 @@ export function WindowControls() {
   const maximize = t(maximized ? 'window.restore' : 'window.maximize');
   const close = t('window.close');
 
-  const interactiveDragTarget = 'button, a, input, select, textarea, [role="button"], [data-no-drag]';
-  const startDrag = (event: React.PointerEvent<HTMLSpanElement>) => {
-    if (!event.isPrimary || event.button !== 0) return;
-    if ((event.target as Element | null)?.closest?.(interactiveDragTarget)) return;
-    if (typeof desktopWindow.startDragging === 'function') {
-      run(desktopWindow.startDragging());
-    }
-  };
-  const toggleMaximizeOnDoubleClick = (event: React.MouseEvent<HTMLSpanElement>) => {
-    if ((event.target as Element | null)?.closest?.(interactiveDragTarget)) return;
-    run(desktopWindow.toggleMaximize());
-  };
-
   return (
     <div className="window-titlebar-chrome">
-      <span
-        className="window-titlebar-drag-region"
-        data-tauri-drag-region
-        aria-hidden="true"
-        onPointerDown={startDrag}
-        onDoubleClick={toggleMaximizeOnDoubleClick}
-      />
+      <span className="window-titlebar-drag-region" aria-hidden="true" />
       <div className="window-controls" role="group" aria-label={t('window.controls')}>
         <button type="button" className={standardButton} title={minimize} aria-label={minimize} onClick={() => run(desktopWindow.minimize())}>
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10" /></svg>

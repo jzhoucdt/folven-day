@@ -75,7 +75,7 @@ export function startNativeWorkspace(userId: string): () => void {
   let work: Promise<void> = Promise.resolve();
   const snoozed = new Map<string, ReturnType<typeof setTimeout>>();
   const handleReminderError = (error: unknown) => console.error('DailyOS reminder action failed', error);
-  const unlisten = desktop && userId ? onDesktopTaskReminderAction(({ taskId, action }) => {
+  const unlisten = desktop && userId ? onDesktopTaskReminderAction(({ taskId, action, minutes: snoozeMinutes }) => {
     clearTimeout(snoozed.get(taskId));
     snoozed.delete(taskId);
     const readTask = async () => {
@@ -87,12 +87,15 @@ export function startNativeWorkspace(userId: string): () => void {
         if (task) await upsertEntity('task', taskId, { status: 'completed', completedAt: new Date().toISOString() });
       }).catch(handleReminderError);
     } else if (action === 'snooze') {
+      const minutes = Number.isFinite(snoozeMinutes) && (snoozeMinutes ?? 0) > 0
+        ? Math.min(24 * 60, Math.floor(snoozeMinutes!))
+        : 15;
       snoozed.set(taskId, setTimeout(() => {
         snoozed.delete(taskId);
         void readTask().then(async (task) => {
           if (task) await showDesktopTaskReminder(taskId, task.title, reminderNotificationBody(taskReminderTiming(task), task.content ?? ''));
         }).catch(handleReminderError);
-      }, 15 * 60_000));
+      }, minutes * 60_000));
     }
   }).catch((error: unknown) => { handleReminderError(error); return () => undefined; }) : undefined;
   const refresh = () => work = work.then(async () => {

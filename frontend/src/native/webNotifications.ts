@@ -9,12 +9,20 @@ export async function requestWebTaskReminderPermission(): Promise<NotificationPe
 export async function deliverWebTaskReminder(id: string, title: string, body: string): Promise<boolean> {
   if (webTaskReminderPermission() !== 'granted') return false;
   const options: NotificationOptions = { body, tag: `dailyos-task-${id}` };
-  const registration = await navigator.serviceWorker?.getRegistration();
+  const registration = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
   if (registration?.active) {
-    await registration.showNotification(title, options);
-  } else {
+    try {
+      await registration.showNotification(title, options);
+      return true;
+    } catch {
+      // Fall through to direct Notification construction if showNotification fails.
+    }
+  }
+  try {
     const notification = new Notification(title, options);
     notification.onclick = () => { window.focus(); notification.close(); };
+    return true;
+  } catch {
+    return false;
   }
-  return true;
 }

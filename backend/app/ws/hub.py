@@ -12,8 +12,10 @@ DEFAULT_MAX_QUEUE_SIZE = 64
 DEFAULT_SEND_TIMEOUT = 5.0
 DEFAULT_CLOSE_TIMEOUT = 2.0
 REVOKED_CLOSE_CODE = 4001
+UNAUTHORIZED_CLOSE_CODE = 4401
 EVICTED_CLOSE_CODE = 1008
 SHUTDOWN_CLOSE_CODE = 1001
+MAX_REVOCATION_RECHECKS = 3
 
 
 @dataclass
@@ -44,12 +46,33 @@ class WebSocketHub:
         self._close_timeout = close_timeout
         self._connections: dict[UUID, dict[WebSocket, _ConnectionEntry]] = defaultdict(dict)
         self._tasks: set[asyncio.Task[None]] = set()
+        self._revocation_version = 0
         self._lock = asyncio.Lock()
 
     def _track_task(self, task: asyncio.Task[None]) -> asyncio.Task[None]:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return task
+
+    def _register_entry(
+        self,
+        user_id: UUID,
+        session_id: UUID,
+        websocket: WebSocket,
+    ) -> None:
+        entry = _ConnectionEntry(
+            user_id=user_id,
+            session_id=session_id,
+            websocket=websocket,
+            queue=asyncio.Queue(maxsize=self._max_queue_size),
+        )
+        entry.writer_task = self._track_task(
+            asyncio.create_task(
+                self._writer_loop(entry),
+                name=f"ws-writer-{user_id}-{session_id}",
+            )
+        )
+        self._connections[user_id][websocket] = entry
 
     async def connect(
         self,
@@ -58,28 +81,36 @@ class WebSocketHub:
         websocket: WebSocket,
         authorization_close_code: Callable[[], Awaitable[int | None]],
     ) -> bool:
+        # Revocation takes this lock after committing and increments
+        # _revocation_version. Snapshot the version before running handshake
+        # I/O so we can detect any concurrent revocation before registering.
         async with self._lock:
-            # Revocation takes this lock after committing. A handshake either
-            # sees those changes or becomes visible to the pending close.
+            revocation_version = self._revocation_version
+
+        close_code = await authorization_close_code()
+        if close_code is not None:
+            await self._safe_close(websocket, code=close_code)
+            return False
+
+        await websocket.accept()
+
+        for attempt in range(MAX_REVOCATION_RECHECKS + 1):
+            async with self._lock:
+                if self._revocation_version == revocation_version:
+                    self._register_entry(user_id, session_id, websocket)
+                    return True
+                revocation_version = self._revocation_version
+
+            if attempt == MAX_REVOCATION_RECHECKS:
+                break
+
             close_code = await authorization_close_code()
             if close_code is not None:
-                await websocket.close(code=close_code)
+                await self._safe_close(websocket, code=close_code)
                 return False
-            await websocket.accept()
-            entry = _ConnectionEntry(
-                user_id=user_id,
-                session_id=session_id,
-                websocket=websocket,
-                queue=asyncio.Queue(maxsize=self._max_queue_size),
-            )
-            entry.writer_task = self._track_task(
-                asyncio.create_task(
-                    self._writer_loop(entry),
-                    name=f"ws-writer-{user_id}-{session_id}",
-                )
-            )
-            self._connections[user_id][websocket] = entry
-            return True
+
+        await self._safe_close(websocket, code=UNAUTHORIZED_CLOSE_CODE)
+        return False
 
     async def disconnect(self, user_id: UUID, websocket: WebSocket) -> None:
         async with self._lock:
@@ -97,6 +128,7 @@ class WebSocketHub:
         if not session_ids:
             return
         async with self._lock:
+            self._revocation_version += 1
             connections = self._connections.get(user_id, {})
             selected = [
                 entry for entry in connections.values() if entry.session_id in session_ids
@@ -109,6 +141,7 @@ class WebSocketHub:
 
     async def close_user(self, user_id: UUID) -> None:
         async with self._lock:
+            self._revocation_version += 1
             connections = self._connections.pop(user_id, {})
         await self._stop_entries(tuple(connections.values()), close_code=REVOKED_CLOSE_CODE)
 
