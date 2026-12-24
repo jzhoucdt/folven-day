@@ -1,4 +1,5 @@
-import { formatDate, formatWeekday, getLocale, t } from '../i18n';
+import { formatDate, formatDatePreset, formatWeekday, getLocale, t } from '../i18n';
+import { sha256Digest } from '../polyfills';
 import type { DailyFocusStat, FocusLog, Habit, Task } from '../types';
 import type { Attachment, FocusSession, Habit as HabitRecord, HabitCheckin, Subtask, Tag, Task as TaskRecord, TaskComment } from '../types/domain';
 import { formatTaskActivity, localDateTime, taskDay, tagLabel, timezone } from '../features/tasks/taskData';
@@ -8,9 +9,14 @@ const dateFormat = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2
 const chineseCalendar = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { month: 'long', day: 'numeric' });
 const englishLunarCalendar = new Intl.DateTimeFormat('en-US-u-ca-chinese', { month: 'long', day: 'numeric' });
 
+const emptySubtasks: Subtask[] = [];
+const emptyComments: TaskComment[] = [];
+const emptyAttachments: Attachment[] = [];
+const emptyCheckins: HabitCheckin[] = [];
+
 export const priorities = ['none', 'low', 'medium', 'high'] as const;
 export const dayKey = (date: Date) => dateFormat.format(date);
-export const formatDay = (date: Date) => formatDate(date, { month: 'long', day: 'numeric', weekday: 'short' });
+export const formatDay = (date: Date) => formatDatePreset(date, 'day');
 export const lunarDay = (date: Date) => (getLocale() === 'en-US' ? englishLunarCalendar : chineseCalendar).format(date);
 
 export function shiftDay(date: Date, days: number): Date {
@@ -23,31 +29,142 @@ export function recentDays(now: Date, count: number): Date[] {
   return Array.from({ length: count }, (_, index) => shiftDay(now, index - count + 1));
 }
 
+export interface TaskViewIndex {
+  tagById: Map<string, Tag>;
+  subtasksByTaskId: Map<string, Subtask[]>;
+  commentsByTaskId: Map<string, TaskComment[]>;
+  attachmentsByTaskId: Map<string, Attachment[]>;
+  todayKey?: string;
+  dueLabelCache?: Map<string, string>;
+  lunarTagCache?: Map<string, string>;
+  sorted?: boolean;
+}
+
+export function createTaskViewIndex(
+  tags: Tag[],
+  subtasks: Subtask[],
+  comments: TaskComment[],
+  attachments: Attachment[],
+  now: Date,
+): TaskViewIndex {
+  const tagById = new Map<string, Tag>();
+  for (const tag of tags) tagById.set(tag.id, tag);
+
+  const subtasksByTaskId = new Map<string, Subtask[]>();
+  for (const item of subtasks) {
+    let list = subtasksByTaskId.get(item.taskId);
+    if (!list) {
+      list = [];
+      subtasksByTaskId.set(item.taskId, list);
+    }
+    list.push(item);
+  }
+  for (const list of subtasksByTaskId.values()) {
+    if (list.length > 1) list.sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  const commentsByTaskId = new Map<string, TaskComment[]>();
+  for (const item of comments) {
+    let list = commentsByTaskId.get(item.taskId);
+    if (!list) {
+      list = [];
+      commentsByTaskId.set(item.taskId, list);
+    }
+    list.push(item);
+  }
+  for (const list of commentsByTaskId.values()) {
+    if (list.length > 1) list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  const attachmentsByTaskId = new Map<string, Attachment[]>();
+  for (const item of attachments) {
+    if (!item.taskId) continue;
+    let list = attachmentsByTaskId.get(item.taskId);
+    if (!list) {
+      list = [];
+      attachmentsByTaskId.set(item.taskId, list);
+    }
+    list.push(item);
+  }
+
+  return {
+    tagById,
+    subtasksByTaskId,
+    commentsByTaskId,
+    attachmentsByTaskId,
+    todayKey: dayKey(now),
+    dueLabelCache: new Map<string, string>(),
+    lunarTagCache: new Map<string, string>(),
+    sorted: true,
+  };
+}
+
 export function toTaskView(
   task: TaskRecord, tags: Tag[], subtasks: Subtask[], comments: TaskComment[], attachments: Attachment[], now: Date,
+  index?: TaskViewIndex,
 ): Task {
   const dueDate = taskDay(task);
-  const dueDay = dueDate ? new Date(dueDate + 'T12:00:00') : null;
   const dueTime = task.isAllDay ? '' : localDateTime(task.dueAt ?? task.startAt).slice(11, 16);
-  const tagById = new Map(tags.map((tag) => [tag.id, tag] as const));
+  let dueLabel = '';
+  let lunarTag = '';
+  if (dueDate) {
+    const today = index?.todayKey ?? dayKey(now);
+    const cachedDayLabel = index?.dueLabelCache?.get(dueDate);
+    const cachedLunar = index?.lunarTagCache?.get(dueDate);
+    let dueDay: Date | null = null;
+    const getDueDay = () => (dueDay ??= new Date(dueDate + 'T12:00:00'));
+
+    let dayLabel = cachedDayLabel;
+    if (dayLabel === undefined) {
+      dayLabel = dueDate === today ? t('calendar.today') : formatDay(getDueDay());
+      index?.dueLabelCache?.set(dueDate, dayLabel);
+    }
+    dueLabel = dueTime ? `${dayLabel} · ${dueTime}` : dayLabel;
+
+    if (cachedLunar !== undefined) {
+      lunarTag = cachedLunar;
+    } else {
+      lunarTag = lunarDay(getDueDay());
+      index?.lunarTagCache?.set(dueDate, lunarTag);
+    }
+  }
+
+  const tagById = index?.tagById ?? new Map(tags.map((tag) => [tag.id, tag] as const));
   // Keep the task's own tagIds order: the first tag drives its primary color.
   const labels = task.tagIds.flatMap((id) => { const tag = tagById.get(id); return tag ? [tagLabel(tag.name)] : []; });
+
+  const taskSubtasks = index
+    ? (index.subtasksByTaskId.get(task.id) ?? emptySubtasks)
+    : subtasks.filter((item) => item.taskId === task.id);
+  const sortedSubtasks = index?.sorted || taskSubtasks.length <= 1
+    ? taskSubtasks
+    : [...taskSubtasks].sort((a, b) => a.sortOrder - b.sortOrder);
+
+  const taskComments = index
+    ? (index.commentsByTaskId.get(task.id) ?? emptyComments)
+    : comments.filter((item) => item.taskId === task.id);
+  const sortedComments = index?.sorted || taskComments.length <= 1
+    ? taskComments
+    : [...taskComments].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  const taskAttachments = index
+    ? (index.attachmentsByTaskId.get(task.id) ?? emptyAttachments)
+    : attachments.filter((item) => item.taskId === task.id);
+
   return {
     id: task.id, title: task.title, description: task.content ?? '', completed: task.status === 'completed', status: task.status,
     priority: priorities[task.priority], listId: task.projectId ?? 'inbox', dueDate,
-    dueLabel: dueDay ? [dueDate === dayKey(now) ? t('calendar.today') : formatDay(dueDay), dueTime].filter(Boolean).join(' · ') : '',
-    lunarTag: dueDay ? lunarDay(dueDay) : '', tags: labels,
+    dueLabel,
+    lunarTag, tags: labels,
     rrule: task.rrule, reminderOffsets: task.reminderOffsets,
-    subtasks: subtasks.filter((item) => item.taskId === task.id).sort((a, b) => a.sortOrder - b.sortOrder)
-      .map(({ id, title, isCompleted }) => ({ id, title, completed: isCompleted })),
-    comments: comments.filter((item) => item.taskId === task.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .map(({ id, content, kind, createdAt }) => ({
-        id, content: kind === 'log' ? formatTaskActivity(content) : content,
-        timestamp: formatDate(new Date(createdAt), { dateStyle: 'short', timeStyle: 'short' }),
-        author: kind === 'ai_note' ? 'AI' : kind === 'log' ? t('tasks.systemAuthor') : t('tasks.me'),
-        type: kind === 'ai_note' ? 'ai-extract' : kind === 'log' ? 'activity' : 'note',
-      })),
-    attachments: attachments.filter((item) => item.taskId === task.id).map(({ id, filename, mimeType, sizeBytes }) => ({
+    subtasks: sortedSubtasks.map(({ id, title, isCompleted }) => ({ id, title, completed: isCompleted })),
+    comments: sortedComments.map(({ id, content, kind, createdAt }) => ({
+      id, content: kind === 'log' ? formatTaskActivity(content) : content,
+      timestamp: formatDatePreset(new Date(createdAt), 'shortDateTime'),
+      author: kind === 'ai_note' ? 'AI' : kind === 'log' ? t('tasks.systemAuthor') : t('tasks.me'),
+      type: kind === 'ai_note' ? 'ai-extract' : kind === 'log' ? 'activity' : 'note',
+    })),
+    attachments: taskAttachments.map(({ id, filename, mimeType, sizeBytes }) => ({
       id, name: filename, type: mimeType.startsWith('image/') ? 'image' : mimeType === 'application/pdf' ? 'pdf' : 'doc',
       size: sizeBytes < 1024 ? `${sizeBytes} B` : `${Math.round(sizeBytes / 1024)} KB`,
     })),
@@ -75,14 +192,45 @@ export function focusByDay(logs: FocusLog[], days: Date[]): DailyFocusStat[] {
   });
 }
 
-export function habitView(habit: HabitRecord, rows: HabitCheckin[], days: Date[]): Habit {
+export interface HabitViewIndex {
+  checkinsByHabitId: Map<string, HabitCheckin[]>;
+  habitDayKeys: string[];
+}
+
+export function createHabitViewIndex(rows: HabitCheckin[], days: Date[]): HabitViewIndex {
+  const checkinsByHabitId = new Map<string, HabitCheckin[]>();
+  for (const row of rows) {
+    let list = checkinsByHabitId.get(row.habitId);
+    if (!list) {
+      list = [];
+      checkinsByHabitId.set(row.habitId, list);
+    }
+    list.push(row);
+  }
+  return {
+    checkinsByHabitId,
+    habitDayKeys: days.map((date) => dayKey(date)),
+  };
+}
+
+export function habitView(habit: HabitRecord, rows: HabitCheckin[], days: Date[], index?: HabitViewIndex): Habit {
   const weekly = habit.frequency?.type === 'weekly';
   const target = Math.max(1, habit.targetCount);
   const counts = new Map<string, number>();
-  for (const row of rows) {
-    if (row.habitId !== habit.id) continue;
-    const date = new Date(row.checkinDate + 'T12:00:00');
-    const period = dayKey(weekly ? shiftDay(date, -((date.getDay() + 6) % 7)) : date);
+  const positiveDates = new Set<string>();
+  const habitRows = index ? (index.checkinsByHabitId.get(habit.id) ?? emptyCheckins) : rows;
+  const habitDayKeys = index?.habitDayKeys ?? days.map((date) => dayKey(date));
+
+  for (const row of habitRows) {
+    if (!index && row.habitId !== habit.id) continue;
+    if (row.count > 0) positiveDates.add(row.checkinDate);
+    let period: string;
+    if (weekly) {
+      const date = new Date(row.checkinDate + 'T12:00:00');
+      period = dayKey(shiftDay(date, -((date.getDay() + 6) % 7)));
+    } else {
+      period = row.checkinDate;
+    }
     counts.set(period, (counts.get(period) ?? 0) + row.count);
   }
   const today = days.at(-1) ?? new Date();
@@ -97,21 +245,23 @@ export function habitView(habit: HabitRecord, rows: HabitCheckin[], days: Date[]
     previous = day;
     bestStreak = Math.max(bestStreak, consecutive);
   }
-  if ([dayKey(currentPeriod), dayKey(shiftDay(currentPeriod, weekly ? -7 : -1))].includes(previous)) streak = consecutive;
-  const currentCount = counts.get(dayKey(currentPeriod)) ?? 0;
+  const currentPeriodKey = dayKey(currentPeriod);
+  const previousPeriodKey = dayKey(shiftDay(currentPeriod, weekly ? -7 : -1));
+  if (previous === currentPeriodKey || previous === previousPeriodKey) streak = consecutive;
+  const currentCount = counts.get(currentPeriodKey) ?? 0;
   const schedule = parseSchedule(habit.frequency);
   return {
     id: habit.id, name: habit.name, color: habit.colorHex ?? '#2DBE60', streak, bestStreak,
     category: typeof habit.frequency.category === 'string' ? habit.frequency.category : t('tasks.defaultHabitCategory'),
     targetLabel: formatSchedule(schedule, target), completedToday: currentCount >= target,
     targetCount: target, reminderTime: habit.reminderTime, icon: habit.icon, archived: Boolean(habit.archivedAt), schedule,
-    weekHistory: days.map((date) => rows.some((row) => row.habitId === habit.id && row.checkinDate === dayKey(date) && row.count > 0)),
+    weekHistory: habitDayKeys.map((key) => positiveDates.has(key)),
     note: target > 1 || weekly ? t('tasks.habitProgress', { period: t(weekly ? 'calendar.thisWeek' : 'calendar.today'), completed: currentCount, target }) : '',
   };
 }
 
 export async function habitCheckin(habit: HabitRecord, date: string, existing: HabitCheckin | undefined) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`dailyos:habit-checkin:${habit.id}:${date}`));
+  const digest = await sha256Digest(new TextEncoder().encode(`dailyos:habit-checkin:${habit.id}:${date}`));
   const bytes = new Uint8Array(digest).slice(0, 16);
   bytes[6] = (bytes[6]! & 0x0f) | 0x80;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;

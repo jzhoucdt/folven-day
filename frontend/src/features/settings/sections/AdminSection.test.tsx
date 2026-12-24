@@ -154,6 +154,10 @@ describe('AdminSection', () => {
       await click(rowButton('u2', 'Reset password'));
       const dialog = container.querySelector('dialog');
       expect(dialog).not.toBeNull();
+      expect(dialog?.style).toMatchObject({
+        position: 'fixed', top: '50%', left: '50%', right: 'auto', bottom: 'auto',
+        transform: 'translate(-50%, -50%)', margin: '0px',
+      });
       expect(dialog?.textContent).toContain('All active sessions for this user will be signed out.');
       expect(vi.spyOn(window, 'prompt')).not.toHaveBeenCalled();
       const fields = [...(dialog?.querySelectorAll<HTMLInputElement>('input[type=password]') ?? [])];

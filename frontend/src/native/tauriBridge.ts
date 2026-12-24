@@ -38,6 +38,7 @@ interface DesktopWindow {
   close(): Promise<void>;
   isMaximized(): Promise<boolean>;
   onResized(handler: () => void): Promise<() => void>;
+  startDragging?(): Promise<void>;
 }
 
 let desktopWindow: DesktopWindow | undefined;
@@ -78,7 +79,6 @@ export const getWidgetPinned = (): Promise<boolean | undefined> => invoke<boolea
 export const showMainWindow = (): Promise<void | undefined> => invoke<void>('show_main_window');
 export const setDesktopLocale = (locale: ResolvedLocale): Promise<void | undefined> =>
   invoke<void>('set_desktop_locale', { locale });
-export const checkForUpdates = (silent = false): Promise<string | null | undefined> => invoke('check_for_updates', { silent });
 export interface DesktopUpdateMeta {
   version: string;
   notes: string;
@@ -108,7 +108,7 @@ export const onDesktopWidgetOpacity = (listener: (opacity: number) => void): Pro
   listen<number>('dailyos://widget-opacity', ({ payload }) => listener(payload));
 export const showDesktopTaskReminder = (taskId: string, title: string, body: string): Promise<void | undefined> =>
   invoke('show_task_reminder', { taskId, title, body });
-type ReminderAction = { taskId: string; action: 'complete' | 'snooze' };
+type ReminderAction = { taskId: string; action: 'complete' | 'snooze'; minutes?: number };
 export const onDesktopTaskReminderAction = (listener: (action: ReminderAction) => void): Promise<() => void> =>
   listen<ReminderAction>('dailyos://task-reminder-action', ({ payload }) => listener(payload));
 export const onDesktopTaskReminderOpen = (listener: (taskId: string) => void): Promise<() => void> =>
@@ -154,8 +154,16 @@ export const setReminderWindowHeight = (heightCss: number, cardCount: number): P
 export const listDesktopReminderCards = (): Promise<ReminderCardPayload[] | undefined> =>
   invoke<ReminderCardPayload[]>('list_desktop_reminder_cards');
 
-export const reminderCardAction = (cardId: string, taskId: string, action: ReminderCardAction): Promise<void | undefined> =>
-  invoke<void>('reminder_card_action', { cardId, taskId, action });
+export const reminderCardAction = (
+  cardId: string,
+  taskId: string,
+  action: ReminderCardAction,
+  minutes?: number,
+): Promise<void | undefined> => {
+  const args: Record<string, unknown> = { cardId, taskId, action };
+  if (minutes !== undefined) args.minutes = minutes;
+  return invoke<void>('reminder_card_action', args);
+};
 
 export const onReminderCardUpsert = (listener: (card: ReminderCardPayload) => void): Promise<() => void> =>
   listen<ReminderCardPayload>('dailyos://reminder-card', ({ payload }) => listener(payload));

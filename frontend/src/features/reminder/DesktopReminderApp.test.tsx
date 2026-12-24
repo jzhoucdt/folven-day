@@ -99,7 +99,11 @@ it.each([
     expect(dismissDesktopReminderCard).toHaveBeenCalledExactlyOnceWith(firstCard.id);
     expect(reminderCardAction).not.toHaveBeenCalled();
   } else {
-    expect(reminderCardAction).toHaveBeenCalledExactlyOnceWith(firstCard.id, firstCard.taskId, action);
+    if (action === 'snooze') {
+      expect(reminderCardAction).toHaveBeenCalledExactlyOnceWith(firstCard.id, firstCard.taskId, action, 15);
+    } else {
+      expect(reminderCardAction).toHaveBeenCalledExactlyOnceWith(firstCard.id, firstCard.taskId, action);
+    }
     expect(dismissDesktopReminderCard).not.toHaveBeenCalled();
   }
 
@@ -113,6 +117,15 @@ it.each([
   await act(async () => publishDismiss({ id: secondCard.id }));
   expect(screen.queryByRole('region')).toBeNull();
   expect(setReminderWindowHeight).toHaveBeenCalledTimes(2);
+});
+
+it.each([5, 15, 60])('passes the selected %i-minute snooze to Tauri', async (minutes) => {
+  render(<DesktopReminderApp />);
+  const first = await screen.findByRole('region', { name: `Task reminder: ${firstCard.title}` });
+  fireEvent.click(within(first).getByRole('button', { name: 'Snooze' }));
+  const label = minutes === 60 ? 'In 1 hour' : `In ${minutes} minutes`;
+  fireEvent.click(within(first).getByRole('menuitem', { name: label }));
+  expect(reminderCardAction).toHaveBeenCalledExactlyOnceWith(firstCard.id, firstCard.taskId, 'snooze', minutes);
 });
 
 it('applies card events received before the desktop reminder snapshot resolves', async () => {

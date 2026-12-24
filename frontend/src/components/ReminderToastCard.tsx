@@ -63,6 +63,16 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
   const titleClassName = 'text-16 font-semibold leading-snug text-[color:var(--text-primary)] break-words';
   const bodyClassName = 'text-13 text-slate-500 dark:text-slate-400 line-clamp-2 mt-1 whitespace-pre-line';
 
+  // Clicking anywhere outside the snooze controls (or pressing Escape) closes the menu.
+  useEffect(() => {
+    if (!menu) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !(event.target instanceof Element && event.target.closest('[data-reminder-snooze]'))) setMenu(false);
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close); };
+  }, [menu]);
   useEffect(() => {
     if (announcedKey.current === card.key) return;
     announcedKey.current = card.key;
@@ -111,7 +121,7 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
       </>
     )}
     {queued > 0 && <p className="mt-1.5 text-11 text-slate-400">{t(queued === 1 ? 'views.reminder.oneQueued' : 'views.reminder.queued', { count: queued })}</p>}
-    <div className="relative mt-3.5 grid grid-cols-2 gap-2">
+    <div data-reminder-snooze className="relative mt-3.5 grid grid-cols-2 gap-2">
       <button type="button" onClick={onComplete}
         className="inline-flex h-9 items-center justify-center gap-1 rounded-full bg-[color:var(--accent)] hover:bg-[color:var(--accent-hover)] text-13 font-medium text-[color:var(--on-accent)] active:scale-[0.97] transition-all"><Check size={14 * UI_SCALE} aria-hidden="true" />{t('views.common.done')}</button>
       <button type="button" aria-expanded={menu} onClick={() => setMenu((open) => !open)}
