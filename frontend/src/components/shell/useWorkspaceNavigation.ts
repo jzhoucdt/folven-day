@@ -120,6 +120,7 @@ export function useWorkspaceNavigation({
   }, [handlesAndroidBack]);
 
   const navItem = (id: NavTab) => railItems.find((item) => item.id === id)!;
+  const activeTabItem = railItems.find((item) => item.id === activeTab);
   const mobileItems = pinnedInOrder(navPrefs).map((id) => ({ ...navItem(id), label: navLabels[id] }));
   const moreItems = navPrefs.order.filter((id) => !navPrefs.pinned.includes(id)).map(navItem);
   const railNav = navPrefs.order.map(navItem);
@@ -130,6 +131,7 @@ export function useWorkspaceNavigation({
 
   return {
     activeTab,
+    activeTabItem,
     mobileMoreOpen,
     settingsHasPreviousView,
     settingsSection,

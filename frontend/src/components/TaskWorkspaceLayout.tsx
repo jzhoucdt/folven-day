@@ -1,6 +1,7 @@
 import { useReducedMotion } from 'motion/react';
 import { createContext, useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
+import { subscribeMediaQuery } from '../lib/domCompat';
 
 type TaskWorkspaceViewport = 'mobile' | 'overlay' | 'docked';
 
@@ -13,11 +14,13 @@ function getViewport(): TaskWorkspaceViewport {
 }
 
 function subscribeViewport(onChange: () => void) {
-  const queries = [window.matchMedia?.(mobileQuery), window.matchMedia?.(dockedQuery)];
-  queries.forEach((query) => query?.addEventListener('change', onChange));
+  const unsubscribes = [
+    subscribeMediaQuery(window.matchMedia?.(mobileQuery), onChange),
+    subscribeMediaQuery(window.matchMedia?.(dockedQuery), onChange),
+  ];
   window.addEventListener('resize', onChange);
   return () => {
-    queries.forEach((query) => query?.removeEventListener('change', onChange));
+    unsubscribes.forEach((unsubscribe) => unsubscribe());
     window.removeEventListener('resize', onChange);
   };
 }

@@ -387,12 +387,20 @@ pub(crate) fn list_desktop_reminder_cards(app: AppHandle) -> Result<Vec<Reminder
     Ok(reminder_stack(&app)?.cards.clone())
 }
 
+const DEFAULT_SNOOZE_MINUTES: u32 = 15;
+const MAX_SNOOZE_MINUTES: u32 = 24 * 60;
+
+fn normalize_snooze_minutes(minutes: Option<u32>) -> u32 {
+    minutes.unwrap_or(DEFAULT_SNOOZE_MINUTES).clamp(1, MAX_SNOOZE_MINUTES)
+}
+
 #[tauri::command(async)]
 pub(crate) fn reminder_card_action(
     app: AppHandle,
     card_id: String,
     task_id: String,
     action: String,
+    minutes: Option<u32>,
 ) -> Result<(), String> {
     if !matches!(action.as_str(), "complete" | "snooze" | "open") {
         return Err("不支持的桌面提醒操作".to_string());
@@ -410,10 +418,15 @@ pub(crate) fn reminder_card_action(
         .map_err(|error| format!("无法发送提醒打开事件：{error}"))?;
         restore_main_window(&app);
     } else {
+        let snooze_minutes = if action == "snooze" {
+            Some(normalize_snooze_minutes(minutes))
+        } else {
+            None
+        };
         app.emit_to(
             MAIN_LABEL,
             "dailyos://task-reminder-action",
-            serde_json::json!({ "taskId": task_id, "action": action }),
+            serde_json::json!({ "taskId": task_id, "action": action, "minutes": snooze_minutes }),
         )
         .map_err(|error| format!("无法发送提醒操作事件：{error}"))?;
     }
@@ -618,5 +631,28 @@ mod reminder_geometry_tests {
         assert_eq!(take_reminder_card(&mut cards, "third", None), Some(true));
         assert!(cards.is_empty());
         assert_eq!(take_reminder_card(&mut cards, "third", None), None);
+    }
+}
+
+#[cfg(test)]
+mod snooze_minutes_tests {
+    use super::{normalize_snooze_minutes, DEFAULT_SNOOZE_MINUTES, MAX_SNOOZE_MINUTES};
+
+    #[test]
+    fn preserves_supported_snooze_choices() {
+        assert_eq!(normalize_snooze_minutes(Some(5)), 5);
+        assert_eq!(normalize_snooze_minutes(Some(15)), 15);
+        assert_eq!(normalize_snooze_minutes(Some(60)), 60);
+    }
+
+    #[test]
+    fn omitted_snooze_minutes_default_to_fifteen() {
+        assert_eq!(normalize_snooze_minutes(None), DEFAULT_SNOOZE_MINUTES);
+    }
+
+    #[test]
+    fn clamps_invalid_snooze_minutes() {
+        assert_eq!(normalize_snooze_minutes(Some(0)), 1);
+        assert_eq!(normalize_snooze_minutes(Some(u32::MAX)), MAX_SNOOZE_MINUTES);
     }
 }

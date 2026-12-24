@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ChangeEvent, type FormEvent } from 'react';
 import { CalendarView } from './components/CalendarView';
 import type { DateTimeRangeValue } from './components/DateTimeRangeSheet';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ProductionFocusView } from './components/FocusView';
 import { HabitsView } from './components/HabitsView';
 import { DesktopSidebar } from './components/shell/DesktopSidebar';
@@ -321,7 +322,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   );
 
   const workspaceView = (
-    <>
+    <ErrorBoundary key={activeTab} scope="tab" tabLabel={nav.activeTabItem ? t(nav.activeTabItem.labelKey) : undefined}>
       {isTaskWorkspace && (
         <TaskWorkspaceLayout viewport={taskViewport} selectedTaskId={selectedTask?.id ?? null} detail={taskDetail}>
           <TasksView
@@ -414,14 +415,13 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           />
         </div>
       )}
-    </>
+    </ErrorBoundary>
   );
-
   const windowsTitlebar = !isMobile && Boolean(getWindowsTitlebarWindow());
   return (
     <div data-windows-titlebar={windowsTitlebar || undefined} className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
       <a href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById('workspace')?.focus(); }}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-white focus:p-2 focus:text-[color:var(--text-primary)]">{t('app.nav.skip')}</a>
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-[color:var(--accent)] focus:p-2 focus:text-[color:var(--on-accent)]">{t('app.nav.skip')}</a>
       {windowsTitlebar && <WindowControls />}
       <ShellTopBanners
         announcements={announcements}

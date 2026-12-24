@@ -87,7 +87,7 @@
         "https://dl.folven.cn/folven-day/latest.json"
       ],
       "windows": {
-        "installMode": "passive"
+        "installMode": "quiet"
       }
     }
   }
