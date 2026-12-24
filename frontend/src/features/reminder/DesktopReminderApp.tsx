@@ -56,7 +56,7 @@ interface CardProps {
   payload: ReminderCardPayload;
   hovered: boolean;
   queued: number;
-  onAction: (action: ReminderCardAction) => void;
+  onAction: (action: ReminderCardAction, minutes?: number) => void;
   onClose: () => void;
 }
 
@@ -71,7 +71,7 @@ function DesktopReminderCard({ payload, hovered, queued, onAction, onClose }: Ca
     queued={queued}
     onFocus={() => onAction('open')}
     onComplete={() => onAction('complete')}
-    onSnooze={() => onAction('snooze')}
+    onSnooze={(minutes) => onAction('snooze', minutes)}
     onClose={onClose} />;
 }
 
@@ -143,8 +143,11 @@ export function DesktopReminderApp() {
     return () => { active = false; observer.disconnect(); };
   }, [cardCount]);
 
-  const runAction = (payload: ReminderCardPayload, action: ReminderCardAction) => {
-    void reminderCardAction(payload.id, payload.taskId, action)
+  const runAction = (payload: ReminderCardPayload, action: ReminderCardAction, minutes?: number) => {
+    const request = action === 'snooze'
+      ? reminderCardAction(payload.id, payload.taskId, action, minutes)
+      : reminderCardAction(payload.id, payload.taskId, action);
+    void request
       .catch((error: unknown) => console.error('DailyOS reminder card action failed', error));
   };
   const closeCard = (id: string) => {
@@ -165,7 +168,7 @@ export function DesktopReminderApp() {
             payload={payload}
             hovered={hovered}
             queued={overflow}
-            onAction={(action) => runAction(payload, action)}
+            onAction={(action, minutes) => runAction(payload, action, minutes)}
             onClose={() => closeCard(payload.id)} />
         ))}
       </AnimatePresence>
