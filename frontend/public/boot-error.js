@@ -29,7 +29,7 @@
     var webView = isAndroidWebView();
     var lines = [
       ['font-weight:600;font-size:17px;margin:0 0 4px', '行板无法启动'],
-      ['margin:0 0 12px', '请升级 Android System WebView（或 Chrome）后重试。'],
+      ['margin:0 0 12px', webView ? '请升级 Android System WebView（或 Chrome）后重试。' : '请刷新页面或更新浏览器后重试。你的本地数据安全保存在设备中。'],
       ['font-weight:600;font-size:17px;margin:0 0 4px', 'Folven Day could not start'],
       ['margin:0 0 12px', webView ? 'Please update Android System WebView (or Chrome) and try again.' : 'Please reload the page or update your browser and try again. Your local data remains safely stored on this device.'],
       ['margin:0;padding:8px 10px;border-radius:8px;background:#f1f1f4;font:12px/1.5 monospace;word-break:break-word', messageOf(error)]
