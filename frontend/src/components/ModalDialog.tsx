@@ -1,4 +1,5 @@
 import { useRef, type ReactNode, type RefObject } from 'react';
+import { useInertFallback } from '../lib/domCompat';
 import { useBackdropDismiss } from '../lib/useBackdropDismiss';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
 import { useSheetFocus } from './sheetFocus';
@@ -36,6 +37,7 @@ export function ModalDialog({
   const panelRef = useRef<HTMLElement>(null);
 
   useCloseTopOverlay(open, onClose);
+  useInertFallback(overlayRef, !open);
   useSheetFocus(panelRef, open, onClose, autofocus, overlayRef);
 
   const backdrop = useBackdropDismiss(open && dismissOnBackdrop, onClose);

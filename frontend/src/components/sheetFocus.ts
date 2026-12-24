@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { applyInertFallback } from '../lib/domCompat';
 
 const selector = 'button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])';
 const IGNORED_TAGS = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE']);
-const inertCounts = new WeakMap<HTMLElement, { count: number; hadInert: boolean }>();
+const inertCounts = new WeakMap<HTMLElement, { count: number; hadInert: boolean; restoreFallback?: () => void }>();
 
 function markInert(el: HTMLElement) {
   const existing = inertCounts.get(el);
@@ -11,11 +12,13 @@ function markInert(el: HTMLElement) {
     return;
   }
   const hadInert = el.hasAttribute('inert');
-  inertCounts.set(el, { count: 1, hadInert });
+  let restoreFallback: (() => void) | undefined;
   if (!hadInert) {
     el.setAttribute('inert', '');
     el.inert = true;
+    restoreFallback = applyInertFallback(el, true);
   }
+  inertCounts.set(el, { count: 1, hadInert, restoreFallback });
 }
 
 function unmarkInert(el: HTMLElement) {
@@ -27,6 +30,7 @@ function unmarkInert(el: HTMLElement) {
   if (!existing.hadInert) {
     el.removeAttribute('inert');
     el.inert = false;
+    existing.restoreFallback?.();
   }
 }
 
@@ -47,7 +51,7 @@ function isolateSiblings(overlay: HTMLElement): HTMLElement[] {
 }
 
 function isVisible(item: HTMLElement, hasLayout: boolean): boolean {
-  if (item.closest('[inert],[hidden]')) return false;
+  if (item.closest('[inert],[hidden],[aria-hidden="true"]')) return false;
   if (hasLayout) return item.getClientRects().length > 0;
   const style = window.getComputedStyle(item);
   return style.display !== 'none' && style.visibility !== 'hidden';
@@ -79,10 +83,12 @@ export function useSheetFocus(
     pendingRestore.current = null;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const marked = inertOverlay?.current ? isolateSiblings(inertOverlay.current) : [];
-    const top = () => Array.from(document.querySelectorAll<HTMLElement>('[data-sheet-dialog]'))
-      .filter((item) => !item.closest('[inert]'))
-      .sort((a, b) => Number(a.dataset.sheetDialog) - Number(b.dataset.sheetDialog))
-      .at(-1) === node;
+    const top = () => {
+      const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[data-sheet-dialog]'))
+        .filter((item) => !item.closest('[inert],[aria-hidden="true"]'))
+        .sort((a, b) => Number(a.dataset.sheetDialog) - Number(b.dataset.sheetDialog));
+      return dialogs[dialogs.length - 1] === node;
+    };
     if (autofocus && !node.contains(previous)) {
       (node.querySelector<HTMLElement>('[data-sheet-autofocus]') ?? node).focus({ preventScroll: true });
     }
@@ -98,7 +104,7 @@ export function useSheetFocus(
       const items = Array.from(node.querySelectorAll<HTMLElement>(selector))
         .filter((item) => item.tabIndex >= 0 && isVisible(item, hasLayout));
       const first = items[0] ?? node;
-      const last = items.at(-1) ?? node;
+      const last = items[items.length - 1] ?? node;
       const current = document.activeElement;
       if (!node.contains(current) || current === node || current === (e.shiftKey ? first : last)) {
         e.preventDefault();

@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n';
-import type { ComponentType, ReactNode } from 'react';
+import { type ComponentType, type ReactNode } from 'react';
 import { Ban, Plus, Settings2 } from 'lucide-react';
 import type { ListId } from '../types';
 import { ModalDialog } from './ModalDialog';

@@ -18,6 +18,7 @@ export default defineConfig({
   build: {
     outDir: resolve(frontendRoot, 'dist-tauri'),
     emptyOutDir: true,
+    cssCodeSplit: false,
     target: ['es2020', 'chrome83'],
     cssTarget: 'chrome83',
     rollupOptions: {

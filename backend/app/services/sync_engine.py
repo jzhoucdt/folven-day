@@ -1,11 +1,14 @@
 import logging
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from hashlib import sha256
 from typing import Any, Literal, get_args
 from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select, text
+from sqlalchemy import insert, select, text
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,6 +47,148 @@ TaskStatus = Literal["todo", "completed", "abandoned"]
 TASK_STATUSES = get_args(TaskStatus)
 SYNC_MANAGED_FIELDS = {"id", "user_id", "version", "created_at", "updated_at", "deleted_at", "caldav_resource_name"}
 ATTACHMENT_BLOB_FIELDS = {"size_bytes", "sha256", "storage_path", "mime_type"}
+
+_ENTITY_DEFAULTS: dict[type[models.SyncEntity], tuple[tuple[str, Callable[[], Any]], ...]] = {
+    models.Project: (
+        ("sort_order", lambda: 0),
+        ("is_folder", lambda: False),
+    ),
+    models.Tag: (
+        ("opacity", lambda: 0.85),
+        ("sort_order", lambda: 0),
+    ),
+    models.Task: (
+        ("priority", lambda: 0),
+        ("status", lambda: "todo"),
+        ("is_all_day", lambda: False),
+        ("tag_ids_json", list),
+        ("reminder_offsets_json", list),
+        ("sort_order", lambda: 0),
+    ),
+    models.Subtask: (
+        ("is_completed", lambda: False),
+        ("sort_order", lambda: 0),
+    ),
+    models.TaskComment: (
+        ("kind", lambda: "comment"),
+    ),
+    models.SmartFilter: (
+        ("sort_order", lambda: 0),
+    ),
+    models.FocusSession: (
+        ("status", lambda: "running"),
+        ("actual_seconds", lambda: 0),
+    ),
+    models.Habit: (
+        ("target_count", lambda: 1),
+        ("sort_order", lambda: 0),
+    ),
+    models.HabitCheckin: (
+        ("count", lambda: 1),
+    ),
+}
+
+
+def _db_now(session: AsyncSession) -> datetime:
+    now = datetime.now(UTC)
+    if session.get_bind().dialect.name == "sqlite":
+        return now.replace(tzinfo=None)
+    return now
+
+
+def _apply_entity_defaults(
+    entity: models.SyncEntity, now: datetime, *, is_new: bool
+) -> None:
+    if is_new:
+        entity.version = 1
+        entity.created_at = now
+        entity.updated_at = now
+        entity.deleted_at = None
+        for col_name, factory in _ENTITY_DEFAULTS.get(type(entity), ()):
+            setattr(entity, col_name, factory())
+    else:
+        entity.version += 1
+        entity.updated_at = now
+
+
+@dataclass
+class _StagedAppliedMutation:
+    change: models.SyncChangelog
+    processed: models.ProcessedMutation
+    result: dict[str, Any]
+
+
+@dataclass
+class SyncBatchContext:
+    processed_mutations: dict[UUID, models.ProcessedMutation] = field(default_factory=dict)
+    entities: dict[type[models.SyncEntity], dict[UUID, models.SyncEntity]] = field(default_factory=dict)
+    prefetched_models: set[type[models.SyncEntity]] = field(default_factory=set)
+    tag_id_remap: dict[UUID, UUID] = field(default_factory=dict)
+    active_tag_ids: set[UUID] = field(default_factory=set)
+    prefetched_tag_ids: bool = False
+    active_habit_ids: set[UUID] = field(default_factory=set)
+    prefetched_habit_ids: bool = False
+    occupied_habit_checkin_ids: set[UUID] = field(default_factory=set)
+    prefetched_occupied_habit_checkins: bool = False
+    batch_created_ids: defaultdict[type[models.SyncEntity], set[UUID]] = field(
+        default_factory=lambda: defaultdict(set)
+    )
+    staged_applied: list[_StagedAppliedMutation] = field(default_factory=list)
+    staged_changes: list[models.SyncChangelog] = field(default_factory=list)
+    staged_processed: list[models.ProcessedMutation] = field(default_factory=list)
+    all_changes: list[models.SyncChangelog] = field(default_factory=list)
+    has_dirty_entities: bool = False
+
+
+_SYNC_CHANGELOG_INSERT_CHUNK_SIZE = 500
+
+
+async def flush_batch(session: AsyncSession, batch_ctx: SyncBatchContext) -> None:
+    has_unflushed_session_changes = any(
+        change.seq is None and change in session for change in batch_ctx.all_changes
+    )
+    if batch_ctx.has_dirty_entities or has_unflushed_session_changes:
+        await session.flush()
+        batch_ctx.has_dirty_entities = False
+    if batch_ctx.staged_changes:
+        staged = batch_ctx.staged_changes
+        batch_ctx.staged_changes = []
+        for offset in range(0, len(staged), _SYNC_CHANGELOG_INSERT_CHUNK_SIZE):
+            chunk = staged[offset : offset + _SYNC_CHANGELOG_INSERT_CHUNK_SIZE]
+            rows = [
+                {
+                    "user_id": change.user_id,
+                    "entity_type": change.entity_type,
+                    "entity_id": change.entity_id,
+                    "op": change.op,
+                    "version": change.version,
+                    "payload_json": change.payload_json,
+                    "created_at": change.created_at,
+                }
+                for change in chunk
+            ]
+            seqs = list(
+                (
+                    await session.scalars(
+                        insert(models.SyncChangelog)
+                        .values(rows)
+                        .returning(models.SyncChangelog.seq)
+                    )
+                ).all()
+            )
+            for change, seq in zip(chunk, seqs, strict=True):
+                change.seq = seq
+    if batch_ctx.staged_applied:
+        for item in batch_ctx.staged_applied:
+            seq = item.change.seq
+            item.result["seq"] = seq
+            item.processed.seq = seq
+            item.processed.result_json = item.result
+        batch_ctx.staged_applied.clear()
+    if batch_ctx.staged_processed:
+        session.add_all(batch_ctx.staged_processed)
+        batch_ctx.staged_processed.clear()
+        await session.flush()
 
 
 def is_valid_required_text(value: Any) -> bool:
@@ -163,7 +308,12 @@ def serialize_entity(entity: models.SyncEntity) -> dict[str, Any]:
 
 
 def record_change(
-    session: AsyncSession, entity_type: str, entity: models.SyncEntity, op: str = "upsert"
+    session: AsyncSession,
+    entity_type: str,
+    entity: models.SyncEntity,
+    op: str = "upsert",
+    *,
+    add_to_session: bool = True,
 ) -> models.SyncChangelog:
     change = models.SyncChangelog(
         user_id=entity.user_id,
@@ -172,8 +322,10 @@ def record_change(
         op=op,
         version=entity.version,
         payload_json=serialize_entity(entity),
+        created_at=_db_now(session),
     )
-    session.add(change)
+    if add_to_session:
+        session.add(change)
     return change
 
 
@@ -199,10 +351,24 @@ def serialize_change(change: models.SyncChangelog) -> dict[str, Any]:
 async def acquire_user_sync_lock(session: AsyncSession, user_id: UUID) -> None:
     dialect = session.get_bind().dialect.name
     if dialect == "postgresql":
+        transaction = session.sync_session.get_transaction() if session.in_transaction() else None
+        locked = session.info.get("pg_advisory_lock_state")
+        if (
+            transaction is not None
+            and locked is not None
+            and locked[0] is transaction
+            and user_id in locked[1]
+        ):
+            return
         await session.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(CAST(:user_id AS text)))"),
             {"user_id": str(user_id)},
         )
+        current_tx = session.sync_session.get_transaction()
+        if locked is not None and locked[0] is current_tx:
+            locked[1].add(user_id)
+        else:
+            session.info["pg_advisory_lock_state"] = (current_tx, {user_id})
     elif dialect == "sqlite" and (
         not session.in_transaction()
         or session.info.get("write_transaction") is not session.sync_session.get_transaction()
@@ -321,21 +487,39 @@ async def apply_mutation(
     *,
     tag_id_remap: dict[UUID, UUID] | None = None,
     batch_created_ids: set[UUID] | None = None,
+    batch_ctx: SyncBatchContext | None = None,
 ) -> dict[str, Any]:
     mutation_id = UUID(str(mutation["client_mutation_id"]))
     await acquire_user_sync_lock(session, user_id)
 
-    previous = await session.get(models.ProcessedMutation, (user_id, mutation_id))
+    if batch_ctx is not None:
+        previous = batch_ctx.processed_mutations.get(mutation_id)
+    else:
+        previous = await session.get(models.ProcessedMutation, (user_id, mutation_id))
     if previous is not None:
         return previous.result_json
 
+    effective_tag_remap = batch_ctx.tag_id_remap if (tag_id_remap is None and batch_ctx is not None) else (tag_id_remap or {})
+
+    async def record_processed(result: dict[str, Any], seq: int = 0) -> dict[str, Any]:
+        processed = models.ProcessedMutation(
+            user_id=user_id,
+            client_mutation_id=mutation_id,
+            seq=seq,
+            result_json=result,
+            created_at=_db_now(session),
+        )
+        if batch_ctx is not None:
+            batch_ctx.processed_mutations[mutation_id] = processed
+            batch_ctx.staged_processed.append(processed)
+        else:
+            session.add(processed)
+            await session.flush()
+        return result
+
     async def reject(error: str) -> dict[str, Any]:
         result = {"client_mutation_id": str(mutation_id), "status": "rejected", "error": error}
-        session.add(models.ProcessedMutation(
-            user_id=user_id, client_mutation_id=mutation_id, seq=0, result_json=result,
-        ))
-        await session.flush()
-        return result
+        return await record_processed(result)
 
     entity_type = str(mutation["entity_type"]).lower()
     entity_model = ENTITY_MODELS.get(entity_type)
@@ -346,11 +530,20 @@ async def apply_mutation(
     if op not in {"upsert", "delete"}:
         return {"client_mutation_id": str(mutation_id), "status": "invalid_op"}
 
-    entity = await session.scalar(
-        select(entity_model)
-        .where(entity_model.id == entity_id, entity_model.user_id == user_id)
-        .with_for_update()
+    effective_batch_created_ids = (
+        batch_ctx.batch_created_ids[entity_model]
+        if (batch_created_ids is None and batch_ctx is not None)
+        else batch_created_ids
     )
+
+    if batch_ctx is not None and entity_model in batch_ctx.prefetched_models:
+        entity = batch_ctx.entities.setdefault(entity_model, {}).get(entity_id)
+    else:
+        entity = await session.scalar(
+            select(entity_model)
+            .where(entity_model.id == entity_id, entity_model.user_id == user_id)
+            .with_for_update()
+        )
     payload = mutation.get("payload") or {}
     if op == "upsert" and entity_model is models.Attachment:
         if "size_bytes" in payload and (type(payload["size_bytes"]) is not int or payload["size_bytes"] < 0):
@@ -371,18 +564,21 @@ async def apply_mutation(
             except ValueError:
                 logger.warning("Invalid tag_id=%r for task_id=%s", raw_tag_id, entity_id)
                 return await reject("Task has an invalid tag_id")
-            tag_id = (tag_id_remap or {}).get(tag_id, tag_id)
+            tag_id = effective_tag_remap.get(tag_id, tag_id)
             if tag_id not in seen_tag_ids:
                 canonical_tag_ids.append(tag_id)
                 seen_tag_ids.add(tag_id)
         if canonical_tag_ids:
-            active_tag_ids = set((await session.scalars(
-                select(models.Tag.id).where(
-                    models.Tag.user_id == user_id,
-                    models.Tag.deleted_at.is_(None),
-                    models.Tag.id.in_(canonical_tag_ids),
-                )
-            )).all())
+            if batch_ctx is not None and batch_ctx.prefetched_tag_ids:
+                active_tag_ids = seen_tag_ids & batch_ctx.active_tag_ids
+            else:
+                active_tag_ids = set((await session.scalars(
+                    select(models.Tag.id).where(
+                        models.Tag.user_id == user_id,
+                        models.Tag.deleted_at.is_(None),
+                        models.Tag.id.in_(canonical_tag_ids),
+                    )
+                )).all())
             if inactive_tag_ids := seen_tag_ids - active_tag_ids:
                 logger.warning("Inactive tag_ids=%s for task_id=%s", sorted(inactive_tag_ids), entity_id)
             canonical_tag_ids = [tag_id for tag_id in canonical_tag_ids if tag_id in active_tag_ids]
@@ -394,33 +590,48 @@ async def apply_mutation(
         if invalid_field is not None:
             entity_label = entity_type.removesuffix("s").replace("_", " ").capitalize()
             return await reject(f"{entity_label} {invalid_field.replace('_', ' ')} is required")
-    if op == "upsert" and entity is None and entity_model is models.Tag and entity_id in (tag_id_remap or {}):
-        canonical = await session.scalar(
-            select(models.Tag).where(
-                models.Tag.id == tag_id_remap[entity_id],
-                models.Tag.user_id == user_id,
-                models.Tag.deleted_at.is_(None),
+    if op == "upsert" and entity is None and entity_model is models.Tag and entity_id in effective_tag_remap:
+        canonical_id = effective_tag_remap[entity_id]
+        canonical = None
+        if batch_ctx is not None and models.Tag in batch_ctx.entities:
+            candidate = batch_ctx.entities[models.Tag].get(canonical_id)
+            if candidate is not None and candidate.deleted_at is None:
+                canonical = candidate
+        if canonical is None:
+            canonical = await session.scalar(
+                select(models.Tag).where(
+                    models.Tag.id == canonical_id,
+                    models.Tag.user_id == user_id,
+                    models.Tag.deleted_at.is_(None),
+                )
             )
-        )
         if canonical is not None:
-            change = record_change(session, "tag", canonical)
-            await session.flush()
+            change = record_change(session, "tag", canonical, add_to_session=batch_ctx is None)
             result = {
                 "client_mutation_id": str(mutation_id),
                 "status": "applied",
-                "seq": change.seq,
+                "seq": 0,
                 "version": canonical.version,
                 "entity": change.payload_json,
                 "canonical_entity_id": str(canonical.id),
             }
-            session.add(models.ProcessedMutation(
-                user_id=user_id,
-                client_mutation_id=mutation_id,
-                seq=change.seq,
-                result_json=result,
-            ))
+            if batch_ctx is not None:
+                processed = models.ProcessedMutation(
+                    user_id=user_id,
+                    client_mutation_id=mutation_id,
+                    seq=0,
+                    result_json=result,
+                    created_at=_db_now(session),
+                )
+                batch_ctx.processed_mutations[mutation_id] = processed
+                batch_ctx.staged_changes.append(change)
+                batch_ctx.staged_applied.append(_StagedAppliedMutation(change=change, processed=processed, result=result))
+                batch_ctx.staged_processed.append(processed)
+                batch_ctx.all_changes.append(change)
+                return result
             await session.flush()
-            return result
+            result["seq"] = change.seq
+            return await record_processed(result, seq=change.seq)
 
     habit_id = None
     if op == "upsert" and entity_model is models.HabitCheckin:
@@ -428,17 +639,22 @@ async def apply_mutation(
             habit_id = UUID(str(payload.get("habit_id", entity.habit_id if entity else None)))
         except ValueError:
             return await reject("Habit checkin has an invalid habit_id")
-        parent = await session.scalar(select(models.Habit.id).where(
-            models.Habit.id == habit_id,
-            models.Habit.user_id == user_id,
-            models.Habit.deleted_at.is_(None),
-        ))
-        if parent is None:
+        if batch_ctx is not None and batch_ctx.prefetched_habit_ids:
+            parent_exists = habit_id in batch_ctx.active_habit_ids
+        else:
+            parent_exists = (await session.scalar(select(models.Habit.id).where(
+                models.Habit.id == habit_id,
+                models.Habit.user_id == user_id,
+                models.Habit.deleted_at.is_(None),
+            ))) is not None
+        if not parent_exists:
             return await reject("Habit checkin requires an active habit")
 
     base_version = mutation.get("base_version")
     previous_status = entity.status if isinstance(entity, models.Task) else None
     if entity is None and op == "delete":
+        if batch_ctx is not None:
+            await flush_batch(session, batch_ctx)
         result = {"client_mutation_id": str(mutation_id), "status": "not_found"}
         aliases = [name for name, model in ENTITY_MODELS.items() if model is entity_model]
         latest = await session.scalar(
@@ -454,21 +670,19 @@ async def apply_mutation(
         if latest and latest.op == "upsert" and latest.payload_json.get("deleted_at") is None:
             deleted_at = datetime.now(UTC).isoformat()
             version = latest.version + 1
-            payload = {**latest.payload_json, "version": version, "deleted_at": deleted_at, "updated_at": deleted_at}
+            tombstone_payload = {**latest.payload_json, "version": version, "deleted_at": deleted_at, "updated_at": deleted_at}
             change = models.SyncChangelog(
                 user_id=user_id, entity_type=latest.entity_type, entity_id=entity_id,
-                op="delete", version=version, payload_json=payload,
+                op="delete", version=version, payload_json=tombstone_payload,
+                created_at=_db_now(session),
             )
             session.add(change)
             await session.flush()
             seq = change.seq
-            result.update(status="applied", seq=seq, version=version, entity=payload)
-        processed = models.ProcessedMutation(
-            user_id=user_id, client_mutation_id=mutation_id, seq=seq, result_json=result
-        )
-        session.add(processed)
-        await session.flush()
-        return result
+            result.update(status="applied", seq=seq, version=version, entity=tombstone_payload)
+            if batch_ctx is not None:
+                batch_ctx.all_changes.append(change)
+        return await record_processed(result, seq=seq)
     if entity is not None:
         if entity.deleted_at is not None and not (
             op == "upsert" and payload.get("restore") is True
@@ -480,17 +694,8 @@ async def apply_mutation(
                 "version": entity.version,
                 "entity": serialize_entity(entity),
             }
-            session.add(
-                models.ProcessedMutation(
-                    user_id=user_id,
-                    client_mutation_id=mutation_id,
-                    seq=0,
-                    result_json=result,
-                )
-            )
-            await session.flush()
-            return result
-        if base_version in (None, 0) and batch_created_ids is not None and entity_id in batch_created_ids:
+            return await record_processed(result)
+        if base_version in (None, 0) and effective_batch_created_ids is not None and entity_id in effective_batch_created_ids:
             base_version = entity.version
         if base_version != entity.version:
             result = {
@@ -500,36 +705,35 @@ async def apply_mutation(
                 "version": entity.version,
                 "entity": serialize_entity(entity),
             }
-            session.add(models.ProcessedMutation(
-                user_id=user_id, client_mutation_id=mutation_id, seq=0, result_json=result,
-            ))
-            await session.flush()
-            return result
+            return await record_processed(result)
     elif base_version not in (None, 0):
         result = {"client_mutation_id": str(mutation_id), "status": "conflict", "reason": "missing"}
-        session.add(
-            models.ProcessedMutation(
-                user_id=user_id, client_mutation_id=mutation_id, seq=0, result_json=result
-            )
-        )
-        await session.flush()
-        return result
+        return await record_processed(result)
     else:
         if entity_model is models.HabitCheckin:
-            occupied_id = await session.scalar(
-                select(models.HabitCheckin.id).where(models.HabitCheckin.id == entity_id)
-            )
-            if occupied_id is not None:
+            if batch_ctx is not None and batch_ctx.prefetched_occupied_habit_checkins:
+                is_occupied = entity_id in batch_ctx.occupied_habit_checkin_ids
+            else:
+                occupied_id = await session.scalar(
+                    select(models.HabitCheckin.id).where(models.HabitCheckin.id == entity_id)
+                )
+                is_occupied = occupied_id is not None
+            if is_occupied:
                 return await reject("Entity ID is already in use")
 
     conflict_reason = None
     if op == "upsert" and entity_model is models.FocusSession:
         status = payload.get("status", entity.status if entity else "running")
-        if status in ACTIVE_FOCUS_STATUSES and await find_active_focus(session, user_id, exclude_id=entity_id):
-            conflict_reason = "focus_already_active"
+        if status in ACTIVE_FOCUS_STATUSES:
+            if batch_ctx is not None and batch_ctx.has_dirty_entities:
+                await flush_batch(session, batch_ctx)
+            if await find_active_focus(session, user_id, exclude_id=entity_id):
+                conflict_reason = "focus_already_active"
     if habit_id is not None:
         day = payload.get("checkin_date", entity.checkin_date if entity else None)
         if day is not None:
+            if batch_ctx is not None and batch_ctx.has_dirty_entities:
+                await flush_batch(session, batch_ctx)
             checkin = await find_habit_checkin(
                 session, user_id, habit_id,
                 _parse_value(models.HabitCheckin.__table__.c.checkin_date, day),
@@ -538,22 +742,20 @@ async def apply_mutation(
                 conflict_reason = "habit_already_checked_in"
     if conflict_reason:
         result = {"client_mutation_id": str(mutation_id), "status": "conflict", "reason": conflict_reason}
-        session.add(models.ProcessedMutation(
-            user_id=user_id, client_mutation_id=mutation_id, seq=0, result_json=result,
-        ))
-        await session.flush()
-        return result
+        return await record_processed(result)
 
-    now = datetime.now(UTC)
+    now = _db_now(session)
     is_new_entity = entity is None
     if entity is None:
         entity = entity_model(id=entity_id, user_id=user_id)
+        _apply_entity_defaults(entity, now, is_new=True)
         session.add(entity)
-        entity.version = 1
-        if batch_created_ids is not None:
-            batch_created_ids.add(entity_id)
+        if effective_batch_created_ids is not None:
+            effective_batch_created_ids.add(entity_id)
+        if batch_ctx is not None:
+            batch_ctx.entities.setdefault(entity_model, {})[entity_id] = entity
     else:
-        entity.version += 1
+        _apply_entity_defaults(entity, now, is_new=False)
 
     if op == "delete":
         entity.deleted_at = now
@@ -576,26 +778,51 @@ async def apply_mutation(
     if op == "upsert" and isinstance(entity, models.Task):
         completed_task = entity.status == "completed" and previous_status != "completed"
         normalize_task_completion(entity, newly_completed=completed_task)
-    await session.flush()
-    await session.refresh(entity)
-    change = record_change(session, entity_type, entity, op)
-    await session.flush()
-    if completed_task:
-        await record_task_recurrence(session, entity)
+
+    if batch_ctx is not None:
+        batch_ctx.has_dirty_entities = True
+        if entity_model is models.Tag:
+            if entity.deleted_at is None:
+                batch_ctx.active_tag_ids.add(entity_id)
+            else:
+                batch_ctx.active_tag_ids.discard(entity_id)
+        elif entity_model is models.Habit:
+            if entity.deleted_at is None:
+                batch_ctx.active_habit_ids.add(entity_id)
+            else:
+                batch_ctx.active_habit_ids.discard(entity_id)
+        elif entity_model is models.HabitCheckin:
+            batch_ctx.occupied_habit_checkin_ids.add(entity_id)
+
+    change = record_change(session, entity_type, entity, op, add_to_session=batch_ctx is None)
     result = {
         "client_mutation_id": str(mutation_id),
         "status": "applied",
-        "seq": change.seq,
+        "seq": 0,
         "version": entity.version,
         "entity": change.payload_json,
     }
-    session.add(
-        models.ProcessedMutation(
+    if batch_ctx is not None:
+        processed = models.ProcessedMutation(
             user_id=user_id,
             client_mutation_id=mutation_id,
-            seq=change.seq,
+            seq=0,
             result_json=result,
+            created_at=now,
         )
-    )
+        batch_ctx.processed_mutations[mutation_id] = processed
+        batch_ctx.staged_changes.append(change)
+        batch_ctx.staged_applied.append(_StagedAppliedMutation(change=change, processed=processed, result=result))
+        batch_ctx.staged_processed.append(processed)
+        batch_ctx.all_changes.append(change)
+        if completed_task and isinstance(entity, models.Task) and entity.rrule_json:
+            await flush_batch(session, batch_ctx)
+            recurrence_changes = await record_task_recurrence(session, entity)
+            batch_ctx.all_changes.extend(recurrence_changes)
+        return result
+
     await session.flush()
-    return result
+    if completed_task:
+        await record_task_recurrence(session, entity)
+    result["seq"] = change.seq
+    return await record_processed(result, seq=change.seq)

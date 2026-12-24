@@ -46,7 +46,7 @@ function DayRing({ date, today, scheduledCount, completedCount }: DayRingProps) 
         {state === 'done' && <circle cx="14" cy="14" r="13" className="fill-[color:var(--accent)]" />}
       </svg>
       {state === 'done' ? (
-        <Check className="relative w-3.5 h-3.5 text-white stroke-[3]" aria-label={t('views.common.completed')} />
+        <Check className="relative w-3.5 h-3.5 text-[color:var(--on-accent)] stroke-[3]" aria-label={t('views.common.completed')} />
       ) : (
         <span className={`habit-day-number relative text-10 tabular-nums ${today ? 'font-semibold text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}>{date.getDate()}</span>
       )}

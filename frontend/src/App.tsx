@@ -1,10 +1,11 @@
-import { t, useI18n, type MessageKey } from './i18n';
+﻿import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
 import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { ActionMenu } from './components/ActionMenu';
 import { AddTagDialog } from './components/AddTagDialog';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { HalfSheet } from './components/HalfSheet';
 import { MobileNavDrawer } from './components/MobileNavDrawer';
 import { SuiteSwitcher } from './components/SuiteSwitcher';
@@ -39,7 +40,7 @@ import { ProjectFormDialog } from './components/ProjectFormDialog';
 import { startTaskAttachmentUploads } from './features/tasks/taskFiles';
 import { taskRange } from './features/tasks/taskTiming';
 import { subscribeAndroidBack } from './native/androidBridge';
-import { isTauri, onDesktopTaskReminderOpen, sendNativeToast } from './native/tauriBridge';
+import { getWindowsTitlebarWindow, isTauri, onDesktopTaskReminderOpen, sendNativeToast } from './native/tauriBridge';
 import { APP_VERSION, checkLatestRelease, compareSemver, detectUpdatePlatform, dismissUpdate, downloadAndInstallUpdate, isUpdateDismissed, type ReleaseInfo } from './lib/appUpdater';
 import { deliverWebTaskReminder } from './native/webNotifications';
 import { VersionHintBanner } from './components/VersionHintBanner';
@@ -489,8 +490,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       presentation={isTaskWorkspace ? taskViewport : 'mobile'} />
   );
 
+  const navItem = (id: NavTab) => railItems.find((item) => item.id === id)!;
+  const activeTabItem = railItems.find((item) => item.id === activeTab);
+
   const workspaceView = (
-    <>
+    <ErrorBoundary key={activeTab} scope="tab" tabLabel={activeTabItem ? t(activeTabItem.labelKey) : undefined}>
       {isTaskWorkspace && <TaskWorkspaceLayout viewport={taskViewport} selectedTaskId={selectedTask?.id ?? null} detail={taskDetail}>
         <TasksView tasks={activeTab === 'filters' ? tasks : visibleTasks} activeList={activeTab === 'filters' ? 'filter' : activeFilter ? 'filter' : activeList} selectedTaskId={selectedTaskId} onSelectTask={setSelectedTaskId}
           onToggleTask={data.toggleTask} onAddTask={handleAddTask} onRescheduleTask={data.rescheduleTasks}
@@ -528,10 +532,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             backToPrevious: settingsHasPreviousView ? backInHistory : undefined,
           }} />
       </div>}
-    </>
+    </ErrorBoundary>
   );
 
-  const navItem = (id: NavTab) => railItems.find((item) => item.id === id)!;
   const mobileItems = pinnedInOrder(navPrefs).map((id) => ({ ...navItem(id), label: navLabels[id] }));
   const moreItems = navPrefs.order.filter((id) => !navPrefs.pinned.includes(id)).map(navItem);
   const railNav = navPrefs.order.map(navItem);
@@ -761,7 +764,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
               <div className="space-y-6">
                 {/* Sidebar Header with Time-Aware Greeting, Light/Dark Toggle & Sleep Mode Pill Button */}
                 <div className="space-y-3 px-1">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="window-titlebar-sidebar-actions flex items-start justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -981,17 +984,18 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             </aside>
           )}
 
-          <main id="workspace" tabIndex={-1} className="flex-1 flex min-w-0 min-h-0 h-full overflow-hidden">
+          <main id="workspace" tabIndex={-1} className="window-titlebar-workspace flex-1 flex min-w-0 min-h-0 h-full overflow-hidden">
             {workspaceView}
           </main>
         </div>
   );
+  const windowsTitlebar = !isMobile && Boolean(getWindowsTitlebarWindow());
   return (
-    <div className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
+    <div data-windows-titlebar={windowsTitlebar || undefined} className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
       <a href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById('workspace')?.focus(); }}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-white focus:p-2 focus:text-[color:var(--text-primary)]">{t('app.nav.skip')}</a>
-      {!isMobile && <WindowControls />}
-      {(announcements.length > 0 || (connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt)) && <div className="shrink-0 grid gap-1.5 px-3 pt-2">
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-[color:var(--accent)] focus:p-2 focus:text-[color:var(--on-accent)]">{t('app.nav.skip')}</a>
+      {windowsTitlebar && <WindowControls />}
+      {(announcements.length > 0 || (connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt)) && <div className="window-titlebar-banners shrink-0 grid gap-1.5 px-3 pt-2">
         {announcements.length > 0 && <AnnouncementBanner announcements={announcements} />}
         {connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt && <CloudSyncRestrictedBanner
           restriction={syncRestriction} serverBaseUrl={syncServerBaseUrl}
@@ -1163,3 +1167,4 @@ export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) 
 }
 
 let sessionUpdateChecked = false;
+
