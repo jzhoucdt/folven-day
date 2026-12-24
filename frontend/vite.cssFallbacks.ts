@@ -6,9 +6,9 @@ import postcss, { type AtRule, type Declaration, type Node, type Plugin, type Ro
 const space = String.raw`(?:oklab|oklch|srgb-linear|srgb|lab|lch|hsl|hwb|display-p3|xyz(?:-d50|-d65)?)(?:\s+(?:shorter|longer|increasing|decreasing)\s+hue)?`;
 const interpolationStart = new RegExp(String.raw`\(\s*in\s+${space}\s*,\s*`, 'g');
 const interpolationHint = new RegExp(String.raw`\s+in\s+${space}(?=\s*(?:,|$))`, 'g');
-const dvhUnit = /(\d)dvh\b/gi;
-const hasDvh = (value: string) => /\ddvh\b/i.test(value);
-const hasVh = (value: string) => /\dvh\b/i.test(value);
+const dvhUnit = /(\d+(?:\.\d+)?)dvh\b/gi;
+const hasDvh = (value: string) => /\d+(?:\.\d+)?dvh\b/i.test(value);
+const hasVh = (value: string) => /\d+(?:\.\d+)?vh\b/i.test(value);
 
 function matchEnd(text: string, open: number): number {
   let depth = 0;

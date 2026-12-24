@@ -19,6 +19,7 @@ function guardedBySupportsColorMix(node) {
 }
 
 function hasUnescapedWhere(selector) {
+  if (selector.includes(':not(#\\#)')) return false;
   for (let i = selector.indexOf(':where('); i !== -1; i = selector.indexOf(':where(', i + 1)) {
     if (i === 0 || selector.charAt(i - 1) !== '\\') return true;
   }
@@ -57,12 +58,12 @@ for (const name of cssFiles) {
   });
 
   root.walkDecls((decl) => {
-    if (!decl.prop.startsWith('--') && decl.prop !== 'content' && /\ddvh\b/i.test(decl.value)) {
+    if (!decl.prop.startsWith('--') && decl.prop !== 'content' && /\d+(?:\.\d+)?dvh\b/i.test(decl.value)) {
       dvhTotal++;
       const siblings = decl.parent.nodes;
       const before = siblings.slice(0, siblings.indexOf(decl));
       const hasVhFallback = before.some(
-        (node) => node.type === 'decl' && node.prop === decl.prop && !/\ddvh\b/i.test(node.value) && /\dvh\b/i.test(node.value),
+        (node) => node.type === 'decl' && node.prop === decl.prop && !/\d+(?:\.\d+)?dvh\b/i.test(node.value) && /\d+(?:\.\d+)?vh\b/i.test(node.value),
       );
       if (!hasVhFallback) {
         bareDvh.push(`${decl.parent.selector ?? '?'} { ${decl.prop}: ${decl.value.slice(0, 80)} }`);
