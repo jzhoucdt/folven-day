@@ -188,6 +188,51 @@ describe('Migrated role="menu" popovers', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it('ReminderToastCard closes snooze menu when card.key changes without reopening on return', () => {
+    const firstCard = { key: 'rem-1', taskId: 'task-1', title: 'Standup', body: '', at: Date.now(), persistent: false };
+    const secondCard = { key: 'rem-2', taskId: 'task-2', title: 'Review', body: '', at: Date.now(), persistent: false };
+    const { rerender } = render(
+      <ReminderToastCard
+        card={firstCard}
+        info={{ repeats: false }}
+        queued={1}
+        onFocus={vi.fn()}
+        onComplete={vi.fn()}
+        onSnooze={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Snooze/i }));
+    expect(screen.getByRole('menu')).toBeTruthy();
+
+    rerender(
+      <ReminderToastCard
+        card={secondCard}
+        info={{ repeats: false }}
+        queued={0}
+        onFocus={vi.fn()}
+        onComplete={vi.fn()}
+        onSnooze={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    rerender(
+      <ReminderToastCard
+        card={firstCard}
+        info={{ repeats: false }}
+        queued={0}
+        onFocus={vi.fn()}
+        onComplete={vi.fn()}
+        onSnooze={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('TasksView tag actions menu supports keyboard navigation and Escape focus restoration', () => {
     render(
       <TasksView
