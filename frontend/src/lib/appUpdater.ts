@@ -1,9 +1,10 @@
+import packageJson from '../../package.json';
 import { t } from '../i18n';
 import { isDemoMode } from '../demo/demoMode';
 import { isAndroidCapacitor } from '../native/androidBridge';
 import { isTauri, openTrustedReleaseUrl } from '../native/tauriBridge';
 
-export const APP_VERSION = '1.0.1';
+export const APP_VERSION: string = packageJson.version;
 
 export type UpdatePlatform = 'windows' | 'android';
 

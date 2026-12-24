@@ -5,7 +5,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
-pub(crate) const DEFAULT_UPDATE_ENDPOINTS: [&str; 3] = [
+const DEFAULT_UPDATE_ENDPOINTS: [&str; 3] = [
     "https://dl.jzhou.zj.cn/dailyos/latest.json",
     "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json",
     "https://dl.folven.cn/folven-day/latest.json",
@@ -329,5 +329,27 @@ mod release_url_tests {
             "minServerVersion": "0.2.9"
         });
         assert_eq!(normalize_release(flat).unwrap()["min_server_version"], "0.2.9");
+    }
+}
+
+#[cfg(test)]
+mod updater_config_tests {
+    use serde_json::Value;
+
+    #[test]
+    fn updater_configuration_uses_nsis_and_ordered_endpoints() {
+        let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["bundle"]["targets"], serde_json::json!(["nsis"]));
+        assert_eq!(config["bundle"]["windows"]["nsis"]["installMode"], "currentUser");
+        assert_eq!(config["plugins"]["updater"]["windows"]["installMode"], "quiet");
+        let endpoints = config["plugins"]["updater"]["endpoints"].as_array().unwrap();
+        assert_eq!(endpoints[0], "https://dl.jzhou.zj.cn/dailyos/latest.json");
+        assert_eq!(endpoints[1], "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json");
+        assert_eq!(endpoints[2], "https://dl.folven.cn/folven-day/latest.json");
+        assert_eq!(super::DEFAULT_UPDATE_ENDPOINTS, [
+            "https://dl.jzhou.zj.cn/dailyos/latest.json",
+            "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json",
+            "https://dl.folven.cn/folven-day/latest.json",
+        ]);
     }
 }

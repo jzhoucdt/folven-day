@@ -131,21 +131,4 @@ mod csp_config_tests {
         assert!(script_src.contains("alicdn.com"));
         assert!(!csp.contains("https:;") && !csp.contains("http:;"));
     }
-
-    #[test]
-    fn updater_configuration_uses_nsis_and_ordered_endpoints() {
-        let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        assert_eq!(config["bundle"]["targets"], serde_json::json!(["nsis"]));
-        assert_eq!(config["bundle"]["windows"]["nsis"]["installMode"], "currentUser");
-        assert_eq!(config["plugins"]["updater"]["windows"]["installMode"], "quiet");
-        let endpoints = config["plugins"]["updater"]["endpoints"].as_array().unwrap();
-        assert_eq!(endpoints[0], "https://dl.jzhou.zj.cn/dailyos/latest.json");
-        assert_eq!(endpoints[1], "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json");
-        assert_eq!(endpoints[2], "https://dl.folven.cn/folven-day/latest.json");
-        assert_eq!(crate::updater::DEFAULT_UPDATE_ENDPOINTS, [
-            "https://dl.jzhou.zj.cn/dailyos/latest.json",
-            "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json",
-            "https://dl.folven.cn/folven-day/latest.json",
-        ]);
-    }
 }
