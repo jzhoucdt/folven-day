@@ -71,6 +71,14 @@ function latestChange(first?: SyncChange, second?: SyncChange): SyncChange | und
   return second && changeVersion(second) >= changeVersion(first) ? second : first;
 }
 
+function resolveChange(local: VersionedEntity | undefined, change: SyncChange): VersionedEntity | undefined {
+  const version = changeVersion(change);
+  if (local && local.version > version) return undefined;
+  if (change.op === 'upsert') return change.payload;
+  if (local) return { ...local, version, deletedAt: change.deletedAt };
+  return undefined;
+}
+
 function isResyncRequired(error: unknown): boolean {
   if (!(error instanceof ApiError) || error.status !== 410) return false;
   const body = error.body as { code?: string; detail?: string | { code?: string } } | undefined;
@@ -124,7 +132,6 @@ export class SyncEngine {
   private backgroundRun?: Promise<void>;
   private runAgain = false;
   private periodicSync?: ReturnType<typeof setInterval>;
-  private initialPull = false;
   private initialSnapshot = false;
 
   constructor(options: SyncEngineOptions = {}) {
@@ -161,7 +168,6 @@ export class SyncEngine {
         void this.syncNativeOutbox();
       });
     }
-    this.initialPull = true;
     this.initialSnapshot = options.hydrateSnapshot === true;
     globalThis.addEventListener?.('online', this.handleOnline);
     globalThis.addEventListener?.('offline', this.socket.stop);
@@ -614,24 +620,18 @@ export class SyncEngine {
   }
 
   private async pull(signal?: AbortSignal): Promise<void> {
-    const initialPull = this.initialPull;
-    if (initialPull) await this.db.syncMeta.put({ id: 'sync', lastSeq: 0 });
-    let lastSeq = initialPull ? 0 : (await this.db.syncMeta.get('sync'))?.lastSeq ?? 0;
+    let lastSeq = (await this.db.syncMeta.get('sync'))?.lastSeq ?? 0;
     try {
       for (;;) {
         const page = await this.fetchPage(lastSeq, signal);
         signal?.throwIfAborted();
         await this.commitChanges(page, false);
-        if (!page.hasMore) {
-          if (initialPull) this.initialPull = false;
-          return;
-        }
+        if (!page.hasMore) return;
         lastSeq = page.lastSeq;
       }
     } catch (error) {
       if (!isResyncRequired(error)) throw error;
       await this.pullSnapshot(signal);
-      if (initialPull) this.initialPull = false;
       return;
     }
   }
@@ -668,7 +668,11 @@ export class SyncEngine {
         await createLocalSafetyBackup({ reason: 'pre-snapshot-reconcile', ownerUserId: this.api.getUserId() }, this.db);
       }
     }
-    await this.db.transaction('rw', [this.db.syncMeta, this.db.outbox, ...Object.values(this.db.entityTables)], async () => {
+    const touchedTables = snapshot
+      ? Object.values(this.db.entityTables)
+      : [...new Set(page.changes.map((change) => change.entityType))]
+          .map((entityType) => this.db.entityTable(entityType));
+    await this.db.transaction('rw', [this.db.syncMeta, this.db.outbox, ...touchedTables], async () => {
       if (!snapshot && ((await this.db.syncMeta.get('sync'))?.lastSeq ?? 0) > page.lastSeq) return;
       const protectedEntries = new Map<string, OutboxEntry[]>();
       await this.db.outbox.each((entry) => {
@@ -687,17 +691,59 @@ export class SyncEngine {
             .map((entity) => entity.id));
         }
       }
+      const updatedOutboxEntries = new Map<number, OutboxEntry>();
+      const changesByTable = new Map<SyncEntityType, Map<string, SyncChange[]>>();
       for (const change of page.changes) {
         const key = entityKey(change);
         const entries = protectedEntries.get(key);
         if (entries?.length) {
           for (const entry of entries) {
             const remoteChange = latestChange(entry.remoteChange, change);
-            await this.db.outbox.update(entry.queueId!, { remoteChange });
+            if (remoteChange !== entry.remoteChange) {
+              entry.remoteChange = remoteChange;
+              updatedOutboxEntries.set(entry.queueId!, entry);
+            }
           }
         } else {
-          const local = await this.db.entityTable(change.entityType).get(change.entityId);
-          if (local?.version !== 0) await this.applyChange(change);
+          let byId = changesByTable.get(change.entityType);
+          if (!byId) {
+            byId = new Map();
+            changesByTable.set(change.entityType, byId);
+          }
+          let entityChanges = byId.get(change.entityId);
+          if (!entityChanges) {
+            entityChanges = [];
+            byId.set(change.entityId, entityChanges);
+          }
+          entityChanges.push(change);
+        }
+      }
+      for (const entry of updatedOutboxEntries.values()) {
+        await this.db.outbox.update(entry.queueId!, { remoteChange: entry.remoteChange });
+      }
+      for (const [entityType, byId] of changesByTable) {
+        const table = this.db.entityTable(entityType);
+        const ids = [...byId.keys()];
+        const existingRows = await table.bulkGet(ids);
+        const recordsToPut: SyncEntities[SyncEntityType][] = [];
+        for (let index = 0; index < ids.length; index += 1) {
+          const entityChanges = byId.get(ids[index]!)!;
+          let current: VersionedEntity | undefined = existingRows[index];
+          let dirty = false;
+          for (const change of entityChanges) {
+            if (current?.version === 0) break;
+            const next = resolveChange(current, change);
+            if (next) {
+              current = next;
+              dirty = true;
+            }
+          }
+          if (dirty && current) {
+            recordsToPut.push(current as SyncEntities[SyncEntityType]);
+          }
+        }
+        if (recordsToPut.length > 0) {
+          await table.bulkPut(recordsToPut);
         }
       }
       await this.db.syncMeta.put({ id: 'sync', lastSeq: page.lastSeq });
@@ -707,10 +753,8 @@ export class SyncEngine {
   private async applyChange(change: SyncChange): Promise<void> {
     const table = this.db.entityTable(change.entityType);
     const local = await table.get(change.entityId);
-    const version = changeVersion(change);
-    if (local && local.version > version) return;
-    if (change.op === 'upsert') await table.put(change.payload);
-    else if (local) await table.put({ ...local, version, deletedAt: change.deletedAt });
+    const next = resolveChange(local, change);
+    if (next) await table.put(next as SyncEntities[typeof change.entityType]);
   }
 
   private handleOnline = (): void => {
@@ -800,7 +844,6 @@ export class SyncEngine {
       try {
         await this.refreshSnapshot();
         this.initialSnapshot = false;
-        this.initialPull = false;
       } catch (error) { errors.push(error); }
     }
     if (!this.initialSnapshot) {

@@ -1,5 +1,8 @@
+import ast
 import asyncio
+import inspect
 import json
+import time
 from uuid import uuid4
 
 import pytest
@@ -7,8 +10,10 @@ import pytest
 from app.ws import hub as hub_module
 from app.ws.hub import (
     EVICTED_CLOSE_CODE,
+    MAX_REVOCATION_RECHECKS,
     REVOKED_CLOSE_CODE,
     SHUTDOWN_CLOSE_CODE,
+    UNAUTHORIZED_CLOSE_CODE,
     WebSocketHub,
 )
 
@@ -17,6 +22,8 @@ class FakeWebSocket:
     def __init__(
         self,
         *,
+        accept_delay: float = 0.0,
+        block_accept: asyncio.Event | None = None,
         block_send: asyncio.Event | None = None,
         send_error: Exception | None = None,
         close_delay: float = 0.0,
@@ -25,16 +32,24 @@ class FakeWebSocket:
         self.accepted = False
         self.sent_texts: list[str] = []
         self.closed_codes: list[int] = []
+        self.accept_delay = accept_delay
+        self.block_accept = block_accept
         self.block_send = block_send
         self.send_error = send_error
         self.close_delay = close_delay
         self.block_close = block_close
+        self.accept_started = asyncio.Event()
         self.close_started = asyncio.Event()
         self.send_started = asyncio.Event()
         self.closed = asyncio.Event()
         self.received_event = asyncio.Event()
 
     async def accept(self) -> None:
+        self.accept_started.set()
+        if self.accept_delay > 0:
+            await asyncio.sleep(self.accept_delay)
+        if self.block_accept is not None:
+            await self.block_accept.wait()
         self.accepted = True
 
     async def send_text(self, text: str) -> None:
@@ -389,4 +404,292 @@ async def test_shutdown_drains_all_tasks_and_connections() -> None:
     assert healthy_writer.done()
     assert healthy.closed_codes == [SHUTDOWN_CLOSE_CODE]
     assert not ws_hub._connections
+    assert not ws_hub._tasks
+
+
+def test_hub_has_no_await_inside_lock_blocks() -> None:
+    tree = ast.parse(inspect.getsource(hub_module))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.AsyncWith):
+            uses_hub_lock = any(
+                isinstance(item.context_expr, ast.Attribute)
+                and item.context_expr.attr == "_lock"
+                for item in node.items
+            )
+            if not uses_hub_lock:
+                continue
+            for stmt in node.body:
+                for child in ast.walk(stmt):
+                    assert not isinstance(child, ast.Await), (
+                        f"Found await inside self._lock block at line {child.lineno}"
+                    )
+
+
+@pytest.mark.asyncio
+async def test_broadcast_not_blocked_by_slow_handshake_auth_or_accept() -> None:
+    ws_hub = WebSocketHub()
+    healthy_user = uuid4()
+    connecting_user = uuid4()
+    healthy_ws = FakeWebSocket()
+    assert await ws_hub.connect(healthy_user, uuid4(), healthy_ws, _allow_auth)
+
+    auth_started = asyncio.Event()
+
+    async def slow_auth() -> int | None:
+        auth_started.set()
+        await asyncio.sleep(0.25)
+        return None
+
+    slow_ws = FakeWebSocket(accept_delay=0.25)
+
+    try:
+        connect_task = asyncio.create_task(
+            ws_hub.connect(connecting_user, uuid4(), slow_ws, slow_auth)
+        )
+
+        # Wait until slow_auth is suspended, then verify unrelated broadcast is fast.
+        await asyncio.wait_for(auth_started.wait(), timeout=0.5)
+        t0 = time.perf_counter()
+        await ws_hub.broadcast(healthy_user, "sync_available", {"phase": "auth"})
+        auth_broadcast_ms = (time.perf_counter() - t0) * 1000
+        assert auth_broadcast_ms < 20.0
+
+        # Wait until slow websocket.accept() is suspended, then verify broadcast is fast.
+        await asyncio.wait_for(slow_ws.accept_started.wait(), timeout=1.0)
+        t1 = time.perf_counter()
+        await ws_hub.broadcast(healthy_user, "sync_available", {"phase": "accept"})
+        accept_broadcast_ms = (time.perf_counter() - t1) * 1000
+        assert accept_broadcast_ms < 20.0
+
+        await _wait_for_messages(healthy_ws, 2)
+        assert [json.loads(msg) for msg in healthy_ws.sent_texts] == [
+            {"type": "sync_available", "data": {"phase": "auth"}},
+            {"type": "sync_available", "data": {"phase": "accept"}},
+        ]
+
+        assert await asyncio.wait_for(connect_task, timeout=1.0)
+        assert slow_ws.accepted
+        assert slow_ws in ws_hub._connections[connecting_user]
+    finally:
+        await ws_hub.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_connects_run_in_parallel() -> None:
+    ws_hub = WebSocketHub()
+    sockets = [FakeWebSocket(accept_delay=0.125) for _ in range(4)]
+
+    async def delayed_auth() -> int | None:
+        await asyncio.sleep(0.125)
+        return None
+
+    try:
+        t0 = time.perf_counter()
+        results = await asyncio.gather(
+            *(
+                ws_hub.connect(uuid4(), uuid4(), ws, delayed_auth)
+                for ws in sockets
+            )
+        )
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+
+        assert results == [True, True, True, True]
+        assert all(ws.accepted for ws in sockets)
+        assert elapsed_ms < 400.0
+    finally:
+        await ws_hub.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_close_sessions_during_auth_triggers_recheck_and_closes_socket() -> None:
+    ws_hub = WebSocketHub()
+    user_id = uuid4()
+    session_id = uuid4()
+    ws = FakeWebSocket()
+
+    auth_started = asyncio.Event()
+    auth_release = asyncio.Event()
+    revoked = False
+    auth_calls = 0
+
+    async def auth_check() -> int | None:
+        nonlocal auth_calls
+        auth_calls += 1
+        if auth_calls == 1:
+            auth_started.set()
+            await auth_release.wait()
+            # Simulate reading DB state just before revocation committed.
+            return None
+        return UNAUTHORIZED_CLOSE_CODE if revoked else None
+
+    try:
+        connect_task = asyncio.create_task(
+            ws_hub.connect(user_id, session_id, ws, auth_check)
+        )
+        await asyncio.wait_for(auth_started.wait(), timeout=0.5)
+
+        # Revoke session while authorization_close_code() is suspended.
+        revoked = True
+        await ws_hub.close_sessions(user_id, [session_id])
+        auth_release.set()
+
+        connected = await asyncio.wait_for(connect_task, timeout=1.0)
+        assert connected is False
+        assert auth_calls == 2
+        assert ws.closed_codes == [UNAUTHORIZED_CLOSE_CODE]
+        assert user_id not in ws_hub._connections
+        assert not ws_hub._tasks
+    finally:
+        await ws_hub.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_close_sessions_during_accept_triggers_recheck_and_closes_socket() -> None:
+    ws_hub = WebSocketHub()
+    user_id = uuid4()
+    session_id = uuid4()
+    accept_release = asyncio.Event()
+    ws = FakeWebSocket(block_accept=accept_release)
+
+    revoked = False
+    auth_calls = 0
+
+    async def auth_check() -> int | None:
+        nonlocal auth_calls
+        auth_calls += 1
+        return UNAUTHORIZED_CLOSE_CODE if revoked else None
+
+    try:
+        connect_task = asyncio.create_task(
+            ws_hub.connect(user_id, session_id, ws, auth_check)
+        )
+        await asyncio.wait_for(ws.accept_started.wait(), timeout=0.5)
+
+        revoked = True
+        await ws_hub.close_sessions(user_id, [session_id])
+        accept_release.set()
+
+        connected = await asyncio.wait_for(connect_task, timeout=1.0)
+        assert connected is False
+        assert auth_calls == 2
+        assert ws.accepted is True
+        assert ws.closed_codes == [UNAUTHORIZED_CLOSE_CODE]
+        assert user_id not in ws_hub._connections
+        assert not ws_hub._tasks
+    finally:
+        await ws_hub.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_close_user_during_accept_triggers_recheck_with_4403() -> None:
+    ws_hub = WebSocketHub()
+    user_id = uuid4()
+    session_id = uuid4()
+    accept_release = asyncio.Event()
+    ws = FakeWebSocket(block_accept=accept_release)
+
+    user_disabled = False
+    auth_calls = 0
+
+    async def auth_check() -> int | None:
+        nonlocal auth_calls
+        auth_calls += 1
+        return 4403 if user_disabled else None
+
+    try:
+        connect_task = asyncio.create_task(
+            ws_hub.connect(user_id, session_id, ws, auth_check)
+        )
+        await asyncio.wait_for(ws.accept_started.wait(), timeout=0.5)
+
+        user_disabled = True
+        await ws_hub.close_user(user_id)
+        accept_release.set()
+
+        connected = await asyncio.wait_for(connect_task, timeout=1.0)
+        assert connected is False
+        assert auth_calls == 2
+        assert ws.closed_codes == [4403]
+        assert user_id not in ws_hub._connections
+        assert not ws_hub._tasks
+    finally:
+        await ws_hub.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_unrelated_revocation_during_handshake_succeeds_after_recheck() -> None:
+    ws_hub = WebSocketHub()
+    user_id = uuid4()
+    other_user_id = uuid4()
+    accept_release = asyncio.Event()
+    ws = FakeWebSocket(block_accept=accept_release)
+
+    auth_calls = 0
+
+    async def auth_check() -> int | None:
+        nonlocal auth_calls
+        auth_calls += 1
+        return None
+
+    try:
+        connect_task = asyncio.create_task(
+            ws_hub.connect(user_id, uuid4(), ws, auth_check)
+        )
+        await asyncio.wait_for(ws.accept_started.wait(), timeout=0.5)
+
+        await ws_hub.close_sessions(other_user_id, [uuid4()])
+        accept_release.set()
+
+        connected = await asyncio.wait_for(connect_task, timeout=1.0)
+        assert connected is True
+        assert auth_calls == 2
+        assert ws in ws_hub._connections[user_id]
+        assert ws.closed_codes == []
+    finally:
+        await ws_hub.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_repeated_revocations_during_handshake_are_bounded() -> None:
+    ws_hub = WebSocketHub()
+    user_id = uuid4()
+    ws = FakeWebSocket()
+    auth_calls = 0
+
+    async def auth_check() -> int | None:
+        nonlocal auth_calls
+        auth_calls += 1
+        # Simulate another revocation racing with every single authorization check.
+        await ws_hub.close_sessions(uuid4(), [uuid4()])
+        return None
+
+    try:
+        connected = await asyncio.wait_for(
+            ws_hub.connect(user_id, uuid4(), ws, auth_check),
+            timeout=1.0,
+        )
+        assert connected is False
+        assert auth_calls == MAX_REVOCATION_RECHECKS + 1
+        assert ws.closed_codes == [UNAUTHORIZED_CLOSE_CODE]
+        assert user_id not in ws_hub._connections
+        assert not ws_hub._tasks
+    finally:
+        await ws_hub.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [4401, 4403])
+async def test_initial_auth_rejection_closes_without_accept(code: int) -> None:
+    ws_hub = WebSocketHub()
+    user_id = uuid4()
+    ws = FakeWebSocket()
+
+    async def reject_auth() -> int | None:
+        return code
+
+    connected = await ws_hub.connect(user_id, uuid4(), ws, reject_auth)
+    assert connected is False
+    assert ws.accepted is False
+    assert ws.closed_codes == [code]
+    assert user_id not in ws_hub._connections
     assert not ws_hub._tasks

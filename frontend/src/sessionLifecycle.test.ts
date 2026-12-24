@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     entityCounts: {}, unsyncedCount: 1, entities: {}, outbox: [], syncMeta: [], ownerUserId: null,
   })),
   appearanceReset: vi.fn(), customReset: vi.fn(), languageReset: vi.fn(),
+  syncMetaPut: vi.fn(),
 }));
 
 vi.mock('./lib/apiClient', () => ({
@@ -40,7 +41,7 @@ vi.mock('./storage/db', () => {
       toArray: async () => mocks.outboxEntries,
     },
     entityTable: () => ({ get: async (id: string) => mocks.entityRows.get(id) }),
-    syncMeta: { put: vi.fn() },
+    syncMeta: { put: mocks.syncMetaPut },
     taskAttachmentUploads: { where: () => ({ equals: (userId: string) => ({ toArray: async () => mocks.attachmentUploads.filter((upload) => upload.userId === userId) }) }) },
   };
   return { getDb: () => db, getPreviousAccountDb: () => undefined, syncWorkspaceDatabase: () => db, localWorkspaceDb: db };
@@ -75,6 +76,7 @@ describe('session lifecycle', () => {
     mocks.attachmentUploads = [];
     mocks.entityRows.clear();
     mocks.safetyBackup.mockClear();
+    mocks.syncMetaPut.mockClear();
     localStorage.clear();
     sessionStorage.clear();
     vi.stubGlobal('indexedDB', {});
@@ -123,6 +125,7 @@ describe('session lifecycle', () => {
     expect(mocks.stop).toHaveBeenCalledOnce();
     expect(mocks.setTokens).toHaveBeenCalledWith(null);
     expect(mocks.setBaseUrl).toHaveBeenCalledWith('https://server-b.example.test');
+    expect(mocks.syncMetaPut).toHaveBeenCalledWith({ id: 'sync', lastSeq: 0 });
     expect(mocks.dbDelete).not.toHaveBeenCalled();
   });
 
@@ -139,6 +142,7 @@ describe('session lifecycle', () => {
     await lifecycle.completeLogout({ clearCache: false });
     expect(mocks.setTokens).toHaveBeenCalledWith(null);
     expect(mocks.revokeSession).toHaveBeenCalledWith('session-a');
+    expect(mocks.syncMetaPut).toHaveBeenCalledWith({ id: 'sync', lastSeq: 0 });
     expect(mocks.dbDelete).not.toHaveBeenCalled();
     expect(localStorage.getItem(lifecycle.cacheOwnerKey)).toBe('local');
   });

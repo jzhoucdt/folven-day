@@ -3,12 +3,20 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './workspace.css';
 import App from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { initializeI18n, useI18nStore } from './i18n';
 import { startLanguageSync } from './i18n/languageSync';
 import { apiClient } from './lib/apiClient';
 import { getSyncEngine, setSessionRevokedHandler } from './storage/syncEngine';
 import { startCustomThemeSync } from './theme/customThemeSync';
 import { ensureCacheOwner, forceSessionRevocation } from './sessionLifecycle';
+
+declare global {
+  interface Window {
+    __DAILYOS_BOOT_SUCCEEDED__?: () => void;
+    __DAILYOS_SHOW_BOOT_ERROR__?: (error: unknown) => void;
+  }
+}
 
 const root = document.getElementById('root');
 if (!root) throw new Error('DailyOS root element is missing');
@@ -17,9 +25,12 @@ setSessionRevokedHandler(() => { void forceSessionRevocation(); });
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary scope="root">
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );
+window.__DAILYOS_BOOT_SUCCEEDED__?.();
 
 let stopThemeSync = () => {};
 let stopLanguageSync = () => {};

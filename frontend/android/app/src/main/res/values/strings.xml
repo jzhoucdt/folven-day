@@ -24,4 +24,9 @@
     <string name="widget_focus_running">Focusing</string>
     <string name="widget_focus_paused">Focus paused</string>
     <string name="widget_focus_idle">No active focus</string>
+
+    <string name="webview_outdated_title">Update Android System WebView</string>
+    <string name="webview_outdated_message">Your Android System WebView (%1$s) is outdated and some features may not work properly. Please update Android System WebView from your app store.</string>
+    <string name="webview_outdated_update">Update</string>
+    <string name="webview_outdated_continue">Continue anyway</string>
 </resources>

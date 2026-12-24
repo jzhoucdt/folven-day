@@ -138,6 +138,9 @@ function resetMemoryStores(): void {
 async function clearLocalSession(clearCache: boolean, broadcast: boolean, forced = false): Promise<void> {
   const owner = apiClient.getUserId();
   const previousDb = getDb();
+  if (owner) {
+    await previousDb.syncMeta.put({ id: 'sync', lastSeq: 0 });
+  }
   apiClient.setTokens(null);
   resetMemoryStores();
   if (clearCache) {
@@ -263,6 +266,7 @@ export async function flushPendingOutbox(): Promise<void> {
 /** Switch servers without deleting the current account's isolated IndexedDB. */
 export function disconnectForServerSwitch(nextServerUrl: string): void {
   getSyncEngine().stop();
+  void getDb().syncMeta.put({ id: 'sync', lastSeq: 0 });
   apiClient.setTokens(null);
   resetMemoryStores();
   apiClient.setBaseUrl(nextServerUrl);

@@ -201,7 +201,7 @@ docker compose exec api python -m app.cli create-user --username admin --admin
 
 ## 社区与致谢
 
-谢谢 LINUX DO 的朋友们愿意试用行板，也愿意告诉我们哪里还不好用。也感谢维护 Web、后端、桌面、Android 与命令行工具链的开源作者们，完整依赖清单与许可文本见 [第三方开源声明](THIRD_PARTY_NOTICES.md)。
+谢谢 LINUX DO 的朋友们愿意试用行板，也愿意告诉我们哪里还不好用。也感谢维护 Web、后端、桌面、Android 与命令行工具链的开源作者们。我们在 [开源致谢](ACKNOWLEDGEMENTS.md) 里记下了他们的帮助，完整依赖清单与许可文本见 [第三方开源声明](THIRD_PARTY_NOTICES.md)。
 
 <p align="center">
     <a href="https://linux.do">
@@ -212,7 +212,7 @@ docker compose exec api python -m app.cli create-user --username admin --admin
 
 行板 · Folven Day 按 [GNU AGPL-3.0](LICENSE) 开源。
 
-[贡献指南](CONTRIBUTING.md) · [安全披露](SECURITY.md) · [更新日志](CHANGELOG.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
+[贡献指南](CONTRIBUTING.md) · [安全披露](SECURITY.md) · [更新日志](CHANGELOG.md) · [第三方声明](THIRD_PARTY_NOTICES.md) · [开源致谢](ACKNOWLEDGEMENTS.md)
 
 运营主体：折跃（南京）科技有限公司  
 特别鸣谢：杰鸣（杭州）科技有限公司提供技术与资金支持
