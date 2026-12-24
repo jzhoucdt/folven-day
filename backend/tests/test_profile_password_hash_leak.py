@@ -267,3 +267,92 @@ def test_auth_user_response_from_user_unchanged():
     assert res_without["has_password"] is False
     assert "password_hash" not in res_with
     assert "password_hash" not in res_without
+
+
+def test_migration_0012_scrubs_user_profile_changelog_sqlite_and_generates_pg_sql(
+    tmp_path, monkeypatch, capsys
+):
+    backend_dir = Path(__file__).resolve().parents[1]
+    script_location = str(backend_dir / "alembic")
+    db_file = tmp_path / "migration-test.sqlite3"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+
+    cfg = Config()
+    cfg.set_main_option("script_location", script_location)
+    command.upgrade(cfg, "0011")
+
+    user_id = uuid4().hex
+    task_id = uuid4().hex
+    conn = sqlite3.connect(db_file)
+    try:
+        conn.execute(
+            "INSERT INTO users (id, username, is_admin, is_active, version) VALUES (?, ?, 0, 1, 1)",
+            (user_id, "migrated-user"),
+        )
+        conn.execute(
+            """
+            INSERT INTO sync_changelog (user_id, entity_type, entity_id, op, version, payload_json)
+            VALUES (?, 'user_profile', ?, 'upsert', 1, ?)
+            """,
+            (
+                user_id,
+                user_id,
+                json.dumps({"id": user_id, "username": "migrated-user", "password_hash": "synthetic-old"}),
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO sync_changelog (user_id, entity_type, entity_id, op, version, payload_json)
+            VALUES (?, 'user_profile', ?, 'upsert', 2, ?)
+            """,
+            (
+                user_id,
+                user_id,
+                json.dumps({"id": user_id, "username": "migrated-user", "password_hash": None}),
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO sync_changelog (user_id, entity_type, entity_id, op, version, payload_json)
+            VALUES (?, 'task', ?, 'upsert', 1, ?)
+            """,
+            (
+                user_id,
+                task_id,
+                json.dumps({"id": task_id, "title": "keep untouched", "password_hash": "unrelated"}),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    command.upgrade(cfg, "0012")
+
+    conn = sqlite3.connect(db_file)
+    try:
+        rows = conn.execute(
+            "SELECT entity_type, payload_json FROM sync_changelog ORDER BY seq"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    assert len(rows) == 3
+    for entity_type, raw_payload in rows[:2]:
+        assert entity_type == "user_profile"
+        payload = json.loads(raw_payload)
+        assert "password_hash" not in payload
+        assert payload["username"] == "migrated-user"
+
+    # Non-user_profile rows are not modified by the migration.
+    assert rows[2][0] == "task"
+    assert json.loads(rows[2][1])["title"] == "keep untouched"
+
+    # Verify PostgreSQL offline SQL generation succeeds cleanly.
+    capsys.readouterr()
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://user:pass@localhost:5432/dailyos")
+    pg_cfg = Config()
+    pg_cfg.set_main_option("script_location", script_location)
+    command.upgrade(pg_cfg, "0011:0012", sql=True)
+    rendered = capsys.readouterr().out
+    assert "payload_json - 'password_hash'" in rendered
+    assert "entity_type = 'user_profile'" in rendered
