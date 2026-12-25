@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiClient, ApiError, isExplicitRevocation, validateCanonicalCloudOrigin } from './apiClient';
+import { ApiClient, ApiError, isExplicitRevocation, resolveRuntimeBaseUrl, validateCanonicalCloudOrigin } from './apiClient';
 import { requestTimeoutMs } from './requestTimeout';
 
 const baseUrl = 'https://daily.example.com';
@@ -306,5 +306,22 @@ describe('explicit revocation codes', () => {
     }
     expect(isExplicitRevocation(401, undefined)).toBe(true);
     expect(isExplicitRevocation(402, { code: 'ACCOUNT_BANNED' })).toBe(false);
+  });
+});
+
+describe('resolveRuntimeBaseUrl', () => {
+  it('defaults both Android and desktop native runtimes to the live official cloud origin', () => {
+    expect(resolveRuntimeBaseUrl(true, {})).toBe('https://daily.jzhou.zj.cn');
+    expect(resolveRuntimeBaseUrl(false, {})).toBe('');
+  });
+
+  it('prefers explicit official or API base overrides when provided', () => {
+    expect(resolveRuntimeBaseUrl(true, {
+      VITE_OFFICIAL_API_BASE: ' https://day.folven.cn ',
+      VITE_API_BASE_URL: 'https://other.example.com',
+    })).toBe('https://day.folven.cn');
+    expect(resolveRuntimeBaseUrl(true, {
+      VITE_API_BASE_URL: 'https://other.example.com',
+    })).toBe('https://other.example.com');
   });
 });

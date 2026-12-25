@@ -458,12 +458,19 @@ export class ApiClient {
   };
 }
 
-const tauriRuntime = isTauri();
-const nativeRuntime = isAndroidCapacitor() || tauriRuntime;
-const runtimeBaseUrl = nativeRuntime
-  ? (import.meta.env?.VITE_OFFICIAL_API_BASE || import.meta.env?.VITE_API_BASE_URL ||
-    (tauriRuntime ? defaultOfficialCloudUrl : legacyOfficialCloudUrl))
-  : '';
+export function resolveRuntimeBaseUrl(
+  native: boolean,
+  env: { readonly VITE_OFFICIAL_API_BASE?: string; readonly VITE_API_BASE_URL?: string } = {
+    VITE_OFFICIAL_API_BASE: import.meta.env?.VITE_OFFICIAL_API_BASE,
+    VITE_API_BASE_URL: import.meta.env?.VITE_API_BASE_URL,
+  },
+): string {
+  if (!native) return '';
+  return (env.VITE_OFFICIAL_API_BASE || env.VITE_API_BASE_URL || defaultOfficialCloudUrl).trim();
+}
+
+const nativeRuntime = isAndroidCapacitor() || isTauri();
+const runtimeBaseUrl = resolveRuntimeBaseUrl(nativeRuntime);
 
 export const apiClient = new ApiClient(isDemoMode()
   ? { baseUrl: '', fetch: demoFetch, tokens: demoTokens }
