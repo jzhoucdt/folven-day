@@ -12,6 +12,8 @@
     "test": "vitest run",
     "build": "vite build",
     "check:focus-outlines": "node scripts/check-focus-outlines.mjs",
+    "check:cnipa": "folven-guard cnipa .. --ignore src-tauri/gen --ignore src-tauri/target-diag --ignore .venv --ignore __pycache__",
+    "check:csp": "folven-guard csp dist-tauri",
     "check:reminder-css": "node scripts/check-reminder-css.mjs",
     "check:legacy-css": "node scripts/check-legacy-css.mjs",
     "preview": "vite preview"
@@ -19,6 +21,8 @@
   "dependencies": {
     "@capacitor/android": "6.2.4",
     "@capacitor/core": "6.2.4",
+    "@folven/desktop-updater": "https://github.com/jzhoucdt/folven-kit/releases/download/v0.1.0/folven-desktop-updater-0.1.0.tgz",
+    "@folven/tokens": "https://github.com/jzhoucdt/folven-kit/releases/download/v0.1.0/folven-tokens-0.1.0.tgz",
     "dexie": "^4.2.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
@@ -29,6 +33,7 @@
   "devDependencies": {
     "@capacitor/cli": "6.2.4",
     "@csstools/postcss-cascade-layers": "^6.0.2",
+    "@folven/guard": "https://github.com/jzhoucdt/folven-kit/releases/download/v0.1.0/folven-guard-0.1.0.tgz",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22.14.0",

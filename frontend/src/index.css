@@ -1,6 +1,19 @@
 @import "tailwindcss";
-@import "./styles/folven-tokens.css";
+@import "@folven/tokens/core.css";
 @custom-variant dark (&.dark, .dark &);
+
+/* Two-color focus ring tokens (WCAG 2.2 SC 1.4.11 & Technique C40; overrides @folven/tokens/core.css). */
+:root {
+  --fv-focus-outer: #0A0A0A;
+  --fv-focus-inner: #FFFFFF;
+  --fv-focus-ring: #0A0A0A;
+}
+
+:root.dark, [data-theme="dark"] {
+  --fv-focus-outer: #ECEDEF;
+  --fv-focus-inner: #0F1012;
+  --fv-focus-ring: #ECEDEF;
+}
 
 /* Font-size tokens: every step follows --ui-scale. Generates text-10, text-10-5 (10.5px), text-11 ... text-22. */
 @theme {

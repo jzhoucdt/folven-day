@@ -5,7 +5,6 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const frontendRoot = resolve(__dirname, '../..');
-const tokensCss = readFileSync(join(frontendRoot, 'src/styles/folven-tokens.css'), 'utf8');
 const indexCss = readFileSync(join(frontendRoot, 'src/index.css'), 'utf8');
 const guardScript = join(frontendRoot, 'scripts/check-focus-outlines.mjs');
 
@@ -47,8 +46,8 @@ function extractToken(block: string, name: string): string {
 
 describe('two-color focus ring tokens and CSS utilities', () => {
   it('defines light and dark --fv-focus-outer and --fv-focus-inner tokens with >=3:1 contrast', () => {
-    const lightBlock = extractThemeBlock(tokensCss, ':root');
-    const darkBlock = extractThemeBlock(tokensCss, ':root.dark, [data-theme="dark"]');
+    const lightBlock = extractThemeBlock(indexCss, ':root');
+    const darkBlock = extractThemeBlock(indexCss, ':root.dark, [data-theme="dark"]');
 
     const lightOuter = extractToken(lightBlock, '--fv-focus-outer');
     const lightInner = extractToken(lightBlock, '--fv-focus-inner');
