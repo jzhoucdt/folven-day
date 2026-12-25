@@ -1,4 +1,5 @@
 import { ApiError, apiClient, isExplicitRevocation, type ApiClient } from '../lib/apiClient';
+import { NetworkGuardError } from '../lib/networkGuard';
 import { createHttpSyncRestriction, createWsSyncRestriction, isCloudRestrictionHttpStatus, type CloudSyncRestriction } from '../lib/serverActionError';
 import { clearNativeSession, enqueueNativeOutboxFlush, isAndroidCapacitor } from '../native/androidBridge';
 import type {
@@ -86,6 +87,8 @@ function isResyncRequired(error: unknown): boolean {
 }
 
 function isRetryable(error: unknown): boolean {
+  if (error instanceof NetworkGuardError) return error.retryable;
+  if (error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError') return false;
   return !(error instanceof ApiError) || error.status >= 500 || [408, 425, 429].includes(error.status);
 }
 

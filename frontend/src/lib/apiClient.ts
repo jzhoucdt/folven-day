@@ -4,6 +4,7 @@ import { isDemoMode } from '../demo/demoMode';
 import { getNativeSession, isAndroidCapacitor } from '../native/androidBridge';
 import { isTauri } from '../native/tauriBridge';
 import { abortable, withRequestTimeout } from './requestTimeout';
+import { detectCaptivePortal, looksLikeHtmlResponse, NetworkGuardError, validateAuthConfigResponse, validateHealthResponse, validateSyncPullResponse, validateSyncPushResponse } from './networkGuard';
 
 export interface AuthTokens {
   accessToken: string;
@@ -111,17 +112,37 @@ export class ApiError extends Error {
   }
 }
 
-async function readBody(response: Response): Promise<unknown> {
+async function readBody(response: Response, requestedUrl?: URL, allowedOrigin?: string): Promise<unknown> {
+  if (response.status === 204) return undefined;
   const body = await response.text();
-  if (!body) return undefined;
-
   const contentType = response.headers.get("content-type") ?? "";
-  if (!contentType.toLowerCase().includes("json")) return body;
+  const isJsonType = contentType.toLowerCase().includes("json");
+
+  if ([502, 503, 504].includes(response.status)) {
+    if (!body || !isJsonType || looksLikeHtmlResponse(body)) {
+      throw new NetworkGuardError('server_unavailable', { status: response.status });
+    }
+    try {
+      const parsed = JSON.parse(body);
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch {
+      // Gateway returned broken JSON on 502/503/504 — treat as server_unavailable.
+    }
+    throw new NetworkGuardError('server_unavailable', { status: response.status });
+  }
+
+  if (requestedUrl && detectCaptivePortal(response, requestedUrl, allowedOrigin)) {
+    throw new NetworkGuardError('captive_portal', { status: response.status });
+  }
+  if (!body) return undefined;
+  if (response.ok && looksLikeHtmlResponse(body)) throw new NetworkGuardError('captive_portal', { status: response.status });
+
+  if (!isJsonType && !/^[\s]*[\[{]/.test(body)) return body;
 
   try {
     return JSON.parse(body);
   } catch (error) {
-    if (response.ok) throw error;
+    if (response.ok) throw new NetworkGuardError('malformed_response', { status: response.status, cause: error });
     return body;
   }
 }
@@ -311,14 +332,30 @@ export class ApiClient {
   }
 
   request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-    return this.send(path, options, (response) => readBody(response) as Promise<T>);
+    return this.send(path, options, (response, url) => this.decodeJsonResponse<T>(response, url));
+  }
+
+  private async decodeJsonResponse<T>(response: Response, url: URL): Promise<T> {
+    const result = await readBody(response, url, this.allowedRedirectOrigin(response));
+    const path = url.pathname.replace(/\/+$/, '');
+    if (path === '/api/v1/auth/config') return validateAuthConfigResponse(result) as T;
+    if (path === '/api/v1/health' || path === '/api/v1/healthz') return validateHealthResponse(result) as T;
+    if (path === '/api/v1/sync/pull') return validateSyncPullResponse(result) as T;
+    if (path === '/api/v1/sync/push') return validateSyncPushResponse(result) as T;
+    return result as T;
+  }
+
+  private allowedRedirectOrigin(response: Response): string | undefined {
+    if (this.canonicalCloudOrigin) return this.canonicalCloudOrigin;
+    if (!this.isManagedCloudTarget() || !response.url) return undefined;
+    try { return validateCanonicalCloudOrigin(new URL(response.url).origin) ?? undefined; } catch { return undefined; }
   }
 
   requestBlob(path: string, options: ApiRequestOptions = {}): Promise<Blob> {
     return this.send(path, options, (response) => response.blob());
   }
 
-  private async send<T>(path: string, options: ApiRequestOptions, decode: (response: Response) => Promise<T>): Promise<T> {
+  private async send<T>(path: string, options: ApiRequestOptions, decode: (response: Response, url: URL) => Promise<T>): Promise<T> {
     const { auth = true, allowLocal = false, json, signal: callerSignal, ...init } = options;
     const method = (init.method || 'GET').toUpperCase();
     const publicAuthDiscovery = /^\/?api\/v1\/auth\//.test(path) ||
@@ -357,13 +394,13 @@ export class ApiClient {
       signal.throwIfAborted();
       if (session && this.session !== session) throw new DOMException('The active session changed', 'AbortError');
       if (!response.ok) {
-        const body = await readBody(response);
+        const body = await readBody(response, url, this.allowedRedirectOrigin(response));
         if (isExplicitRevocation(response.status, body) && session && this.session === session) {
           this.revokeLocally(response.status === 401 ? 'unauthorized' : 'account-suspended');
         }
         throw new ApiError(response.status, body, parseRetryAfterMs(response.headers.get('retry-after')));
       }
-      const result = await decode(response);
+      const result = await decode(response, url);
       if (session && this.session !== session) throw new DOMException('The active session changed', 'AbortError');
       if (/^\/api\/v1\/(?:auth\/config|health|healthz)$/.test(url.pathname.replace(/\/+$/, '')) &&
           result && typeof result === 'object' && 'canonical_origin' in result) {

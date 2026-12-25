@@ -2,6 +2,7 @@ import { Globe, X } from 'lucide-react';
 import { isDemoMode } from '../../demo/demoMode';
 import { useI18n, type MessageKey } from '../../i18n';
 import { ApiError } from '../../lib/apiClient';
+import { classifyNetworkError } from '../../lib/networkGuard';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient } from '../../runtime';
@@ -173,9 +174,13 @@ function authErrorKey(error: unknown): MessageKey {
       const key = authDetails[detail];
       if (key) return key;
     }
+    const apiNetworkKind = classifyNetworkError(error);
+    if (apiNetworkKind) return `error.network.${apiNetworkKind}` as MessageKey;
     if (error.status === 429) return 'error.rateLimit';
     if (error.status >= 500) return 'error.serviceDown';
   }
+  const networkKind = classifyNetworkError(error);
+  if (networkKind) return `error.network.${networkKind}` as MessageKey;
   if (error instanceof DOMException && error.name === 'TimeoutError') return 'error.timeout';
   return 'auth.requestFailed';
 }
