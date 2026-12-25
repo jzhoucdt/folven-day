@@ -884,7 +884,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   <div className="px-2.5 pb-1.5 flex items-center justify-between text-11 font-medium text-[color:var(--text-muted)]">
                     <span>{t('app.lists.my')}</span>
                     <button type="button" onClick={() => setProjectDialog({})} title={t('app.lists.add')} aria-label={t('app.lists.add')}
-                      className="p-0.5 rounded-md hover:bg-[#ECEEF1]/70 dark:hover:bg-[#242320] hover:text-[color:var(--text-primary)] transition-colors">
+                      className="fv-target-24 -my-[2px] -mr-[2px] rounded-md hover:bg-[#ECEEF1]/70 dark:hover:bg-[#242320] hover:text-[color:var(--text-primary)] transition-colors">
                       <Plus className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -934,7 +934,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   <div className="px-2.5 pb-1.5 flex items-center justify-between text-11 font-medium text-[color:var(--text-muted)]">
                     <span>{t('app.tags.title')}</span>
                     <button type="button" onClick={() => setTagDialogOpen(true)} title={t('app.tags.add')} aria-label={t('app.tags.add')}
-                      className="p-0.5 rounded-md hover:bg-[#ECEEF1]/70 dark:hover:bg-[#242320] hover:text-[color:var(--text-primary)] transition-colors">
+                      className="fv-target-24 -my-[2px] -mr-[2px] rounded-md hover:bg-[#ECEEF1]/70 dark:hover:bg-[#242320] hover:text-[color:var(--text-primary)] transition-colors">
                       <Plus className="w-3.5 h-3.5" />
                     </button>
                   </div>

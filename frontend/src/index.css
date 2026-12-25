@@ -100,6 +100,17 @@
   }
 }
 
+@layer components {
+  /* WCAG 2.2 SC 2.5.8 (Technique C42): minimum 24x24 CSS px pointer target */
+  .fv-target-24 {
+    min-width: 24px;
+    min-height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
 /* Tabular numbers utility for timers, dates, counters */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
