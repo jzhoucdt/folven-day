@@ -12,7 +12,11 @@ license = "AGPL-3.0-only"
 dependencies = ["httpx>=0.27"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.9,<1",
+    "mypy>=1.14,<2",
+]
 
 [project.scripts]
 dailyos = "dailyos_cli.main:main"
@@ -22,3 +26,20 @@ packages = ["dailyos_cli"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = [
+    "E501",  # line length enforced incrementally
+    "B905",  # zip() strict= enforced incrementally
+]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+check_untyped_defs = false
+warn_unused_ignores = false

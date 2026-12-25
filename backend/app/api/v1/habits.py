@@ -11,18 +11,19 @@ from app.api.crud_helpers import create_row, dump_model, owned, update_row
 from app.api.deps import get_current_user
 from app.db.models import Habit, HabitCheckin
 from app.db.session import get_session
+from app.schemas.habits import HabitCheckinResponse, HabitResponse, HabitStatsResponse
 from app.services.sync_engine import commit_entity, find_habit_checkin, find_or_prepare_habit_checkin
 
 router = APIRouter(prefix="/habits", tags=["habits"])
 
 
-@router.get("")
+@router.get("", response_model=list[HabitResponse])
 async def list_habits(user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     rows = (await db.scalars(select(Habit).where(Habit.user_id == user.id, Habit.deleted_at.is_(None)).order_by(Habit.sort_order))).all()
     return [dump_model(row) for row in rows]
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, response_model=HabitResponse)
 async def create_habit(data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     if not data.get("name"):
         raise HTTPException(422, "name is required")
@@ -30,12 +31,12 @@ async def create_habit(data: dict[str, Any], user=Depends(get_current_user), db:
     return dump_model(await create_row(db, Habit, user.id, data))
 
 
-@router.get("/{habit_id}")
+@router.get("/{habit_id}", response_model=HabitResponse)
 async def get_habit(habit_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     return dump_model(await owned(db, Habit, user.id, habit_id))
 
 
-@router.patch("/{habit_id}")
+@router.patch("/{habit_id}", response_model=HabitResponse)
 async def patch_habit(habit_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     row = await owned(db, Habit, user.id, habit_id, for_write=True)
     update_row(row, data)
@@ -50,7 +51,7 @@ async def delete_habit(habit_id: UUID, user=Depends(get_current_user), db: Async
     await commit_entity(db, row, "delete")
 
 
-@router.post("/{habit_id}/checkins", status_code=201)
+@router.post("/{habit_id}/checkins", status_code=201, response_model=HabitCheckinResponse)
 async def checkin(habit_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     user_id = user.id
     habit = await owned(db, Habit, user_id, habit_id, for_write=True)
@@ -76,7 +77,7 @@ async def checkin(habit_id: UUID, data: dict[str, Any], user=Depends(get_current
     return dump_model(row)
 
 
-@router.get("/{habit_id}/stats")
+@router.get("/{habit_id}/stats", response_model=HabitStatsResponse)
 async def habit_stats(habit_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     await owned(db, Habit, user.id, habit_id)
     rows = (await db.scalars(select(HabitCheckin).where(HabitCheckin.user_id == user.id, HabitCheckin.habit_id == habit_id, HabitCheckin.deleted_at.is_(None)).order_by(HabitCheckin.checkin_date.desc()))).all()

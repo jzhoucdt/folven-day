@@ -1190,7 +1190,7 @@ def test_sync_push_rejects_cross_tenant_entity_id_collision(tmp_path):
             headers=headers_b,
             json={"date": "2026-12-18", "count": 2, "note": "tenant-b-secret", "timezone": "UTC"},
         ).json()
-        task_b = client.post("/api/v1/tasks", headers=headers_b, json={"title": "Tenant B Task"}).json()
+        client.post("/api/v1/tasks", headers=headers_b, json={"title": "Tenant B Task"}).json()
 
         colliding_checkin = {
             "client_mutation_id": str(uuid4()),

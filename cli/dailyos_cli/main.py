@@ -198,7 +198,7 @@ def utc_today() -> date:
 
 
 def inbox(client: MCPClient, params: dict, limit: int) -> dict:
-    tasks = []
+    tasks: list[dict] = []
     offset = 0
     while len(tasks) <= limit:
         page = call(client, "daily_list_tasks", {**params, "offset": offset, "limit": max(100, limit)})
@@ -269,6 +269,7 @@ def calendar_command(client: MCPClient, args: argparse.Namespace) -> dict:
     end, end_timed = calendar_bound(args.end_at, end=True) if args.end_at is not None else (None, False)
     try:
         if start is None:
+            assert end is not None
             start = datetime.combine(end.date() - timedelta(days=6), time.min, UTC)
         if end is None:
             end = datetime.combine(start.date() + timedelta(days=6), time.max, UTC)
@@ -281,8 +282,8 @@ def calendar_command(client: MCPClient, args: argparse.Namespace) -> dict:
     final_week = day + timedelta(weeks=(final_day - day).days // 7)
     if final_week > date.max - timedelta(days=7):
         raise DailyOSToolError("Calendar dates must leave room for the server's seven-day view.")
-    days = []
-    tasks = []
+    days: list[dict] = []
+    tasks: list[dict] = []
     while True:
         week = call(client, "daily_get_week_view", {"week_start": day.isoformat(), "timezone": "UTC"})
         days.extend(item for item in week["days"] if item["date"] <= final_day.isoformat())
@@ -396,13 +397,17 @@ def main(argv: list[str] | None = None) -> int:
     table = None
     try:
         if args.command == "check-update":
-            result = check_update(force=True)
+            update_info = check_update(force=True)
             if json_output:
-                print_result(result, json_output=True)
-            elif result["update_available"]:
-                print(update_hint(result["latest_version"], result["source"]))
-            elif result["update_available"] is False:
-                print(f"DailyOS CLI {__version__} is up to date (source: {result['source']}).")
+                print_result(update_info, json_output=True)
+            elif (
+                update_info["update_available"]
+                and isinstance(update_info["latest_version"], str)
+                and isinstance(update_info["source"], str)
+            ):
+                print(update_hint(update_info["latest_version"], update_info["source"]))
+            elif update_info["update_available"] is False:
+                print(f"DailyOS CLI {__version__} is up to date (source: {update_info['source']}).")
             else:
                 print("Could not check for DailyOS CLI updates.")
             return 0
@@ -419,6 +424,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ConfigError("Set DAILYOS_URL and DAILYOS_TOKEN or run `dailyos login` in a terminal.")
         config = Config(url, token)
         timeout = getattr(args, "timeout", 30.0)
+        result: object
         if args.command == "login":
             if not args.no_verify:
                 with MCPClient(config.url, config.token, timeout=timeout) as client:
@@ -430,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
             with MCPClient(config.url, config.token, timeout=timeout) as client:
                 result, table = dispatch(client, args, config, path)
         update = check_update()
-        if update["update_available"]:
+        if update["update_available"] and isinstance(update["latest_version"], str) and isinstance(update["source"], str):
             print(update_hint(update["latest_version"], update["source"]), file=sys.stderr)
         print_result(result, json_output=json_output, table=table)
     except (DailyOSError, ConfigError) as error:

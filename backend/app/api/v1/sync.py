@@ -1,7 +1,7 @@
 from collections import defaultdict
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -11,6 +11,7 @@ from app.api.deps import get_current_user
 from app.api.v1.preferences import profile_payload, resolve_avatar_url
 from app.db.models import Habit, HabitCheckin, ProcessedMutation, SyncChangelog, SyncEntity, Tag, Task, User
 from app.db.session import get_session
+from app.schemas.sync import SyncPullResponse, SyncPushResponse, SyncSnapshotResponse
 from app.services.sync_engine import (
     ENTITY_MODELS,
     SyncBatchContext,
@@ -102,7 +103,7 @@ async def _prefetch_sync_batch(
         if mutation.entity_type.lower() not in {"tag", "tags"} or mutation.op != "upsert":
             continue
         name = mutation.payload.get("name")
-        if not is_valid_required_text(name):
+        if not isinstance(name, str) or not is_valid_required_text(name):
             continue
         if mutation.entity_id not in prefetched_tags:
             tag_upsert_candidates.append((mutation.entity_id, name))
@@ -168,7 +169,8 @@ async def _prefetch_sync_batch(
         existing_checkin = prefetched_checkins.get(mutation.entity_id)
         if existing_checkin is None:
             new_checkin_ids.add(mutation.entity_id)
-        raw_habit_id = mutation.payload.get("habit_id", existing_checkin.habit_id if existing_checkin else None)
+        existing_habit_id = existing_checkin.habit_id if isinstance(existing_checkin, HabitCheckin) else None
+        raw_habit_id = mutation.payload.get("habit_id", existing_habit_id)
         if raw_habit_id is not None:
             try:
                 referenced_habit_ids.add(UUID(str(raw_habit_id)))
@@ -202,7 +204,7 @@ async def _prefetch_sync_batch(
     return batch_ctx
 
 
-@router.post("/push")
+@router.post("/push", response_model=SyncPushResponse, response_model_exclude_unset=True)
 async def push_changes(
     body: PushRequest,
     request: Request,
@@ -249,7 +251,7 @@ async def push_changes(
     return {"results": results}
 
 
-@router.get("/pull")
+@router.get("/pull", response_model=SyncPullResponse, response_model_exclude_unset=True)
 async def pull_changes(
     request: Request,
     since_seq: int = Query(0, ge=0),
@@ -282,7 +284,7 @@ async def pull_changes(
     }
 
 
-@router.get("/snapshot")
+@router.get("/snapshot", response_model=SyncSnapshotResponse)
 async def get_snapshot(
     request: Request,
     user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)

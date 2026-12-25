@@ -11,6 +11,7 @@ from app.api.crud_helpers import create_row, dump_model, owned, update_row
 from app.api.deps import get_current_user
 from app.db.models import FocusSession, Task
 from app.db.session import get_session
+from app.schemas.focus import FocusSessionResponse, FocusStatsResponse
 from app.services.sync_engine import ACTIVE_FOCUS_STATUSES, acquire_user_sync_lock, commit_entity, find_active_focus
 
 router = APIRouter(prefix="/focus", tags=["focus"])
@@ -60,7 +61,7 @@ async def _broadcast(request: Request, user_id: UUID, session: FocusSession):
     await hub.broadcast(user_id, "focus_state_changed", dump_model(session))
 
 
-@router.post("/start", status_code=201)
+@router.post("/start", status_code=201, response_model=FocusSessionResponse)
 async def start_focus(data: FocusStart, request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     await acquire_user_sync_lock(db, user.id)
     if await find_active_focus(db, user.id):
@@ -76,7 +77,7 @@ async def start_focus(data: FocusStart, request: Request, user=Depends(get_curre
     return dump_model(session)
 
 
-@router.post("/{session_id}/pause")
+@router.post("/{session_id}/pause", response_model=FocusSessionResponse)
 async def pause_focus(session_id: UUID, request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     session = await owned(db, FocusSession, user.id, session_id, for_write=True)
     if session.status != "running":
@@ -91,7 +92,7 @@ async def pause_focus(session_id: UUID, request: Request, user=Depends(get_curre
     return dump_model(session)
 
 
-@router.post("/{session_id}/resume")
+@router.post("/{session_id}/resume", response_model=FocusSessionResponse)
 async def resume_focus(session_id: UUID, request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     session = await owned(db, FocusSession, user.id, session_id, for_write=True)
     if session.status != "paused":
@@ -103,7 +104,7 @@ async def resume_focus(session_id: UUID, request: Request, user=Depends(get_curr
     return dump_model(session)
 
 
-@router.post("/{session_id}/stop")
+@router.post("/{session_id}/stop", response_model=FocusSessionResponse)
 async def stop_focus(session_id: UUID, request: Request, data: FocusStop | None = None, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     session = await owned(db, FocusSession, user.id, session_id, for_write=True)
     if session.status == "completed":
@@ -127,7 +128,7 @@ async def stop_focus(session_id: UUID, request: Request, data: FocusStop | None 
     return dump_model(session)
 
 
-@router.post("/{session_id}/log", status_code=201)
+@router.post("/{session_id}/log", status_code=201, response_model=FocusSessionResponse)
 async def log_focus(session_id: UUID, data: FocusLog, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     session = await owned(db, FocusSession, user.id, session_id, for_write=True)
     update_row(session, data.model_dump(exclude_unset=True))
@@ -135,7 +136,7 @@ async def log_focus(session_id: UUID, data: FocusLog, user=Depends(get_current_u
     return dump_model(session)
 
 
-@router.get("/stats")
+@router.get("/stats", response_model=FocusStatsResponse)
 async def focus_stats(user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     rows = (await db.execute(select(func.count(FocusSession.id), func.coalesce(func.sum(FocusSession.actual_seconds), 0)).where(FocusSession.user_id == user.id, FocusSession.status == "completed", FocusSession.deleted_at.is_(None)))).one()
     return {"sessions": rows[0], "actual_seconds": int(rows[1])}
