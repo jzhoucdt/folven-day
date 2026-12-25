@@ -104,6 +104,16 @@ class Settings(DatabaseSettings, CorsSettings):
     avatar_oss_access_key_id: str = ""
     avatar_oss_access_key_secret: SecretStr = SecretStr("")
 
+    files_storage_provider: Literal["oss", "r2", "s3"] = "oss"
+    files_storage_bucket: str = ""
+    files_storage_endpoint: str = ""
+    files_storage_region: str = "auto"
+    files_storage_prefix: str = "attachments"
+    files_storage_access_key_id: str = ""
+    files_storage_access_key_secret: SecretStr = SecretStr("")
+    files_storage_cdn_base_url: str = ""
+    files_storage_presign_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+
     @property
     def avatar_oss_enabled(self) -> bool:
         return all((
@@ -113,6 +123,20 @@ class Settings(DatabaseSettings, CorsSettings):
             self.avatar_oss_access_key_id.strip(),
             self.avatar_oss_access_key_secret.get_secret_value().strip(),
         ))
+
+    @property
+    def files_storage_enabled(self) -> bool:
+        return all((
+            self.files_storage_bucket.strip(),
+            self.files_storage_endpoint.strip(),
+            self.files_storage_access_key_id.strip(),
+            self.files_storage_access_key_secret.get_secret_value().strip(),
+        ))
+
+    @field_validator("files_storage_provider", mode="before")
+    @classmethod
+    def normalize_files_storage_provider(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
 
     @field_validator("signup_mode", mode="before")
     @classmethod
