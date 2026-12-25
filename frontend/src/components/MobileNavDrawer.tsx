@@ -1,10 +1,8 @@
 import { useI18n } from '../i18n';
-import { useRef, type ComponentType, type ReactNode } from 'react';
+import { type ComponentType, type ReactNode } from 'react';
 import { Ban, Plus, Settings2 } from 'lucide-react';
 import type { ListId } from '../types';
-import { useBackdropDismiss } from '../lib/useBackdropDismiss';
-import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
-import { useInertFallback } from '../lib/domCompat';
+import { ModalDialog } from './ModalDialog';
 
 export interface DrawerSmartItem { id: ListId; label: string; count: number; icon: ComponentType<{ className?: string }> }
 export interface DrawerTag { id: string; label: string; color: string | null; count: number }
@@ -44,15 +42,17 @@ function SectionTitle({ title, onAdd, label }: { title: string; onAdd?: () => vo
 
 export function MobileNavDrawer({ open, onClose, userName, avatarUrl, avatarCustom, onOpenSettings, smartItems, tags, projects, abandonedCount, activeList, activeTagLabel, onSelectList, onAddTag, onAddProject, suiteSwitcher }: Props) {
   const { t } = useI18n();
-  const container = useRef<HTMLDivElement>(null);
-  useCloseTopOverlay(open, onClose);
-  useInertFallback(container, !open);
-  const backdrop = useBackdropDismiss(open, onClose);
   const pick = (id: ListId) => { onSelectList(id); onClose(); };
   return (
-    <div ref={container} className={`fixed inset-0 z-[50] ${open ? '' : 'pointer-events-none'}`} inert={!open} aria-hidden={!open}>
-      <div {...backdrop} aria-hidden="true" className={`absolute inset-0 bg-[color:color-mix(in_srgb,var(--text-primary)_40%,transparent)] backdrop-blur-[2px] transition-opacity duration-200 ${open ? 'opacity-100' : 'opacity-0'}`} />
-      <aside role="dialog" aria-label={t('views.nav.menu')} className={`absolute inset-y-0 left-0 w-[82%] max-w-[320px] flex flex-col bg-[color:var(--surface)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-[transform,translate,visibility] duration-250 ease-out ${open ? 'translate-x-0 shadow-2xl visible' : '-translate-x-full shadow-none invisible'}`}>
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      as="aside"
+      label={t('views.nav.menu')}
+      overlayClassName={`fixed inset-0 z-[50] ${open ? '' : 'pointer-events-none'}`}
+      backdropClassName={`absolute inset-0 bg-[color:color-mix(in_srgb,var(--text-primary)_40%,transparent)] backdrop-blur-[2px] transition-opacity duration-200 ${open ? 'opacity-100' : 'opacity-0'}`}
+      panelClassName={`absolute inset-y-0 left-0 w-[82%] max-w-[320px] flex flex-col bg-[color:var(--surface)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-[transform,translate,visibility] duration-250 ease-out focus:outline-none ${open ? 'translate-x-0 shadow-2xl visible' : '-translate-x-full shadow-none invisible'}`}
+    >
         <div className="flex items-center gap-3 px-4 pt-4 pb-3">
           <div className="w-10 h-10 rounded-full overflow-hidden ring-1 ring-[color:var(--border-hairline)] shrink-0">
             <img src={avatarUrl} alt="" className={`w-full h-full object-cover ${avatarCustom ? '' : 'scale-[1.22] object-[42%_30%]'}`} />
@@ -92,7 +92,6 @@ export function MobileNavDrawer({ open, onClose, userName, avatarUrl, avatarCust
           </button>
           {suiteSwitcher && <div className="mt-4 border-t border-[color:var(--border-hairline)] px-1 pt-4">{suiteSwitcher}</div>}
         </nav>
-      </aside>
-    </div>
+      </ModalDialog>
   );
 }

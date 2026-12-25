@@ -3,6 +3,7 @@ import { liveQuery } from 'dexie';
 import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
+import { ActionMenu } from './components/ActionMenu';
 import { AddTagDialog } from './components/AddTagDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HalfSheet } from './components/HalfSheet';
@@ -147,8 +148,6 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const [projectDialog, setProjectDialog] = useState<{ id?: string } | null>(null);
   const [projectMenu, setProjectMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const profileBackdrop = useBackdropDismiss(profileMenuOpen, () => setProfileMenuOpen(false));
-  const projectBackdrop = useBackdropDismiss(Boolean(projectMenu), () => setProjectMenu(null));
-  const tagBackdrop = useBackdropDismiss(Boolean(tagMenu), () => setTagMenu(null));
   const [deletingProject, setDeletingProject] = useState<{ id: string; name: string; count: number } | null>(null);
   const [drag, setDrag] = useState<{ kind: 'project' | 'tag'; id: string; live?: string[] } | null>(null);
   const data = useWorkspaceData(now);
@@ -1038,10 +1037,17 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           const id = await data.upsertProject(name, color, editingProject?.id, placement);
           if (!editingProject) { setActiveList(id); setActiveTab('tasks'); }
         }} />
-      {projectMenu && <>
-        <div className="fixed inset-0 z-[60]" aria-hidden="true" {...projectBackdrop} onContextMenu={(event) => { event.preventDefault(); setProjectMenu(null); }} />
-        <div role="menu" className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
-          style={{ left: Math.max(8, Math.min(projectMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 96)) }}>
+      <ActionMenu
+        open={Boolean(projectMenu)}
+        onClose={() => setProjectMenu(null)}
+        backdrop={{
+          className: 'fixed inset-0 z-[60]',
+          onContextMenu: (event) => { event.preventDefault(); setProjectMenu(null); },
+        }}
+        className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
+        style={projectMenu ? { left: Math.max(8, Math.min(projectMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 96)) } : undefined}
+      >
+        {projectMenu && <>
           <button type="button" role="menuitem" onClick={() => { setProjectDialog({ id: projectMenu.id }); setProjectMenu(null); }}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
             <Pencil className="w-3.5 h-3.5" />{t('app.lists.edit')}
@@ -1050,8 +1056,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
             <Trash2 className="w-3.5 h-3.5" />{t('app.lists.delete')}
           </button>
-        </div>
-      </>}
+        </>}
+      </ActionMenu>
       <HalfSheet open={deletingProject !== null} onDismiss={() => setDeletingProject(null)} title={t('app.lists.delete')} placement="bottom">
         {deletingProject && <div className="px-5 pt-2 pb-5 space-y-4">
           <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">{t('app.lists.delete')}</h2>
@@ -1071,10 +1077,17 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           </div>
         </div>}
       </HalfSheet>
-      {tagMenu && <>
-        <div className="fixed inset-0 z-[60]" aria-hidden="true" {...tagBackdrop} onContextMenu={(event) => { event.preventDefault(); setTagMenu(null); }} />
-        <div role="menu" className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
-          style={{ left: Math.max(8, Math.min(tagMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(tagMenu.y, window.innerHeight - 96)) }}>
+      <ActionMenu
+        open={Boolean(tagMenu)}
+        onClose={() => setTagMenu(null)}
+        backdrop={{
+          className: 'fixed inset-0 z-[60]',
+          onContextMenu: (event) => { event.preventDefault(); setTagMenu(null); },
+        }}
+        className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
+        style={tagMenu ? { left: Math.max(8, Math.min(tagMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(tagMenu.y, window.innerHeight - 96)) } : undefined}
+      >
+        {tagMenu && <>
           <button type="button" role="menuitem" onClick={() => { setEditingTagId(tagMenu.id); setTagMenu(null); }}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
             <Pencil className="w-3.5 h-3.5" />{t('app.tags.edit')}
@@ -1083,8 +1096,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
             <Trash2 className="w-3.5 h-3.5" />{t('app.tags.delete')}
           </button>
-        </div>
-      </>}
+        </>}
+      </ActionMenu>
       <HalfSheet open={deletingTag !== null} onDismiss={() => setDeletingTag(null)} title={t('app.tags.delete')} placement="bottom">
         {deletingTag && <div className="px-5 pt-2 pb-5 space-y-4">
           <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">{t('app.tags.delete')}</h2>

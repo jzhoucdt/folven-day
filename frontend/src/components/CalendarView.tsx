@@ -37,6 +37,7 @@ import {
 import { describeError, updatePreferences, upsertEntity } from '../runtime';
 import type { WeekColorMode } from '../types/domain';
 import type { CustomList, Task } from '../types';
+import { ActionMenu } from './ActionMenu';
 import { CalendarQuickCreate } from './CalendarQuickCreate';
 import { AgendaView } from '../features/calendar/AgendaView';
 import { TimelineGanttView } from '../features/calendar/TimelineGanttView';
@@ -192,22 +193,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   useEffect(() => {
     setBlockOpacity(Math.round(preferences.weekViewOpacity * 100));
   }, [preferences.weekViewOpacity]);
-
-  useEffect(() => {
-    if (!viewMenuOpen) return;
-    const handleOutside = (event: PointerEvent) => {
-      if (!viewMenuRef.current?.contains(event.target as Node)) setViewMenuOpen(false);
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setViewMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', handleOutside);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('pointerdown', handleOutside);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [viewMenuOpen]);
 
   useEffect(() => { setGhostPop(null); }, [viewMode, anchorOffset]);
 
@@ -591,9 +576,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
   // Reusable Sleek Custom View Switcher Popover (Replaces retro native <select>)
   const renderViewMenuPopover = () => (
-    <div
+    <ActionMenu
+      open={viewMenuOpen}
+      onClose={() => setViewMenuOpen(false)}
+      containerRef={viewMenuRef}
+      ariaLabel={t('calendar.switchView')}
       className="absolute right-0 top-10 z-50 w-56 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-1.5 space-y-0.5 animate-fade-in"
-      role="menu"
     >
       <div className="px-2.5 py-1 text-10-5 font-medium text-[color:var(--text-muted)]">
         {t('calendar.switchView')}
@@ -604,7 +592,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
           <div key={item.id}>
             <button
               type="button"
-              role="menuitem"
+              role="menuitemradio"
+              aria-checked={active}
               onClick={() => {
                 setViewMode(item.id);
                 if (item.id !== 'multiDay' && item.id !== 'multiWeek') {
@@ -670,7 +659,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
           </div>
         );
       })}
-    </div>
+    </ActionMenu>
   );
 
   return (
@@ -714,6 +703,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
             <div className="relative" ref={viewMenuRef}>
               <button
                 type="button"
+                aria-haspopup="menu"
+                aria-expanded={viewMenuOpen}
                 onClick={() => {
                   setViewMenuOpen((v) => !v);
                   setShowStylePanel(false);
@@ -821,6 +812,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               <div className="relative" ref={viewMenuRef}>
                 <button
                   type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={viewMenuOpen}
                   onClick={() => setViewMenuOpen((v) => !v)}
                   className="inline-flex items-center gap-1.5 px-[calc(13*var(--u))] py-[calc(7*var(--u))] rounded-xl text-13 font-medium bg-[color:var(--surface-subtle)] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] hover:border-[color:var(--accent)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
                 >

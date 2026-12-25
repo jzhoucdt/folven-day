@@ -1,5 +1,4 @@
 import { formatDate, useI18n } from '../i18n';
-import { useBackdropDismiss } from '../lib/useBackdropDismiss';
 import type { SyncMode } from '../lib/apiClient';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -34,6 +33,7 @@ import { haptics } from '../lib/haptics';
 import { parseNaturalInput } from '../lib/naturalDateParser';
 import { describeRepeat } from '../features/tasks/repeatMeta';
 import { useKeyboardAwareFocus, useVisualViewportInset } from '../lib/useVisualViewportInset';
+import { ActionMenu } from './ActionMenu';
 import { DateTimeRangeSheet, type DateTimeRangeValue } from './DateTimeRangeSheet';
 import { HalfSheet } from './HalfSheet';
 import { PRIORITY_CONFIG } from './taskPresentation';
@@ -148,7 +148,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
-  const tagMenuBackdrop = useBackdropDismiss(tagMenuOpen, () => setTagMenuOpen(false));
+  const tagMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const [quickNote, setQuickNote] = useState('');
   const [showNote, setShowNote] = useState(false);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
@@ -773,25 +773,26 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </span>
             {activeTagItem && onEditTag && onDeleteTag && (
               <div className="relative self-center">
-                <button type="button" aria-label={t('tasks.tagActions')} aria-haspopup="menu" aria-expanded={tagMenuOpen} onClick={() => setTagMenuOpen((open) => !open)}
+                <button ref={tagMenuTriggerRef} type="button" aria-label={t('tasks.tagActions')} aria-haspopup="menu" aria-expanded={tagMenuOpen} onClick={() => setTagMenuOpen((open) => !open)}
                   className="p-1 rounded-lg text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
                   <MoreHorizontal className="w-4 h-4" />
                 </button>
-                {tagMenuOpen && (
-                  <>
-                    <div className="fixed inset-0 z-30" aria-hidden="true" {...tagMenuBackdrop} />
-                    <div role="menu" className="absolute left-0 top-full mt-1 z-40 min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg">
-                      <button type="button" role="menuitem" onClick={() => { setTagMenuOpen(false); onEditTag(activeTagItem.id); }}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
-                        <Pencil className="w-3.5 h-3.5" />{t('tasks.editTag')}
-                      </button>
-                      <button type="button" role="menuitem" onClick={() => { setTagMenuOpen(false); onDeleteTag(activeTagItem.id); }}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
-                        <Trash2 className="w-3.5 h-3.5" />{t('tasks.deleteTag')}
-                      </button>
-                    </div>
-                  </>
-                )}
+                <ActionMenu
+                  open={tagMenuOpen}
+                  onClose={() => setTagMenuOpen(false)}
+                  triggerRef={tagMenuTriggerRef}
+                  backdrop={{ className: 'fixed inset-0 z-30' }}
+                  className="absolute left-0 top-full mt-1 z-40 min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
+                >
+                  <button type="button" role="menuitem" onClick={() => { setTagMenuOpen(false); onEditTag(activeTagItem.id); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+                    <Pencil className="w-3.5 h-3.5" />{t('tasks.editTag')}
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setTagMenuOpen(false); onDeleteTag(activeTagItem.id); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+                    <Trash2 className="w-3.5 h-3.5" />{t('tasks.deleteTag')}
+                  </button>
+                </ActionMenu>
               </div>
             )}
           </div>
