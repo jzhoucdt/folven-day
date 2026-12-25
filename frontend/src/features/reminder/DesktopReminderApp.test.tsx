@@ -69,7 +69,7 @@ it('uses the task schedule for a desktop card even when the reminder fires earli
     timing: { startAt: iso('21:15'), endAt: iso('22:05'), isAllDay: false, timezone: null },
   }]);
   render(<DesktopReminderApp />);
-  const card = await screen.findByRole('alertdialog');
+  const card = await screen.findByRole('region');
   expect(card.textContent).toContain('今天, 21:15 - 22:05');
   expect(card.textContent).not.toContain('21:10');
 });
@@ -81,17 +81,17 @@ it.each([
   { action: 'open', button: firstCard.title },
 ] as const)('$action removes only the selected desktop reminder', async ({ action, button }) => {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-    return this.querySelectorAll('[role="alertdialog"]').length * 150;
+    return this.querySelectorAll('[role="region"]').length * 150;
   });
   render(<DesktopReminderApp />);
-  const first = await screen.findByRole('alertdialog', { name: `Task reminder: ${firstCard.title}` });
-  const second = screen.getByRole('alertdialog', { name: `Task reminder: ${secondCard.title}` });
-  expect(screen.getAllByRole('alertdialog')).toHaveLength(2);
+  const first = await screen.findByRole('region', { name: `Task reminder: ${firstCard.title}` });
+  const second = screen.getByRole('region', { name: `Task reminder: ${secondCard.title}` });
+  expect(screen.getAllByRole('region')).toHaveLength(2);
   await waitFor(() => expect(setReminderWindowHeight).toHaveBeenLastCalledWith(300, 2));
 
   fireEvent.click(within(first).getByRole('button', { name: button }));
   if (action === 'snooze') {
-    expect(screen.getAllByRole('alertdialog')).toHaveLength(2);
+    expect(screen.getAllByRole('region')).toHaveLength(2);
     fireEvent.click(within(first).getByRole('menuitem', { name: 'In 15 minutes' }));
   }
 
@@ -108,20 +108,20 @@ it.each([
   }
 
   await act(async () => publishDismiss({ id: firstCard.id }));
-  expect(screen.getAllByRole('alertdialog')).toEqual([second]);
+  expect(screen.getAllByRole('region')).toEqual([second]);
   expect(second.textContent).toContain(secondCard.title);
   expect(setReminderWindowHeight).toHaveBeenLastCalledWith(150, 1);
 
   fireEvent.click(within(second).getByRole('button', { name: 'Close reminder' }));
   expect(dismissDesktopReminderCard).toHaveBeenLastCalledWith(secondCard.id);
   await act(async () => publishDismiss({ id: secondCard.id }));
-  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.queryByRole('region')).toBeNull();
   expect(setReminderWindowHeight).toHaveBeenCalledTimes(2);
 });
 
 it.each([5, 15, 60])('passes the selected %i-minute snooze to Tauri', async (minutes) => {
   render(<DesktopReminderApp />);
-  const first = await screen.findByRole('alertdialog', { name: `Task reminder: ${firstCard.title}` });
+  const first = await screen.findByRole('region', { name: `Task reminder: ${firstCard.title}` });
   fireEvent.click(within(first).getByRole('button', { name: 'Snooze' }));
   const label = minutes === 60 ? 'In 1 hour' : `In ${minutes} minutes`;
   fireEvent.click(within(first).getByRole('menuitem', { name: label }));
@@ -142,7 +142,7 @@ it('applies card events received before the desktop reminder snapshot resolves',
     resolveSnapshot([firstCard, secondCard]);
   });
 
-  expect(screen.getAllByRole('alertdialog').map((card) => card.getAttribute('aria-label')))
+  expect(screen.getAllByRole('region').map((card) => card.getAttribute('aria-label')))
     .toEqual(['Task reminder: Updated reminder']);
 });
 
@@ -162,7 +162,7 @@ it('uses the queue snapshot for changes before both desktop listeners are regist
     finishDismissRegistration(() => undefined);
   });
 
-  expect(screen.getAllByRole('alertdialog').map((card) => card.getAttribute('aria-label')))
+  expect(screen.getAllByRole('region').map((card) => card.getAttribute('aria-label')))
     .toEqual([`Task reminder: ${secondCard.title}`]);
 });
 
@@ -171,12 +171,12 @@ it('gives a reminder added while the stack is hovered its full timeout after lea
   vi.mocked(listDesktopReminderCards).mockResolvedValue([firstCard]);
   const { container } = render(<DesktopReminderApp />);
   await act(async () => undefined);
-  const first = screen.getByRole('alertdialog');
+  const first = screen.getByRole('region');
 
   act(() => vi.advanceTimersByTime(10_000));
   fireEvent.mouseEnter(first);
   act(() => publishCard(secondCard));
-  const second = screen.getByRole('alertdialog', { name: `Task reminder: ${secondCard.title}` });
+  const second = screen.getByRole('region', { name: `Task reminder: ${secondCard.title}` });
   act(() => vi.advanceTimersByTime(REMINDER_CARD_TTL_MS));
   expect(dismissDesktopReminderCard).not.toHaveBeenCalled();
 
@@ -184,7 +184,7 @@ it('gives a reminder added while the stack is hovered its full timeout after lea
   act(() => vi.advanceTimersByTime(REMINDER_CARD_TTL_MS - 10_000));
   expect(dismissDesktopReminderCard).toHaveBeenCalledExactlyOnceWith(firstCard.id);
   act(() => publishDismiss({ id: firstCard.id }));
-  expect(screen.getAllByRole('alertdialog')).toEqual([second]);
+  expect(screen.getAllByRole('region')).toEqual([second]);
 
   act(() => vi.advanceTimersByTime(9_999));
   expect(dismissDesktopReminderCard).toHaveBeenCalledTimes(1);

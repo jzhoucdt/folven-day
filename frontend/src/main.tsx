@@ -1,6 +1,7 @@
 import './polyfills';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MotionConfig } from 'motion/react';
 import './workspace.css';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -25,7 +26,9 @@ const stopI18n = initializeI18n();
 createRoot(root).render(
   <StrictMode>
     <ErrorBoundary scope="root">
-      <App />
+      <MotionConfig reducedMotion="user">
+        <App />
+      </MotionConfig>
     </ErrorBoundary>
   </StrictMode>,
 );

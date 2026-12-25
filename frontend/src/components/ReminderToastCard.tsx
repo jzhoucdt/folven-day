@@ -1,9 +1,10 @@
 import { useI18n } from '../i18n';
 import { motion, useReducedMotion } from 'motion/react';
 import { Check, Clock3, Repeat2, Target, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReminderCard } from '../native/reminderBus';
 import { formatReminderTime } from '../native/reminderTiming';
+import { announce } from './LiveAnnouncer';
 
 const UI_SCALE = 1.1;
 
@@ -56,6 +57,9 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
   const [menu, setMenu] = useState(false);
   const timing = card.timing ?? { startAt: new Date(card.at).toISOString(), endAt: null, isAllDay: false, timezone: null };
   const openLabel = t(inline ? 'views.reminder.openTask' : 'views.reminder.enterFocus');
+  const reminderLabel = t('views.reminder.taskTitle', { title: card.title });
+  const reminderAnnouncement = card.body.trim() ? `${reminderLabel}. ${card.body.trim()}` : reminderLabel;
+  const announcedKey = useRef<string | null>(null);
   const titleClassName = 'text-16 font-semibold leading-snug text-[color:var(--text-primary)] break-words';
   const bodyClassName = 'text-13 text-slate-500 dark:text-slate-400 line-clamp-2 mt-1 whitespace-pre-line';
 
@@ -70,6 +74,12 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close); };
   }, [menu]);
   useEffect(() => {
+    if (announcedKey.current === card.key) return;
+    announcedKey.current = card.key;
+    announce(reminderAnnouncement, 'assertive');
+  }, [card.key, reminderAnnouncement]);
+
+  useEffect(() => {
     setMenu(false);
     if (!card.persistent) return;
     let timer = 0;
@@ -81,7 +91,7 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
     return () => window.clearTimeout(timer);
   }, [card.key, card.persistent]);
 
-  return <motion.div role="alertdialog" aria-label={t('views.reminder.taskTitle', { title: card.title })}
+  return <motion.div role="region" aria-label={reminderLabel}
     initial={reduced ? false : { opacity: 0, y: 28, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
     exit={reduced ? { opacity: 0 } : { opacity: 0, y: 20, scale: .98 }} transition={{ duration: reduced ? 0 : .22, ease: [.22, 1, .36, 1] }}
     className={`${inline ? 'relative w-full' : 'fixed bottom-5 right-5 max-md:bottom-20 z-[120] w-[348px]'} max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-[#1E222B] reminder-card-shadow border border-slate-200/80 dark:border-slate-700/70 p-4`}>

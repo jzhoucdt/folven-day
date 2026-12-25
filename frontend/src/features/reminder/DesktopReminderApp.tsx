@@ -1,6 +1,7 @@
 import { AnimatePresence } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ReminderToastCard } from '../../components/ReminderToastCard';
+import { LiveAnnouncer } from '../../components/LiveAnnouncer';
 import type { ReminderCard } from '../../native/reminderBus';
 import { splitVisibleCards } from '../../native/reminderChannel';
 import { ThemeProvider } from '../../theme/ThemeProvider';
@@ -160,6 +161,7 @@ export function DesktopReminderApp() {
   };
 
   return <ThemeProvider>
+    <LiveAnnouncer />
     <div
       ref={rootRef}
       className="fixed inset-x-0 bottom-0 flex flex-col items-end gap-3 p-6"
