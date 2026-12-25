@@ -9,7 +9,7 @@ import type { Habit } from '../../types';
 import { HabitFrequencyPicker, Stepper } from './HabitFrequencyPicker';
 import { DURATION_DAYS, SECTIONS, defaultHabitCategory, defaultSchedule, formatHabitDays, habitSectionLabel, toDateKey, type HabitSchedule } from './habitSchedule';
 
-export const HABIT_COLORS = ['#2DBE60', '#5A4FD8', '#F59E0B', '#E54D42', '#06B6D4', '#8B5CF6'] as const;
+export const HABIT_COLORS = ['#1E7E45', '#5A4FD8', '#A15C07', '#C83228', '#0E7490', '#6D28D9'] as const;
 
 export interface HabitFormInput {
   id?: string;
@@ -128,7 +128,7 @@ function HabitForm({ habit, title, onSubmit, onCancel }: { habit?: Habit; title:
       <Row title={t('views.habits.showInToday')}>
         <button type='button' role='switch' aria-checked={schedule.showInToday} aria-label={t('views.habits.showInTodayLabel')} onClick={() => patch({ showInToday: !schedule.showInToday })}
           className={`relative w-10 h-6 rounded-full transition-colors ${schedule.showInToday ? 'bg-[color:var(--accent)]' : 'bg-[#DCD8CE] dark:bg-[#33353B]'}`}>
-          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${schedule.showInToday ? 'translate-x-4' : ''}`} />
+          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full transition-transform ${schedule.showInToday ? 'translate-x-4 bg-[color:var(--on-accent)]' : 'bg-white'}`} />
         </button>
       </Row>
       {error && <p role='alert' className='text-xs text-[color:var(--priority-high)]'>{error}</p>}

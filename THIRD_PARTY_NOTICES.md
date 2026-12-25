@@ -157,7 +157,7 @@ Apache Cordova © 2015–2020 The Apache Software Foundation. This product inclu
 | Component | Scope / Purpose | Version | SPDX License | Source |
 |---|---|---|---|---|
 | `lucide-react` icons | Bundled UI icons, including portions derived from Feather | `0.546.0` | ISC (Lucide), MIT (Feather portions) | [Lucide license](https://github.com/lucide-icons/lucide/blob/0.546.0/LICENSE) |
-| Folven design tokens | Separately licensed first-party CSS | `1.0.0` | MIT | [folven-tokens.css](frontend/src/styles/folven-tokens.css) |
+| `@folven/tokens` | Separately licensed first-party CSS | `0.1.0` | MIT | [Folven Kit](https://github.com/jzhoucdt/folven-kit) |
 
 **Fonts.** The [frontend styles](frontend/src/index.css) and design tokens name locally available fonts such as Inter, Noto Sans SC and JetBrains Mono. The frontend does not bundle font files or request Google Fonts.
 

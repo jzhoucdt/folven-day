@@ -21,6 +21,24 @@ dialog.safe-offline-dialog[open] {
   background: rgba(15, 16, 18, 0.42);
 }
 
+.safe-offline-dialog.compat-dialog-fallback {
+  z-index: 60;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 16, 18, 0.42);
+}
+
+.safe-offline-dialog.compat-dialog-fallback > .safe-offline-modal {
+  max-width: 508px;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+}
+
 .safe-offline-modal {
   width: 100%;
   padding: 24px;

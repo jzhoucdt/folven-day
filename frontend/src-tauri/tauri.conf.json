@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "FolvenDay",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "io.dailyos.app",
   "build": {
     "beforeDevCommand": "npm exec -- vite --config src-tauri/vite.config.ts",
@@ -87,7 +87,7 @@
         "https://dl.folven.cn/folven-day/latest.json"
       ],
       "windows": {
-        "installMode": "passive"
+        "installMode": "quiet"
       }
     }
   }
