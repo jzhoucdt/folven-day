@@ -4,7 +4,7 @@ import { clearNativeSession, enqueueNativeOutboxFlush, isAndroidCapacitor } from
 import type {
   SyncChange, SyncEntities, SyncEntityType, SyncPullResponse, VersionedEntity,
 } from '../types/domain';
-import { db, type DailyOSDB, type OutboxEntry } from './db';
+import { getDb, type DailyOSDB, type OutboxEntry } from './db';
 import { LOCAL_USER_ID } from './localWorkspace';
 import { createLocalSafetyBackup } from './safetyBackup';
 import { decodeEntity, encodeEntity, wireEntityTypes } from './syncWire';
@@ -39,6 +39,7 @@ interface SyncEngineOptions {
   onEvent?: (event: SyncSocketEvent) => void;
   onError?: (error: unknown) => void;
   onRestriction?: (restriction: CloudSyncRestriction | null) => void;
+  onSessionRevoked?: () => void;
 }
 
 const syncPath = '/api/v1/sync';
@@ -112,6 +113,7 @@ export class SyncEngine {
   private readonly onEvent?: SyncEngineOptions['onEvent'];
   private readonly onError?: SyncEngineOptions['onError'];
   private readonly onRestriction?: SyncEngineOptions['onRestriction'];
+  private readonly onSessionRevoked?: SyncEngineOptions['onSessionRevoked'];
   private restriction: CloudSyncRestriction | null = null;
   private readonly restrictionListeners = new Set<(restriction: CloudSyncRestriction | null) => void>();
   private rateLimitedUntil = 0;
@@ -133,18 +135,19 @@ export class SyncEngine {
   private initialSnapshot = false;
 
   constructor(options: SyncEngineOptions = {}) {
-    this.db = options.db ?? db;
+    this.db = options.db ?? getDb();
     this.workspace = options.workspace;
     this.api = options.api ?? apiClient;
     this.debounceMs = options.debounceMs ?? 30;
     this.onEvent = options.onEvent;
     this.onError = options.onError;
     this.onRestriction = options.onRestriction;
+    this.onSessionRevoked = options.onSessionRevoked;
     this.socket = new WebSocketClient({
       api: this.api, onEvent: this.handleEvent,
       onConnectionChange: this.handleConnectionChange,
       onRevoked: () => {
-        void import('../sessionLifecycle').then(({ forceSessionRevocation }) => forceSessionRevocation());
+        this.onSessionRevoked?.();
       },
       onRestricted: (code, reason) => {
         this.pauseForRestriction(createWsSyncRestriction(code, reason, this.resolveSyncServerUrl()));
@@ -882,12 +885,30 @@ export class SyncEngine {
   }
 }
 
-let workspace = apiClient.getWorkspaceKey();
-export let syncEngine = new SyncEngine({ db, workspace });
-apiClient.subscribeSession(() => {
-  const next = apiClient.getWorkspaceKey();
-  if (next === workspace) return;
-  syncEngine.stop();
-  syncEngine = new SyncEngine({ db, workspace: next });
-  workspace = next;
-});
+let sessionRevokedHandler: (() => void) | undefined;
+let activeWorkspace: string | undefined;
+let activeEngineDb: DailyOSDB | undefined;
+let activeSyncEngine: SyncEngine | undefined;
+
+export function setSessionRevokedHandler(handler: (() => void) | undefined): void {
+  sessionRevokedHandler = handler;
+}
+
+export function getSyncEngine(): SyncEngine {
+  const nextWorkspace = apiClient.getWorkspaceKey();
+  const nextDb = getDb();
+  if (activeSyncEngine && activeWorkspace === nextWorkspace && activeEngineDb === nextDb) {
+    return activeSyncEngine;
+  }
+  activeSyncEngine?.stop();
+  activeWorkspace = nextWorkspace;
+  activeEngineDb = nextDb;
+  activeSyncEngine = new SyncEngine({
+    db: nextDb,
+    workspace: nextWorkspace,
+    onSessionRevoked: () => {
+      sessionRevokedHandler?.();
+    },
+  });
+  return activeSyncEngine;
+}

@@ -2,7 +2,7 @@ import { Upload } from 'lucide-react';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useI18n } from '../../../i18n';
 import { ApiError } from '../../../lib/apiClient';
-import { apiClient, syncEngine } from '../../../runtime';
+import { apiClient, getSyncEngine } from '../../../runtime';
 import { messageFor } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { caption, primaryButton, useIconScale } from '../styles';
@@ -42,7 +42,7 @@ export function DataManagementSection() {
       const counts = await apiClient.request<ImportResult>('/api/v1/import/ticktick-csv', { method: 'POST', body });
       setResult(counts);
       try {
-        await syncEngine.refreshSnapshot();
+        await getSyncEngine().refreshSnapshot();
       } catch {
         setError(t('settings.import.syncPending'));
       }

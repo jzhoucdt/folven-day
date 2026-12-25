@@ -84,13 +84,15 @@ describe('pre-boot recovery and boot hook', () => {
     }));
     vi.doMock('./sessionLifecycle', () => ({
       ensureCacheOwner: async () => undefined,
+      forceSessionRevocation: async () => undefined,
     }));
     vi.doMock('./storage/syncEngine', () => ({
-      syncEngine: {
+      getSyncEngine: () => ({
         start: () => undefined,
         stop: () => undefined,
         syncNativeOutbox: async () => undefined,
-      },
+      }),
+      setSessionRevokedHandler: () => undefined,
     }));
 
     const { ErrorBoundary } = await import('./components/ErrorBoundary');

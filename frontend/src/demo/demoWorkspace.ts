@@ -1,6 +1,6 @@
 import { getLocale, useI18nStore, type ResolvedLocale } from '../i18n';
-import { db } from '../storage/db';
-import { syncEngine } from '../storage/syncEngine';
+import { getDb } from '../storage/db';
+import { getSyncEngine } from '../storage/syncEngine';
 import { demoCachePrefix } from './demoMode';
 import { demoStorageKey, initializeDemoState, readDemoState, resetDemoState, setDemoLanguage } from './demoStore';
 
@@ -22,21 +22,23 @@ function consumeKeptSeed(generation: string): boolean {
 
 export async function prepareDemoWorkspace(): Promise<void> {
   const prepare = async () => {
+    const database = getDb();
+    const engine = getSyncEngine();
     const previous = readDemoState();
-    const cached = await db.syncMeta.get('demo');
-    if (cached?.demoGeneration === previous.cacheGeneration && await db.outbox.where('status').equals('pending').count()) {
-      await syncEngine.pushOutbox();
+    const cached = await database.syncMeta.get('demo');
+    if (cached?.demoGeneration === previous.cacheGeneration && await database.outbox.where('status').equals('pending').count()) {
+      await engine.pushOutbox();
     }
     // A pristine workspace seeded for the other entry is re-seeded in this entry's language; edits are preserved.
     const current = readDemoState();
     const seedLocale = consumeKeptSeed(current.cacheGeneration) ? current.seedLocale : getLocale();
     const { cacheGeneration } = initializeDemoState(seedLocale);
     if (cached?.demoGeneration !== cacheGeneration) {
-      await db.transaction('rw', db.tables, async () => {
-        await Promise.all(db.tables.map((table) => table.clear()));
+      await database.transaction('rw', database.tables, async () => {
+        await Promise.all(database.tables.map((table) => table.clear()));
       });
-      await syncEngine.refreshSnapshot();
-      await db.syncMeta.put({ id: 'demo', lastSeq: 0, demoGeneration: cacheGeneration });
+      await engine.refreshSnapshot();
+      await database.syncMeta.put({ id: 'demo', lastSeq: 0, demoGeneration: cacheGeneration });
     }
     preparedGeneration = cacheGeneration;
   };
@@ -51,7 +53,7 @@ export function watchDemoReset(): () => void {
     if (next.seedLocale !== getLocale()) {
       try { sessionStorage.setItem(demoKeepSeedKey, next.cacheGeneration); } catch { /* Re-seeding is still safe, only noisier. */ }
     }
-    syncEngine.stop();
+    getSyncEngine().stop();
     reloadDemoPage();
   };
   window.addEventListener('storage', handleStorage);
@@ -60,7 +62,7 @@ export function watchDemoReset(): () => void {
 
 export async function switchDemoLanguage(locale: ResolvedLocale, reloadWorkspace: () => void | Promise<void> = reloadDemoPage): Promise<void> {
   // An optimistic edit may still be waiting for the sync debounce.
-  await syncEngine.pushOutbox();
+  await getSyncEngine().pushOutbox();
   const reseeded = setDemoLanguage(locale);
   useI18nStore.getState().setLanguage(locale);
   if (reseeded) await reloadWorkspace();
@@ -68,7 +70,7 @@ export async function switchDemoLanguage(locale: ResolvedLocale, reloadWorkspace
 
 export async function resetDemoWorkspace(locale: ResolvedLocale, reloadWorkspace: () => void | Promise<void> = reloadDemoPage): Promise<void> {
   resetDemoState(locale);
-  syncEngine.stop();
+  getSyncEngine().stop();
   try {
     for (let index = localStorage.length - 1; index >= 0; index--) {
       const key = localStorage.key(index);

@@ -122,11 +122,22 @@ export function workspaceDatabaseName(key: string): string {
 }
 
 export const localWorkspaceDb = new DailyOSDB(workspaceDatabaseName(''));
-export let db = localWorkspaceDb;
-export let previousAccountDb: DailyOSDB | undefined;
-apiClient.subscribeSession(() => {
+let activeDb: DailyOSDB = localWorkspaceDb;
+let previousAccountDb: DailyOSDB | undefined;
+
+export function syncWorkspaceDatabase(): DailyOSDB {
   const name = workspaceDatabaseName(apiClient.getWorkspaceKey());
-  if (db.name === name) return;
-  if (db !== localWorkspaceDb) previousAccountDb = db;
-  db = name === localWorkspaceDb.name ? localWorkspaceDb : new DailyOSDB(name);
-});
+  if (activeDb.name === name) return activeDb;
+  if (activeDb !== localWorkspaceDb) previousAccountDb = activeDb;
+  activeDb = name === localWorkspaceDb.name ? localWorkspaceDb : new DailyOSDB(name);
+  return activeDb;
+}
+
+export function getDb(): DailyOSDB {
+  return syncWorkspaceDatabase();
+}
+
+export function getPreviousAccountDb(): DailyOSDB | undefined {
+  syncWorkspaceDatabase();
+  return previousAccountDb;
+}

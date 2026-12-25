@@ -15,16 +15,16 @@ vi.mock('./runtime', () => ({
     getWorkspaceKey: () => '',
     requestBlob: async () => new Blob(),
   },
-  db: {
+  getDb: () => ({
     tasks: { get: async () => undefined, toArray: async () => [] },
     tags: { toArray: async () => [] },
     taskAttachmentUploads: { bulkPut: async () => undefined },
-  },
+  }),
   describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  syncEngine: {
+  getSyncEngine: () => ({
     enqueueMutation: async () => undefined,
     refreshSnapshot: async () => undefined,
-  },
+  }),
   useEntities: (type: string) => {
     if (type === 'habit') return storeFixtures.habits.slice();
     return [];

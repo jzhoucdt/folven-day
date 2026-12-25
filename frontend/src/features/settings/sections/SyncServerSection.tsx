@@ -1,7 +1,7 @@
 import { Check, Cloud, Laptop, Server } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
-import { apiClient, syncEngine } from '../../../runtime';
+import { apiClient, getSyncEngine } from '../../../runtime';
 import { disconnectForServerSwitch, getPendingSyncCounts } from '../../../sessionLifecycle';
 import { exportWorkspaceBackup, importLocalWorkspaceBackup, importWorkspaceBackupForAccount, type BackupFormat } from '../../../storage/workspaceBackup';
 import type { AuthUser } from '../admin/useCurrentUser';
@@ -75,7 +75,8 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
     if (user) {
       try {
         if (!navigator.onLine) throw new Error('offline');
-        await Promise.race([syncEngine.pushOutbox().then(() => syncEngine.pullDelta()), new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('timeout')), 5000))]);
+        const engine = getSyncEngine();
+        await Promise.race([engine.pushOutbox().then(() => engine.pullDelta()), new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('timeout')), 5000))]);
       } catch { notify(t('settings.sync.exportMayBeStale')); }
     }
     const content = await exportWorkspaceBackup(format);
@@ -92,7 +93,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
     try {
       const content = await file.text();
       const count = accountUserId ? await importWorkspaceBackupForAccount(content, accountUserId) : await importLocalWorkspaceBackup(content);
-      if (accountUserId) syncEngine.syncNow();
+      if (accountUserId) getSyncEngine().syncNow();
       notify(t('settings.sync.importDone', { count }));
     } catch (reason) {
       if (reason instanceof SyntaxError || reason instanceof TypeError) { setError(t('settings.sync.importInvalid')); return; }
@@ -150,8 +151,9 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
       </dl>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={quietButton} disabled={busy} onClick={() => void run(async () => {
-          await syncEngine.pushOutbox();
-          await syncEngine.pullDelta();
+          const engine = getSyncEngine();
+          await engine.pushOutbox();
+          await engine.pullDelta();
           notify(t('settings.sync.syncDone'));
         })}>{t('settings.sync.syncNow')}</button>
         {native && mode === 'self-hosted' && <button type="button" className={quietButton} disabled={busy}

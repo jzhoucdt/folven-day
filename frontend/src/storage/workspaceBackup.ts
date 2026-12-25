@@ -1,5 +1,5 @@
 import type { JsonObject, SyncEntities, SyncEntityType } from '../types/domain';
-import { db, type DailyOSDB } from './db';
+import { getDb, type DailyOSDB } from './db';
 import { LOCAL_USER_ID } from './localWorkspace';
 
 type Entity = SyncEntities[SyncEntityType];
@@ -40,7 +40,7 @@ function validate(type: unknown, entity: unknown): BackupEntry {
   return { type: type as SyncEntityType, entity: entity as unknown as Entity };
 }
 
-export async function exportWorkspaceBackup(format: BackupFormat, source: DailyOSDB = db): Promise<string> {
+export async function exportWorkspaceBackup(format: BackupFormat, source: DailyOSDB = getDb()): Promise<string> {
   const types = Object.keys(source.entityTables) as SyncEntityType[];
   const entries = await source.transaction('r', Object.values(source.entityTables), async () =>
     (await Promise.all(types.map(async (type) => (await source.entityTable(type).toArray())
@@ -75,7 +75,7 @@ function parseBackup(content: string): BackupEntry[] {
   });
 }
 
-export async function importLocalWorkspaceBackup(content: string, target: DailyOSDB = db): Promise<number> {
+export async function importLocalWorkspaceBackup(content: string, target: DailyOSDB = getDb()): Promise<number> {
   const entries = parseBackup(content);
   return target.transaction('rw', Object.values(target.entityTables), async () => {
     let count = 0;
@@ -91,7 +91,7 @@ export async function importLocalWorkspaceBackup(content: string, target: DailyO
 }
 
 /** Imports structured backup data into the currently active account database. */
-export async function importWorkspaceBackupForAccount(content: string, targetUserId: string, target: DailyOSDB = db): Promise<number> {
+export async function importWorkspaceBackupForAccount(content: string, targetUserId: string, target: DailyOSDB = getDb()): Promise<number> {
   if (!targetUserId) throw invalidBackup();
   const entries = parseBackup(content);
   const types = idTypes.filter((type) => type !== 'attachment');
