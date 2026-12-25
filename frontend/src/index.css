@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "./styles/folven-tokens.css";
+@import "@folven/tokens/core.css";
 @custom-variant dark (&.dark, .dark &);
 
 /* Font-size tokens: every step follows --ui-scale. Generates text-10, text-10-5 (10.5px), text-11 ... text-22. */
