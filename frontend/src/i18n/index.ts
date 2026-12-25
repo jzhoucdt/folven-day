@@ -1,8 +1,7 @@
 import { create } from 'zustand';
 import { demoLocalKey, isDemoMode } from '../demo/demoMode';
-import { enUS } from './en-US';
 import { isLanguagePreference, type LanguagePreference, type ResolvedLocale } from './types';
-import { zhCN, type MessageKey } from './zh-CN';
+import type { MessageKey } from './zh-CN';
 
 export type { LanguagePreference, ResolvedLocale } from './types';
 export type { MessageKey } from './zh-CN';
@@ -23,6 +22,7 @@ interface LanguageStore extends LanguageRevision {
   locale: ResolvedLocale;
   scope: string | null;
   editCount: number;
+  loadedVersion: number;
   setLanguage: (preference: LanguagePreference) => void;
   selectScope: (scope: string | null) => void;
   acceptCloudLanguage: (scope: string, revision: LanguageRevision) => void;
@@ -91,10 +91,62 @@ function saveRevision(scope: string | null, revision: LanguageRevision): void {
   } catch { /* The selection still works in memory. */ }
 }
 
-const messages = { 'zh-CN': zhCN, 'en-US': enUS };
+type MessageDictionary = Record<MessageKey, string>;
+
+const loadedMessages: Partial<Record<ResolvedLocale, MessageDictionary>> = {};
+const pendingLoads: Partial<Record<ResolvedLocale, Promise<MessageDictionary>>> = {};
+
+export function isLocaleLoaded(locale: ResolvedLocale): boolean {
+  return Boolean(loadedMessages[locale]);
+}
+
+export async function loadLocaleMessages(locale: ResolvedLocale): Promise<MessageDictionary> {
+  const cached = loadedMessages[locale];
+  if (cached) return cached;
+  const inflight = pendingLoads[locale];
+  if (inflight) return inflight;
+
+  const loader = (locale === 'zh-CN'
+    ? import('./zh-CN').then((mod) => mod.zhCN)
+    : import('./en-US').then((mod) => mod.enUS)
+  ).then(
+    (dictionary) => {
+      loadedMessages[locale] = dictionary;
+      delete pendingLoads[locale];
+      useI18nStore.setState((state) => ({ loadedVersion: state.loadedVersion + 1 }));
+      return dictionary;
+    },
+    (error) => {
+      delete pendingLoads[locale];
+      throw error;
+    },
+  );
+  pendingLoads[locale] = loader;
+  return loader;
+}
+
+export async function ensureLocaleLoaded(locale: ResolvedLocale = getLocale()): Promise<ResolvedLocale> {
+  await loadLocaleMessages(locale);
+  return locale;
+}
+
+export function resetLoadedLocalesForTest(): void {
+  delete loadedMessages['zh-CN'];
+  delete loadedMessages['en-US'];
+  delete pendingLoads['zh-CN'];
+  delete pendingLoads['en-US'];
+}
+
+function requestLocaleIfNeeded(locale: ResolvedLocale): void {
+  if (loadedMessages[locale]) return;
+  void loadLocaleMessages(locale).catch((error: unknown) => {
+    console.warn(`DailyOS could not load locale "${locale}".`, error);
+  });
+}
 
 function translate(locale: ResolvedLocale, key: MessageKey, params?: MessageParams): string {
-  const message = messages[locale][key];
+  const dictionary = loadedMessages[locale] ?? loadedMessages['en-US'] ?? loadedMessages['zh-CN'];
+  const message = dictionary?.[key] ?? key;
   return params ? message.replace(/\{(\w+)\}/g, (placeholder, name: string) => String(params[name] ?? placeholder)) : message;
 }
 
@@ -109,7 +161,9 @@ export const useI18nStore = create<LanguageStore>()((set, get) => {
 
   function apply(revision: LanguageRevision, scope: string | null, editCount = get().editCount) {
     saveRevision(scope, revision);
-    set({ ...revision, scope, locale: resolveLocale(revision.preference), editCount });
+    const nextLocale = resolveLocale(revision.preference);
+    set({ ...revision, scope, locale: nextLocale, editCount });
+    requestLocaleIfNeeded(nextLocale);
   }
 
   return {
@@ -118,6 +172,7 @@ export const useI18nStore = create<LanguageStore>()((set, get) => {
     updatedAt: local?.preference === preference ? local.updatedAt : null,
     scope: null,
     editCount: 0,
+    loadedVersion: 0,
     setLanguage: (next) => {
       const current = get();
       if (current.preference === next && current.updatedAt !== null) return;
@@ -169,6 +224,7 @@ export function useI18n() {
   const preference = useI18nStore((state) => state.preference);
   const locale = useI18nStore((state) => state.locale);
   const setLanguage = useI18nStore((state) => state.setLanguage);
+  useI18nStore((state) => state.loadedVersion);
   return { preference, locale, isZh: locale === 'zh-CN', isEn: locale === 'en-US', setLanguage, t: translators[locale], intlLocale: locale };
 }
 
@@ -180,7 +236,10 @@ export function initializeI18n(title: MessageKey = 'app.title'): () => void {
   const updateSystemLanguage = () => {
     const state = useI18nStore.getState();
     const locale = resolveLocale(state.preference);
-    if (locale !== state.locale) useI18nStore.setState({ locale });
+    if (locale !== state.locale) {
+      useI18nStore.setState({ locale });
+      requestLocaleIfNeeded(locale);
+    }
   };
   const updateFromStorage = (event: StorageEvent) => {
     if (isDemoMode()) return;
@@ -194,14 +253,16 @@ export function initializeI18n(title: MessageKey = 'app.title'): () => void {
       const local = readRevision(localRevisionKey);
       const updatedAt = local?.preference === next ? local.updatedAt : null;
       if (next !== preference || updatedAt !== useI18nStore.getState().updatedAt) {
-        useI18nStore.setState({ preference: next, locale: resolveLocale(next), updatedAt });
+        const nextLocale = resolveLocale(next);
+        useI18nStore.setState({ preference: next, locale: nextLocale, updatedAt });
+        requestLocaleIfNeeded(nextLocale);
       }
     }
   };
   updateSystemLanguage();
   syncDocument();
   const unsubscribe = useI18nStore.subscribe((state, previous) => {
-    if (state.locale !== previous.locale) syncDocument();
+    if (state.locale !== previous.locale || state.loadedVersion !== previous.loadedVersion) syncDocument();
   });
   window.addEventListener('languagechange', updateSystemLanguage);
   window.addEventListener('storage', updateFromStorage);

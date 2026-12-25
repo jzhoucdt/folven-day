@@ -1,17 +1,39 @@
-// The Vite build supplies revision and buildFiles from its emitted assets.
+// The Vite build supplies revision, buildFiles (core boot shell), and runtimeFiles (lazy chunks).
 const scope = self.registration.scope;
 const cachePrefix = `dailyos-shell:${scope}:`;
 const cacheName = `${cachePrefix}${revision}`;
+const runtimeCacheName = `dailyos-chunks:${scope}`;
 const shellUrl = new URL('index.html', scope).href;
 const assets = new Set(buildFiles.map((file) => new URL(file, scope).href));
+const runtimeAssets = new Set(
+  (typeof runtimeFiles !== 'undefined' ? runtimeFiles : []).map((file) => new URL(file, scope).href),
+);
+const hashedAssetPattern = /^assets\/.*-[A-Za-z0-9_-]{6,}\.(?:js|css)$/;
+
+function isHashedAsset(url) {
+  const root = new URL(scope);
+  if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) return false;
+  const route = url.pathname.slice(root.pathname.length);
+  return hashedAssetPattern.test(route);
+}
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(cacheName)
-      .then((cache) => cache.addAll([...assets].map((url) => new Request(url, { cache: 'reload' }))))
-      .then(() => self.skipWaiting()),
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await Promise.all([...assets].map(async (url) => {
+      if (isHashedAsset(new URL(url))) {
+        const reused = await caches.match(url);
+        if (reused) {
+          await cache.put(url, reused.clone());
+          return;
+        }
+      }
+      const response = await fetch(new Request(url, { cache: 'reload' }));
+      if (!response.ok) throw new Error(`Failed to precache ${url}: ${response.status}`);
+      await cache.put(url, response);
+    }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
@@ -19,6 +41,15 @@ self.addEventListener('activate', (event) => {
     const keys = await caches.keys();
     await Promise.all(keys.filter((key) => key.startsWith(cachePrefix) && key !== cacheName)
       .map((key) => caches.delete(key)));
+    if (keys.includes(runtimeCacheName)) {
+      const runtimeCache = await caches.open(runtimeCacheName);
+      const cachedRequests = await runtimeCache.keys();
+      await Promise.all(
+        cachedRequests
+          .filter((request) => !runtimeAssets.has(request.url) && !assets.has(request.url))
+          .map((request) => runtimeCache.delete(request)),
+      );
+    }
     await self.clients.claim();
   })());
 });
@@ -58,7 +89,20 @@ self.addEventListener('fetch', (event) => {
         .catch(() => caches.open(cacheName).then((cache) => cache.match(shellUrl))),
     );
   } else if (assets.has(url.href)) {
-    event.respondWith(caches.open(cacheName).then(async (cache) =>
-      (await cache.match(request)) ?? fetch(request)));
+    event.respondWith(caches.open(cacheName).then(async (cache) => {
+      const cached = await cache.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) await cache.put(request, response.clone());
+      return response;
+    }));
+  } else if (runtimeAssets.has(url.href) || hashedAssetPattern.test(route)) {
+    event.respondWith(caches.open(runtimeCacheName).then(async (cache) => {
+      const cached = await cache.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) await cache.put(request, response.clone());
+      return response;
+    }));
   }
 });

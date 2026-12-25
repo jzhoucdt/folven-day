@@ -1,7 +1,5 @@
 import { getLocale, t, type ResolvedLocale } from '../../i18n';
 import { demoLocalKey } from '../../demo/demoMode';
-import { zhCN } from '../../i18n/zh-CN';
-import { enUS } from '../../i18n/en-US';
 import type { CustomList, FocusLog, Habit, Task } from '../../types';
 import type { HabitCheckin, StatsWidgetConfig, StatsWidgetType } from '../../types/domain';
 import { dayKey, recentDays } from '../../utils/viewData';
@@ -35,6 +33,29 @@ export const metricLabel = (type: StatsWidgetType, key: string) => {
   return label ? t(label) : key;
 };
 
+// Legacy zh-CN strings retained inline so stored automatic titles remain backward-compatible
+// with older clients without statically bundling the full locale dictionaries.
+export const LEGACY_ZH_TITLES = {
+  'views.stats.bar': '趋势柱状图',
+  'views.stats.completedTasks': '任务完成数',
+  'views.stats.dailyFocusTime': '每日专注时长',
+  'views.stats.defaultHeatmap': '习惯打卡热力图 · 近 12 周',
+  'views.stats.donut': '环形占比图',
+  'views.stats.focusByList': '专注按清单',
+  'views.stats.focusMinutes': '专注时长',
+  'views.stats.focusThisWeek': '本周专注',
+  'views.stats.habitCheckins': '习惯打卡数',
+  'views.stats.habitsToday': '今日习惯打卡',
+  'views.stats.heatmap': '热力图',
+  'views.stats.kpi': '核心指标卡',
+  'views.stats.longestStreak': '最长习惯连续',
+  'views.stats.taskCompletionRate': '任务完成率',
+  'views.stats.tasksByList': '任务按清单',
+  'views.stats.weeklyFocusTotal': '本周专注总时长',
+} as const;
+
+type LegacyStatsTitleKey = keyof typeof LEGACY_ZH_TITLES;
+
 const defaultTitles = {
   'kpi-focus': 'views.stats.weeklyFocusTotal',
   'kpi-tasks': 'views.stats.completedTasks',
@@ -42,24 +63,24 @@ const defaultTitles = {
   'bar-focus': 'views.stats.dailyFocusTime',
   'donut-tasks': 'views.stats.taskCompletionRate',
   'heat-habits': 'views.stats.defaultHeatmap',
-} as const;
+} as const satisfies Record<string, LegacyStatsTitleKey>;
 
 export const defaultCanvas = (): StatsWidgetConfig[] => [
-  { id: 'kpi-focus', type: 'kpi', title: zhCN[defaultTitles['kpi-focus']], metric: 'focus_week', color: '#5A4FD8', span: 1 },
-  { id: 'kpi-tasks', type: 'kpi', title: zhCN[defaultTitles['kpi-tasks']], metric: 'tasks_done', color: '#F59E0B', span: 1 },
-  { id: 'kpi-habits', type: 'kpi', title: zhCN[defaultTitles['kpi-habits']], metric: 'habits_today', color: '#2DBE60', span: 1 },
-  { id: 'bar-focus', type: 'bar', title: zhCN[defaultTitles['bar-focus']], metric: 'focus_minutes', color: '#5A4FD8', range: 7, span: 2 },
-  { id: 'donut-tasks', type: 'donut', title: zhCN[defaultTitles['donut-tasks']], metric: 'task_completion_rate', color: '#5A4FD8', span: 1 },
-  { id: 'heat-habits', type: 'heatmap', title: zhCN[defaultTitles['heat-habits']], metric: 'habit_checkins', color: '#2DBE60', span: 2 },
+  { id: 'kpi-focus', type: 'kpi', title: LEGACY_ZH_TITLES[defaultTitles['kpi-focus']], metric: 'focus_week', color: '#5A4FD8', span: 1 },
+  { id: 'kpi-tasks', type: 'kpi', title: LEGACY_ZH_TITLES[defaultTitles['kpi-tasks']], metric: 'tasks_done', color: '#F59E0B', span: 1 },
+  { id: 'kpi-habits', type: 'kpi', title: LEGACY_ZH_TITLES[defaultTitles['kpi-habits']], metric: 'habits_today', color: '#2DBE60', span: 1 },
+  { id: 'bar-focus', type: 'bar', title: LEGACY_ZH_TITLES[defaultTitles['bar-focus']], metric: 'focus_minutes', color: '#5A4FD8', range: 7, span: 2 },
+  { id: 'donut-tasks', type: 'donut', title: LEGACY_ZH_TITLES[defaultTitles['donut-tasks']], metric: 'task_completion_rate', color: '#5A4FD8', span: 1 },
+  { id: 'heat-habits', type: 'heatmap', title: LEGACY_ZH_TITLES[defaultTitles['heat-habits']], metric: 'habit_checkins', color: '#2DBE60', span: 2 },
 ];
 
 // Store automatic titles in the legacy form so older clients continue to display them.
 export function automaticWidgetTitle(widget: Pick<StatsWidgetConfig, 'id' | 'type' | 'metric'>, locale: ResolvedLocale = 'zh-CN'): string {
-  const dictionary = locale === 'zh-CN' ? zhCN : enUS;
+  const resolveTitle = (key: LegacyStatsTitleKey): string => (locale === 'zh-CN' ? LEGACY_ZH_TITLES[key] : t(key));
   const defaultKey = Object.hasOwn(defaultTitles, widget.id) ? defaultTitles[widget.id as keyof typeof defaultTitles] : undefined;
-  if (defaultKey) return dictionary[defaultKey];
+  if (defaultKey) return resolveTitle(defaultKey);
   const key = metricLabelKey(widget.type, widget.metric);
-  return `${dictionary[TYPE_LABEL[widget.type]]} · ${key ? dictionary[key] : widget.metric}`;
+  return `${resolveTitle(TYPE_LABEL[widget.type])} · ${key ? resolveTitle(key) : widget.metric}`;
 }
 
 export function hasAutomaticWidgetTitle(widget: StatsWidgetConfig): boolean {

@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build",
+    "check:bundle": "node scripts/check-bundle-split.mjs",
     "check:cnipa": "folven-guard cnipa .. --ignore src-tauri/gen --ignore src-tauri/target-diag --ignore .venv --ignore __pycache__",
     "check:csp": "folven-guard csp dist-tauri",
     "check:reminder-css": "node scripts/check-reminder-css.mjs",

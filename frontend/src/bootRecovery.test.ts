@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup } from '@testing-library/react';
+import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -81,6 +81,7 @@ describe('pre-boot recovery and boot hook', () => {
         getUserId: () => undefined,
         resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
       },
+      ensureApiClientReady: async () => undefined,
     }));
     vi.doMock('./sessionLifecycle', () => ({
       ensureCacheOwner: async () => undefined,
@@ -96,7 +97,7 @@ describe('pre-boot recovery and boot hook', () => {
     const { ErrorBoundary } = await import('./components/ErrorBoundary');
     await import('./main');
 
-    expect(renderMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(renderMock).toHaveBeenCalledTimes(1));
     const renderedTree = renderMock.mock.calls[0]?.[0] as { props?: { children?: { type?: unknown; props?: { scope?: string } } } };
     expect(renderedTree?.props?.children?.type).toBe(ErrorBoundary);
     expect(renderedTree?.props?.children?.props?.scope).toBe('root');

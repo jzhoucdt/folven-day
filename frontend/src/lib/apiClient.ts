@@ -1,6 +1,4 @@
 import { t } from '../i18n';
-import { demoFetch, demoTokens } from '../demo/demoApi';
-import { isDemoMode } from '../demo/demoMode';
 import { getNativeSession, isAndroidCapacitor } from '../native/androidBridge';
 import { isTauri } from '../native/tauriBridge';
 import { abortable, withRequestTimeout } from './requestTimeout';
@@ -509,9 +507,26 @@ export function resolveRuntimeBaseUrl(
 const nativeRuntime = isAndroidCapacitor() || isTauri();
 const runtimeBaseUrl = resolveRuntimeBaseUrl(nativeRuntime);
 
-export const apiClient = new ApiClient(isDemoMode()
-  ? { baseUrl: '', fetch: demoFetch, tokens: demoTokens }
+const demoApiModule = import.meta.env.VITE_DEMO_MODE === 'true'
+  ? import('../demo/demoApi')
+  : null;
+
+export const apiClient = new ApiClient(demoApiModule
+  ? {
+      baseUrl: '',
+      fetch: (input, init) => demoApiModule.then(({ demoFetch }) => demoFetch(input, init)),
+    }
   : { baseUrl: runtimeBaseUrl, restoreServerConfiguration: nativeRuntime, persistSession: true, localFirst: true });
+
+const demoApiInitialized = demoApiModule
+  ? demoApiModule.then(({ demoTokens }) => {
+      if (!apiClient.getAccessToken()) apiClient.setTokens(demoTokens);
+    })
+  : Promise.resolve();
+
+export function ensureApiClientReady(): Promise<void> {
+  return demoApiInitialized;
+}
 
 export function parseRetryAfterMs(headerValue: string | null): number | undefined {
   if (headerValue === null || !headerValue.trim()) return undefined;
