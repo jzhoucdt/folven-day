@@ -6,6 +6,49 @@ const baseUrl = 'https://daily.example.com';
 const accessToken = `header.${btoa(JSON.stringify({ sid: 'current' }))}.signature`;
 const tokens = { accessToken, refreshToken: 'refresh' };
 
+describe('ApiClient network response guard', () => {
+  it('rejects captive portal HTML without revoking the session', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('<!doctype html><title>Wi-Fi sign in</title>', {
+      status: 200, headers: { 'content-type': 'text/html' },
+    }));
+    const client = new ApiClient({ baseUrl, tokens, fetch });
+    await expect(client.request('/api/v1/sync/pull')).rejects.toMatchObject({ kind: 'captive_portal', status: 200 });
+    expect(client.getAccessToken()).toBe(accessToken);
+  });
+
+  it('preserves session on HTML and empty maintenance responses while keeping structured 502 JSON errors', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response('<html>Maintenance</html>', { status: 503, headers: { 'content-type': 'text/html' } }))
+      .mockResolvedValueOnce(new Response('', { status: 504 }))
+      .mockResolvedValueOnce(new Response('', { status: 401 }))
+      .mockResolvedValueOnce(new Response('<html>Maintenance</html>', { status: 502, headers: { 'content-type': 'text/html' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ detail: { code: 'CAPTCHA_UNAVAILABLE' } }), { status: 502, headers: { 'content-type': 'application/json' } }));
+    const client = new ApiClient({ baseUrl, tokens, fetch });
+    await expect(client.request('/api/test')).rejects.toMatchObject({ kind: 'server_unavailable', status: 503 });
+    await expect(client.request('/api/test')).rejects.toMatchObject({ kind: 'server_unavailable', status: 504 });
+    await expect(client.request('/api/test')).rejects.toMatchObject({ kind: 'server_unavailable', status: 502 });
+    await expect(client.request('/api/test')).rejects.toMatchObject({ status: 502, body: { detail: { code: 'CAPTCHA_UNAVAILABLE' } } });
+    expect(client.getAccessToken()).toBe(accessToken);
+  });
+
+  it('wraps truncated successful JSON and keeps raw transport errors classifiable', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response('{"results":[', { status: 200, headers: { 'content-type': 'application/json' } }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const client = new ApiClient({ baseUrl, tokens, fetch });
+    await expect(client.request('/api/test')).rejects.toMatchObject({ kind: 'malformed_response', cause: expect.any(SyntaxError) });
+    await expect(client.request('/api/test')).rejects.toThrow('Failed to fetch');
+    expect(client.getAccessToken()).toBe(accessToken);
+  });
+
+  it('keeps the session on offline transport failures', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new TypeError('Failed to fetch'));
+    const client = new ApiClient({ baseUrl, tokens, fetch });
+    await expect(client.request('/api/test')).rejects.toThrow('Failed to fetch');
+    expect(client.getAccessToken()).toBe(accessToken);
+  });
+});
+
 describe('ApiClient sync mode', () => {
   it.each([
     ['', 'cloud'],
