@@ -38,6 +38,7 @@ import { describeError, updatePreferences, upsertEntity } from '../runtime';
 import type { WeekColorMode } from '../types/domain';
 import type { CustomList, Task } from '../types';
 import { CalendarQuickCreate } from './CalendarQuickCreate';
+import { FormField } from './ui/FormField';
 import { TaskPinIndicator } from './TaskPin';
 import { AgendaView } from '../features/calendar/AgendaView';
 import { TimelineGanttView } from '../features/calendar/TimelineGanttView';
@@ -1013,22 +1014,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
           {/* Mobile Timeline Zoom Slider inside Panel */}
           {isMobile && isTimelineView && (
-            <div className="flex items-center justify-between gap-2.5 pt-2 border-t border-[color:var(--border-hairline)]">
-              <span className="text-xs font-medium text-[color:var(--text-primary)] whitespace-nowrap">
-                {t('calendar.timelineZoom')}
-              </span>
-              <input
-                type="range"
-                min={MIN_HOUR_HEIGHT}
-                max={MAX_HOUR_HEIGHT}
-                value={zoomHeight}
-                onChange={(e) => setHourHeight(Number(e.target.value))}
-                className="flex-1 morandi-slider"
-              />
-              <span className="text-xs font-mono-num text-[color:var(--text-secondary)] w-10 text-right">
-                {zoomPercent}%
-              </span>
-            </div>
+            <FormField
+              label={t('calendar.timelineZoom')}
+              labelClassName="text-xs font-medium text-[color:var(--text-primary)] whitespace-nowrap"
+              className="flex items-center justify-between gap-2.5 pt-2 border-t border-[color:var(--border-hairline)]"
+            >
+              {(fieldId) => (
+                <>
+                  <input
+                    id={fieldId}
+                    type="range"
+                    min={MIN_HOUR_HEIGHT}
+                    max={MAX_HOUR_HEIGHT}
+                    value={zoomHeight}
+                    onChange={(e) => setHourHeight(Number(e.target.value))}
+                    className="flex-1 morandi-slider"
+                  />
+                  <span className="text-xs font-mono-num text-[color:var(--text-secondary)] w-10 text-right">
+                    {zoomPercent}%
+                  </span>
+                </>
+              )}
+            </FormField>
           )}
 
           {/* One-Click Curated Palette Themes */}
@@ -1092,6 +1099,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       className="relative w-3.5 h-3.5 rounded-full cursor-pointer shrink-0 ring-1 ring-[color:var(--border-strong)] overflow-hidden"
                       style={{ backgroundColor: swatchColor(hex) }}
                     >
+                      <span className="sr-only">{`${tag} ${t('tasks.tagColor')}`}</span>
                       <input
                         type="color"
                         value={hex}
@@ -1114,6 +1122,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                   className="relative w-3.5 h-3.5 rounded-full cursor-pointer shrink-0 ring-1 ring-[color:var(--border-strong)] overflow-hidden"
                   style={{ backgroundColor: swatchColor(newTagHex) }}
                 >
+                  <span className="sr-only">{t('tasks.tagColor')}</span>
                   <input
                     type="color"
                     value={newTagHex}
@@ -1121,13 +1130,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                   />
                 </label>
-                <input
-                  type="text"
-                  value={newTagInput}
-                  onChange={(e) => setNewTagInput(e.target.value)}
-                  placeholder={t('tasks.newTagPlaceholder')}
-                  className="w-18 bg-transparent text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none"
-                />
+                <FormField label={t('tasks.newTag')} srOnly>
+                  {(fieldId) => (
+                    <input
+                      id={fieldId}
+                      type="text"
+                      value={newTagInput}
+                      onChange={(e) => setNewTagInput(e.target.value)}
+                      placeholder={t('tasks.newTagPlaceholder')}
+                      className="w-18 bg-transparent text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none"
+                    />
+                  )}
+                </FormField>
                 <button
                   type="submit"
                   disabled={!newTagInput.trim()}

@@ -12,6 +12,7 @@ import { mergeTagNames } from '../features/tasks/inlineTags';
 import { useHashTagAutocomplete } from '../features/tasks/HashTagAutocomplete';
 import { resolveTagColor } from '../utils/colorUtils';
 import { PRIORITY_CONFIG } from './taskPresentation';
+import { IconButton } from './ui/IconButton';
 import { DEFAULT_NEW_TASK_REMINDER_OFFSETS } from '../features/tasks/reminderMeta';
 
 interface Props {
@@ -168,11 +169,15 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
         </select>
         <div className="flex items-center gap-1 shrink-0" role="group" aria-label={t('tasks.priority')}>
           {order.map((item) => (
-            <button key={item} type="button" aria-pressed={priority === item} title={PRIORITY_CONFIG[item].shortLabel} onClick={() => setPriority(item)}
+            <IconButton
+              key={item}
+              aria-pressed={priority === item}
+              label={PRIORITY_CONFIG[item].label}
+              icon={<Flag className="w-3.5 h-3.5" />}
+              onClick={() => setPriority(item)}
               className={`grid size-8 place-items-center rounded-lg transition-all active:scale-[0.97] ${priority === item ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] ring-1 ring-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : 'hover:bg-[color:var(--surface-hover)]'}`}
-              style={{ color: PRIORITY_CONFIG[item].color }}>
-              <Flag className="w-3.5 h-3.5" />
-            </button>
+              style={{ color: PRIORITY_CONFIG[item].color }}
+            />
           ))}
         </div>
       </div>

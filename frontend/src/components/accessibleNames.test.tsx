@@ -1,0 +1,182 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useI18nStore } from '../i18n';
+import { defaultTaskFilter } from '../features/tasks/taskFilters';
+import type { Task } from '../types';
+import { CalendarQuickCreate } from './CalendarQuickCreate';
+import { TaskDetailDrawer } from './TaskDetailDrawer';
+import { TaskFilterBar } from './TaskFilterBar';
+import { TasksView } from './TasksView';
+import { FocusTargetPicker } from '../features/focus/FocusTargetPicker';
+
+const calendarMocks = vi.hoisted(() => ({
+  tasks: [] as unknown[],
+  tags: [{ id: 'tag-1', userId: 'user', name: 'Work', colorHex: '#5B7C99', createdAt: '2026-01-01', updatedAt: '2026-01-01', deletedAt: null, version: 1 }] as unknown[],
+  empty: [] as unknown[],
+  preferences: { weekColorMode: 'tag', weekViewColor: null, weekViewOpacity: 0.85 } as Record<string, unknown>,
+}));
+
+vi.mock('../runtime', () => ({
+  useEntities: (type: string) => (type === 'task' ? calendarMocks.tasks : type === 'tag' ? calendarMocks.tags : calendarMocks.empty),
+  usePreferences: () => calendarMocks.preferences,
+  describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  updatePreferences: vi.fn(async () => ''),
+  upsertEntity: vi.fn(async () => ''),
+}));
+
+vi.mock('motion/react', async (importOriginal) => ({
+  ...await importOriginal<typeof import('motion/react')>(),
+  useReducedMotion: () => true,
+}));
+
+import { CalendarView } from './CalendarView';
+
+function makeTask(overrides: Partial<Task> = {}): Task {
+  return {
+    id: 'task-1',
+    title: 'Draft accessibility spec',
+    description: 'Check WCAG 2.2 labels',
+    completed: false,
+    status: 'todo',
+    priority: 'medium',
+    listId: 'inbox',
+    dueDate: '',
+    dueLabel: '',
+    lunarTag: '',
+    tags: [],
+    subtasks: [],
+    comments: [],
+    attachments: [],
+    ...overrides,
+  };
+}
+
+describe('WCAG 2.2 accessible names and form labels', () => {
+  beforeEach(() => {
+    useI18nStore.getState().setLanguage('en-US');
+  });
+
+  afterEach(() => {
+    cleanup();
+    useI18nStore.getState().setLanguage('system');
+  });
+
+  it('TaskFilterBar exposes visible filter summary and match count in button name without aria-label override', () => {
+    render(
+      <TaskFilterBar
+        filter={{ ...defaultTaskFilter, tags: ['#focus'] }}
+        onChange={() => {}}
+        tagLabels={['#focus']}
+        lists={[]}
+        matchCount={3}
+      />,
+    );
+    const toggle = screen.getByRole('button', { name: /Task filters.*#focus.*Tasks: 3/i });
+    expect(toggle.getAttribute('aria-label')).toBeNull();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('TaskDetailDrawer exposes accessible names on header/lightbox buttons and all 5 inputs', () => {
+    render(
+      <TaskDetailDrawer
+        task={makeTask({
+          attachments: [
+            { id: 'att-1', name: 'sketch.png', type: 'image', url: 'https://example.test/sketch.png', size: '12 KB' },
+          ],
+        })}
+        presentation="docked"
+        onClose={() => {}}
+        onUpdateTask={() => {}}
+        onDeleteTask={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Delete task' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close details' })).toBeTruthy();
+
+    expect((screen.getByLabelText('Task title') as HTMLTextAreaElement).value).toBe('Draft accessibility spec');
+    expect((screen.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('Check WCAG 2.2 labels');
+    expect(screen.getByLabelText('Subtasks')).toBeTruthy();
+    expect(screen.getByLabelText('Add a progress update or idea…')).toBeTruthy();
+
+    // Open tag picker popover to verify the new-tag input label
+    fireEvent.click(screen.getByRole('button', { name: /Add tag/i }));
+    expect(screen.getByLabelText('New tag')).toBeTruthy();
+
+    // Open attachment image lightbox to verify the close button name
+    fireEvent.click(screen.getByRole('button', { name: 'Enlarge preview' }));
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+  });
+
+  it('CalendarQuickCreate exposes accessible names on all priority buttons', () => {
+    render(
+      <CalendarQuickCreate
+        value={{ date: '2026-12-01', startTime: '09:00', endTime: '10:00', reminderOffsets: [], rrule: null }}
+        customLists={[]}
+        availableTags={[]}
+        onAddTask={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    for (const label of ['No priority', 'Low priority', 'Medium priority', 'High priority']) {
+      const btn = screen.getByRole('button', { name: label });
+      expect(btn.getAttribute('aria-label')).toBe(label);
+    }
+  });
+
+  it('CalendarView labels mobile timeline zoom slider, tag color pickers, and new tag input', () => {
+    render(
+      <CalendarView
+        isDark={false}
+        isMobile
+        onCreateTask={() => {}}
+        onOpenTask={() => {}}
+      />,
+    );
+
+    // Open the style/color panel (aria-label: "Color, opacity, and zoom")
+    fireEvent.click(screen.getByRole('button', { name: 'Color, opacity, and zoom' }));
+
+    expect(screen.getByLabelText('Timeline zoom')).toBeTruthy();
+    expect(screen.getByLabelText('#Work Tag color')).toBeTruthy();
+    expect(screen.getByLabelText('Tag color')).toBeTruthy();
+    expect(screen.getByLabelText('New tag')).toBeTruthy();
+  });
+
+  it('TasksView labels desktop quick-add and search inputs', () => {
+    render(
+      <TasksView
+        tasks={[]}
+        activeList="today"
+        selectedTaskId={null}
+        onSelectTask={() => {}}
+        onToggleTask={() => {}}
+        onAddTask={() => {}}
+        onRescheduleTask={async () => ({ count: 0, undo: async () => {} })}
+      />,
+    );
+
+    expect(screen.getByLabelText('Quick-add task')).toBeTruthy();
+    expect(screen.getByLabelText('Search tasks')).toBeTruthy();
+  });
+
+  it('FocusTargetPicker labels its search input for both tasks and habits tabs', () => {
+    render(
+      <FocusTargetPicker
+        tasks={[]}
+        habits={[]}
+        target={null}
+        onPick={() => {}}
+        onClose={() => {}}
+      />,
+    );
+
+    expect(screen.getByLabelText('Search tasks')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Habits' }));
+    expect(screen.getByLabelText('Search habits')).toBeTruthy();
+  });
+});

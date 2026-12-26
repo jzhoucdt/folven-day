@@ -59,9 +59,10 @@ export function TaskFilterBar({ filter, onChange, tagLabels, tagColors = {}, lis
   const active = isFilterActive(filter);
   return <section aria-label={t('tasks.taskFilters')} className='mb-3 rounded-2xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] shadow-[var(--card-shadow)]'>
     <div className='flex items-center gap-2 px-3 py-2'>
-      <button type='button' aria-expanded={!collapsed} aria-label={collapsed ? t('tasks.expandFilters') : t('tasks.collapseFilters')} onClick={() => setCollapsed((value) => !value)}
+      <button type='button' aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)}
         className='flex min-w-0 flex-1 items-center gap-2 text-left'>
         <SlidersHorizontal className='h-3.5 w-3.5 shrink-0 text-[color:var(--text-muted)]' aria-hidden='true' />
+        <span className='sr-only'>{t('tasks.taskFilters')}</span>
         <span className='flex min-w-0 flex-1 items-center gap-1 overflow-hidden'>
           {chips.length ? <>
             {chips.slice(0, SUMMARY_LIMIT).map((chip) => <span key={chip} data-summary-chip className='max-w-[7rem] shrink-0 truncate rounded-md bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_15%,transparent)] px-1.5 py-0.5 text-11 font-medium text-[color:var(--accent)]'>{chip}</span>)}
