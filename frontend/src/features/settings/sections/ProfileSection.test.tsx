@@ -75,4 +75,13 @@ describe('ProfileSection password change', () => {
     await mount(user);
     expect(container.textContent).not.toContain('Change password');
   });
+
+  it('hides the phone-number nickname placeholder in local-only mode', async () => {
+    await mount(user, false);
+    const nicknameInput = container.querySelector<HTMLInputElement>('input[autocomplete="nickname"]');
+    expect(nicknameInput?.getAttribute('placeholder')).toBeNull();
+
+    await mount(user, true);
+    expect(nicknameInput?.getAttribute('placeholder')).toBe('Leave blank to show your phone number');
+  });
 });

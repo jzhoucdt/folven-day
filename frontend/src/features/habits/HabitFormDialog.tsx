@@ -7,7 +7,7 @@ import { useCloseTopOverlay } from '../../lib/useCloseTopOverlay';
 import { useKeyboardAwareFocus, useVisualViewportInset } from '../../lib/useVisualViewportInset';
 import type { Habit } from '../../types';
 import { HabitFrequencyPicker, Stepper } from './HabitFrequencyPicker';
-import { DEFAULT_HABIT_CATEGORY, DURATION_DAYS, SECTIONS, defaultSchedule, formatHabitDays, habitSectionLabel, toDateKey, type HabitSchedule } from './habitSchedule';
+import { DURATION_DAYS, SECTIONS, defaultHabitCategory, defaultSchedule, formatHabitDays, habitSectionLabel, toDateKey, type HabitSchedule } from './habitSchedule';
 
 export const HABIT_COLORS = ['#1E7E45', '#5A4FD8', '#A15C07', '#C83228', '#0E7490', '#6D28D9'] as const;
 
@@ -73,7 +73,7 @@ function HabitForm({ habit, title, onSubmit, onCancel }: { habit?: Habit; title:
     setBusy(true);
     setError('');
     try {
-      await onSubmit({ id: habit?.id, name: name.trim(), category: habit?.category ?? DEFAULT_HABIT_CATEGORY, color, targetCount, reminderTime: showReminder && reminder ? reminder : null, schedule });
+      await onSubmit({ id: habit?.id, name: name.trim(), category: habit?.category ?? defaultHabitCategory(), color, targetCount, reminderTime: showReminder && reminder ? reminder : null, schedule });
       onCancel();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('views.habits.saveFailed'));

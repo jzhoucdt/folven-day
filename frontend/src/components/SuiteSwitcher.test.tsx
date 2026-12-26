@@ -32,15 +32,29 @@ describe('SuiteSwitcher Canvas link', () => {
   });
 
   it.each([
-    ['VITE_SUITE_CANVAS_URL', 'https://canvas.example/workspace'],
-    ['VITE_SUITE_CANVAS_URL', 'folven-canvas://open/workspace'],
-    ['VITE_SUITE_CANVAS_PROTOCOL', 'inkos://open/workspace'],
-  ])('links to the configured %s destination %s', (variable, href) => {
+    ['VITE_SUITE_CANVAS_URL', 'https://canvas.example/workspace', 'https://canvas.example/workspace?lang=zh-CN'],
+    ['VITE_SUITE_CANVAS_URL', 'folven-canvas://open/workspace', 'folven-canvas://open/workspace?lang=zh-CN'],
+    ['VITE_SUITE_CANVAS_PROTOCOL', 'inkos://open/workspace', 'inkos://open/workspace?lang=zh-CN'],
+  ])('links to the configured %s destination %s with active language', (variable, href, expectedHref) => {
     vi.stubEnv(variable, href);
     openSwitcher();
 
     const item = screen.getByRole('menuitem', { name: '素幅 · Folven Canvas 打开 ↗' });
-    expect(item.getAttribute('href')).toBe(href);
+    expect(item.getAttribute('href')).toBe(expectedHref);
+  });
+
+  it('carries en-US language preference on Canvas and Folven ID suite links', () => {
+    useI18nStore.getState().setLanguage('en-US');
+    vi.stubEnv('VITE_SUITE_CANVAS_URL', 'https://canvas.example/workspace?tab=library');
+    vi.stubEnv('VITE_SUITE_ID_URL', 'https://id.example/account');
+    render(<SuiteSwitcher connected={true} onOpenSync={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Folven Day' }));
+
+    const canvasItem = screen.getByRole('menuitem', { name: /Folven Canvas/ });
+    expect(canvasItem.getAttribute('href')).toBe('https://canvas.example/workspace?tab=library&lang=en-US');
+
+    const idItem = screen.getByRole('menuitem', { name: /Folven ID/ });
+    expect(idItem.getAttribute('href')).toBe('https://id.example/account?lang=en-US');
   });
 
   it('falls back to the information page for an unsafe configured URL', () => {

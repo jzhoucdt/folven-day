@@ -82,7 +82,7 @@
 
   html,
   body {
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
     background-color: var(--canvas);
     color: var(--text-primary);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -98,6 +98,24 @@
     color: var(--text-primary);
     background: var(--accent-muted);
   }
+}
+
+:root,
+:root.dark,
+[data-theme="dark"] {
+  --fv-font-sans: "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", sans-serif;
+}
+
+:root:lang(zh),
+:root:lang(zh-CN),
+:root:lang(zh-Hans),
+:root.dark:lang(zh),
+:root.dark:lang(zh-CN),
+:root.dark:lang(zh-Hans),
+[data-theme="dark"]:lang(zh),
+[data-theme="dark"]:lang(zh-CN),
+[data-theme="dark"]:lang(zh-Hans) {
+  --fv-font-sans: "Inter Variable", "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 /* Tabular numbers utility for timers, dates, counters */

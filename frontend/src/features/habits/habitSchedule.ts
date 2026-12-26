@@ -34,6 +34,13 @@ const sectionLabels = { 上午: 'views.habits.morning', 下午: 'views.habits.af
 export const habitSectionLabel = (section: HabitSection) => t(sectionLabels[section]);
 export const DURATION_DAYS = [0, 7, 21, 30, 100, 365] as const;
 export const DEFAULT_HABIT_CATEGORY = '日常习惯';
+const DEFAULT_HABIT_CATEGORIES = new Set([DEFAULT_HABIT_CATEGORY, 'Daily habits']);
+export const defaultHabitCategory = () => t('tasks.defaultHabitCategory');
+export const habitCategoryLabel = (category?: string | null) => {
+  const trimmed = category?.trim();
+  if (!trimmed || DEFAULT_HABIT_CATEGORIES.has(trimmed)) return t('tasks.defaultHabitCategory');
+  return trimmed;
+};
 
 export const formatHabitDays = (count: number) => t(
   count === 1 ? 'views.habits.oneDay' : 'views.habits.dayCount', { count },

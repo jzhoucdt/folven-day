@@ -103,7 +103,7 @@ export function ProfileSection({ notify, avatarUrl, avatarCustom, onChangeAvatar
           </label>
         </div>
         <label className={field}><span>{t('settings.profile.nickname')}</span><input className={input} value={nickname} maxLength={80} autoComplete='nickname'
-          onChange={(event) => setNickname(event.target.value)} placeholder={t('settings.profile.nicknameFallback')} /></label>
+          onChange={(event) => setNickname(event.target.value)} placeholder={connected ? t('settings.profile.nicknameFallback') : undefined} /></label>
         <label className={field}><span>{t('settings.profile.bio')}</span><textarea className={`${input} resize-y`} value={bio} rows={3} maxLength={300}
           onChange={(event) => setBio(event.target.value)} placeholder={t('settings.profile.bioPlaceholder')} /></label>
         <button className={primaryButton} type='submit' disabled={saving}>{saving ? <LoaderCircle className='animate-spin' size={15 * iconScale} /> : <Check size={15 * iconScale} />}{t('settings.profile.save')}</button>
