@@ -108,6 +108,46 @@ def test_mcp_registry_schemas():
             assert tool.parameters["properties"][key]["default"] == default, (tool.name, key)
 
 
+@pytest.mark.asyncio
+async def test_mcp_registry_tool_annotations():
+    server = create_mcp_server(None, Settings(_env_file=None, database_url="sqlite+aiosqlite:///:memory:", jwt_secret="test"))
+    tools = await server.list_tools()
+    scopes = {name: scope for name, scope, _ in TOOLS}
+    assert len(tools) == 42
+    assert {tool.name for tool in tools} == scopes.keys()
+
+    non_idempotent_writes = {
+        "daily_create_task",
+        "daily_batch_create_tasks",
+        "daily_create_subtask",
+        "daily_toggle_subtask",
+        "daily_add_comment",
+        "daily_create_project",
+        "daily_log_focus",
+        "daily_create_habit",
+    }
+    for tool in tools:
+        assert tool.annotations is not None, tool.name
+        annotations = json.loads(tool.model_dump_json(by_alias=True, exclude_none=True))["annotations"]
+        for field in ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"):
+            assert type(annotations.get(field)) is bool, (tool.name, field, annotations)
+
+        read_only = scopes[tool.name] == "read"
+        destructive = "delete" in tool.name or tool.name == "daily_abandon_task"
+        idempotent = tool.name not in non_idempotent_writes
+        assert annotations["readOnlyHint"] is read_only, tool.name
+        assert annotations["destructiveHint"] is destructive, tool.name
+        assert annotations["idempotentHint"] is idempotent, tool.name
+        assert annotations["openWorldHint"] is False, tool.name
+
+        if annotations["readOnlyHint"]:
+            assert annotations["destructiveHint"] is False, tool.name
+            assert annotations["idempotentHint"] is True, tool.name
+        if "delete" in tool.name:
+            assert annotations["readOnlyHint"] is False, tool.name
+            assert annotations["destructiveHint"] is True, tool.name
+
+
 def test_module_registry_covers_every_tool_once():
     assert set(DAILY_MODULES) == {"tasks", "calendar", "focus", "habits", "projects", "views"}
     names = [name for group in DAILY_MODULES.values() for name in group]
