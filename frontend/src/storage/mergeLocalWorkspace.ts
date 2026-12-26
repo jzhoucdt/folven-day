@@ -63,6 +63,13 @@ export async function mergeLocalWorkspace(source: DailyOSDB, target: DailyOSDB, 
   const allTables = (database: DailyOSDB) => [...Object.values(database.entityTables), database.outbox, database.syncMeta, database.taskAttachmentUploads];
 
   await target.transaction('rw', allTables(target), async () => {
+    const locallyCompletedRepeats = new Set<string>();
+    for (const entry of backup.outbox) {
+      if (entry.entityType !== 'task' || entry.op !== 'upsert') continue;
+      const { status } = entry.payload as Partial<SyncEntities['task']> ?? {};
+      if (status === 'completed' && entry.recurrenceHandled) locallyCompletedRepeats.add(entry.entityId);
+      else if (status !== undefined && status !== 'completed') locallyCompletedRepeats.delete(entry.entityId);
+    }
     for (const type of types) {
       const table = target.entityTable(type);
       const candidates = (backup.entities[type] as OwnedRow[] | undefined)?.filter((row) =>
@@ -92,8 +99,10 @@ export async function mergeLocalWorkspace(source: DailyOSDB, target: DailyOSDB, 
             JSON.stringify(normalizePayload(type, existing)) === JSON.stringify(normalizePayload(type, transferred))) continue;
         const localEntry = backup.outbox.find((entry) => entry.entityType === type && entry.entityId === row.id && entry.op === 'upsert');
         await table.put(transferred);
+        const recurrenceHandled = type === 'task' && (row as SyncEntities['task']).status === 'completed' &&
+          locallyCompletedRepeats.has(row.id) ? true : undefined;
         const patch = { op: 'upsert' as const, payload: normalizePayload(type, transferred), status: 'pending' as const,
-          retryCount: 0, baseVersion: existing?.version || null };
+          retryCount: 0, baseVersion: existing?.version || null, recurrenceHandled } satisfies Partial<OutboxEntry>;
         if (queued?.queueId !== undefined && existing?.version === 0) {
           await target.outbox.update(queued.queueId, patch);
         } else {

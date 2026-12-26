@@ -3,6 +3,7 @@ import type { ResolvedLocale } from '../../i18n';
 import { useEntities, usePreferences } from '../../runtime';
 import { generateYearCalendar, getDayMeta as referenceDayMeta } from '../../utils/calendarLayout';
 import { localDateTime, timezone } from '../tasks/taskData';
+import { compareTaskStatusAndPins } from '../tasks/taskPinning';
 import { splitDaySegments } from './timeline';
 import { morandiColors, NEUTRAL_TASK_COLOR, resolveEventColor, resolveTagColor } from '../../utils/colorUtils';
 import type { Project, Tag, Task, UserPreferences } from '../../types/domain';
@@ -19,6 +20,10 @@ const lunarDate = new Intl.DateTimeFormat('zh-Hans-u-ca-chinese', { month: 'long
 const localDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' });
 
 export type CalendarBlock = TimelineTask & { allDay: boolean; dayIndex: number };
+
+export function compareCalendarBlocks(a: CalendarBlock, b: CalendarBlock): number {
+  return compareTaskStatusAndPins(a.task, b.task) || Number(b.allDay) - Number(a.allDay) || a.range.start - b.range.start;
+}
 
 export function calendarOffset(date: Date): number {
   return Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - anchor) / dayMs);
@@ -131,7 +136,7 @@ export function classifyCalendarBlocks(
     }
   }
   for (const groups of [active, abandoned]) {
-    for (const items of groups.values()) items.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.range.start - b.range.start);
+    for (const items of groups.values()) items.sort(compareCalendarBlocks);
   }
   return { byDay: active, abandonedByDay: abandoned };
 }
