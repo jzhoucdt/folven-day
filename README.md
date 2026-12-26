@@ -216,7 +216,7 @@ Thank you to the LINUX DO community for trying Folven Day and taking the time to
 
 Folven Day is open source under [GNU AGPL-3.0](LICENSE).
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Acknowledgements](ACKNOWLEDGEMENTS.md) · [Trademarks](TRADEMARKS.md)
+[Contributing](CONTRIBUTING.md) · [CLA](CLA.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Acknowledgements](ACKNOWLEDGEMENTS.md) · [Trademarks](TRADEMARKS.md)
 
 Project operator: 折跃（南京）科技有限公司 (Zheyue (Nanjing) Technology Co., Ltd.)  
 Special thanks: 杰鸣（杭州）科技有限公司 for technical and financial support.
