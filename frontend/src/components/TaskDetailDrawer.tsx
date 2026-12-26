@@ -35,6 +35,7 @@ import { PRIORITY_CONFIG } from './taskPresentation';
 import { TaskCheckbox } from './TaskCheckbox';
 import { FormField } from './ui/FormField';
 import { IconButton } from './ui/IconButton';
+import { TaskPinButton } from './TaskPin';
 import { splitReminderOffsets } from '../features/tasks/reminderMeta';
 
 function reminderSummary(offsets: number[] | undefined): string {
@@ -330,7 +331,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
         className={`flex h-full min-w-0 flex-col text-[color:var(--text-primary)]${docked ? '' : ' bg-[color:var(--surface)]'}`}
       >
         {/* Top Action Bar */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[color:var(--border-hairline)] shrink-0">
+        <div className={`flex items-center justify-between px-5 py-3.5 border-b border-[color:var(--border-hairline)] shrink-0${docked ? ' window-titlebar-safe-header' : ''}`}>
           <div className="flex items-center gap-2.5">
             <TaskCheckbox
               checked={task.completed}
@@ -345,6 +346,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
           </div>
 
           <div className="flex items-center gap-1">
+            <TaskPinButton pinned={task.isPinned} onChange={(isPinned) => void onUpdateTask(task.id, { isPinned })} />
             {onStartFocusWithTask && (
               <button
                 type="button"

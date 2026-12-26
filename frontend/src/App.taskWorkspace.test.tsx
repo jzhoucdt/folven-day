@@ -92,7 +92,7 @@ afterEach(() => {
   window.history.replaceState(null, '', window.location.pathname);
 });
 
-const localWelcome = '欢迎。你的数据存在本地，第一天就是这样，之后也是。先设一条任务，或者记点什么——随你。';
+const localWelcome = '欢迎。数据始终归你，默认留在本地。先设一条任务，或者记点什么——随你。';
 const cloudWelcome = '欢迎。这里已经接上织野云服务，但数据仍会先落在本机——随时可导出，也能随时退回离线。先设一条任务，或者记点什么——随你。';
 const selfHostedWelcome = '欢迎。你已经连上自己的服务器，数据全归你自己掌控。先设一条任务，或者记点什么——随你。';
 const syncLoading = '正在把云端的日程拉回这台设备，稍等片刻就好……';

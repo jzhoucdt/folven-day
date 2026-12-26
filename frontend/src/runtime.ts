@@ -3,7 +3,7 @@ import { demoLocalKey, isDemoMode } from './demo/demoMode';
 ﻿import { liveQuery, type Table } from 'dexie';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { apiClient } from './lib/apiClient';
-import { clampUserError, formatUserError } from './lib/formatUserError';
+import { clampUserError, formatNetworkOrUserError, formatUserError } from './lib/formatUserError';
 import { isAndroidCapacitor, syncWidgetData } from './native/androidBridge';
 import { isTauri, notifyDesktopWidget, onDesktopTaskReminderAction, showDesktopTaskReminder } from './native/tauriBridge';
 import { reconcileAndroidReminders, scheduleForegroundReminders, taskReminders } from './native/taskReminders';
@@ -75,7 +75,7 @@ export function startNativeWorkspace(userId: string): () => void {
   let work: Promise<void> = Promise.resolve();
   const snoozed = new Map<string, ReturnType<typeof setTimeout>>();
   const handleReminderError = (error: unknown) => console.error('DailyOS reminder action failed', error);
-  const unlisten = desktop && userId ? onDesktopTaskReminderAction(({ taskId, action }) => {
+  const unlisten = desktop && userId ? onDesktopTaskReminderAction(({ taskId, action, minutes: snoozeMinutes }) => {
     clearTimeout(snoozed.get(taskId));
     snoozed.delete(taskId);
     const readTask = async () => {
@@ -87,12 +87,15 @@ export function startNativeWorkspace(userId: string): () => void {
         if (task) await upsertEntity('task', taskId, { status: 'completed', completedAt: new Date().toISOString() });
       }).catch(handleReminderError);
     } else if (action === 'snooze') {
+      const minutes = Number.isFinite(snoozeMinutes) && (snoozeMinutes ?? 0) > 0
+        ? Math.min(24 * 60, Math.floor(snoozeMinutes!))
+        : 15;
       snoozed.set(taskId, setTimeout(() => {
         snoozed.delete(taskId);
         void readTask().then(async (task) => {
           if (task) await showDesktopTaskReminder(taskId, task.title, reminderNotificationBody(taskReminderTiming(task), task.content ?? ''));
         }).catch(handleReminderError);
-      }, 15 * 60_000));
+      }, minutes * 60_000));
     }
   }).catch((error: unknown) => { handleReminderError(error); return () => undefined; }) : undefined;
   const refresh = () => work = work.then(async () => {
@@ -332,6 +335,8 @@ export async function deleteEntity<T extends Exclude<SyncEntityType, 'userProfil
 }
 
 export function describeError(error: unknown): string {
+  const networkMessage = formatNetworkOrUserError(error);
+  if (networkMessage) return networkMessage;
   if (error && typeof error === 'object' && 'body' in error) {
     const { status, body } = error as { status?: unknown; body: unknown };
     return formatUserError(typeof status === 'number' ? status : undefined, body);

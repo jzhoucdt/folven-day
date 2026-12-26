@@ -74,6 +74,8 @@ async def authenticate(request: Request, db: AsyncSession = Depends(get_session)
         or any(name and username.casefold() == name.casefold() for name in names)
     ):
         raise unauthorized
+    if user.is_active is not True:
+        raise HTTPException(403, "Account is disabled")
     scopes = set(pat.scopes_json or [])
     action = "read" if request.method in READ_METHODS else "write"
     required_scopes = {"dailyos:write", "dailyos:*", "daily:write", "daily:*", "calendar:write", "calendar:*", "write", "*"}
@@ -174,6 +176,8 @@ async def put_item(
         task = uid_owner
 
     values = asdict(item)
+    if item.is_pinned is None:
+        del values["is_pinned"]
     if task is None:
         task = Task(user_id=user_id, caldav_resource_name=name, **values)
         db.add(task)

@@ -23,6 +23,7 @@ class TaskWrite(BaseModel):
 
     status: TaskStatus = "todo"
     completed_at: datetime | None = None
+    is_pinned: bool = False
 
 
 @router.get("/tasks")

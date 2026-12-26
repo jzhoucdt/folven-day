@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import App from '../App';
 import { useI18n, type ResolvedLocale } from '../i18n';
+import { subscribeMediaQuery } from '../lib/domCompat';
 import { syncEngine } from '../storage/syncEngine';
 import { useAppearanceStore } from '../theme/appearanceStore';
 import { useCustomThemeStore } from '../theme/customThemeStore';
@@ -30,12 +31,10 @@ export function DemoShell() {
   const frame = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
-    const viewport = window.matchMedia(desktopViewport);
-    const exitMobilePreview = (event: MediaQueryListEvent) => {
+    const viewport = window.matchMedia?.(desktopViewport);
+    return subscribeMediaQuery(viewport, (event) => {
       if (!event.matches) setMobileUrl(null);
-    };
-    viewport.addEventListener('change', exitMobilePreview);
-    return () => viewport.removeEventListener('change', exitMobilePreview);
+    });
   }, []);
 
   async function changeWorkspace(change: typeof resetDemoWorkspace, locale: ResolvedLocale) {

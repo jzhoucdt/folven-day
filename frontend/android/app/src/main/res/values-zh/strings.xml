@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">DailyOS</string>
-    <string name="press_back_to_exit">再按一次退出 DailyOS</string>
+    <string name="app_name">行板</string>
+    <string name="press_back_to_exit">再按一次返回退出行板</string>
 
-    <string name="reminder_channel_name">DailyOS 提醒</string>
-    <string name="reminder_default_title">DailyOS 提醒</string>
+    <string name="reminder_channel_name">行板提醒</string>
+    <string name="reminder_default_title">行板日程提醒</string>
     <string name="reminder_action_complete">完成</string>
     <string name="reminder_action_snooze">稍后提醒</string>
     <string name="reminder_today">今天</string>
@@ -24,4 +24,9 @@
     <string name="widget_focus_running">专注中</string>
     <string name="widget_focus_paused">专注已暂停</string>
     <string name="widget_focus_idle">暂无专注</string>
+
+    <string name="webview_outdated_title">建议更新 Android System WebView</string>
+    <string name="webview_outdated_message">当前系统的 Android System WebView（%1$s）版本过旧，部分功能可能无法正常使用。请在应用商店更新 Android System WebView。</string>
+    <string name="webview_outdated_update">去更新</string>
+    <string name="webview_outdated_continue">继续使用</string>
 </resources>

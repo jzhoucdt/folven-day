@@ -12,11 +12,15 @@ use tauri::{
     AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, Runtime, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_notification::{Action, ActionType, NotificationExt};
-use tauri_plugin_updater::{UpdaterExt, Update};
 use url::Url;
+
+mod updater;
+use updater::{
+    check_desktop_update, install_predownloaded_update, open_trusted_release_url,
+    predownload_desktop_update, PendingDesktopUpdate,
+};
 
 const WIDGET_LABEL: &str = "desktop-widget";
 const MAIN_LABEL: &str = "main";
@@ -53,8 +57,8 @@ fn set_desktop_locale(app: AppHandle, locale: String) -> Result<(), String> {
     }
     for (label, title) in [
         (MAIN_LABEL, desktop_text(is_zh, "行板 · Folven Day", "Folven Day")),
-        (WIDGET_LABEL, desktop_text(is_zh, "DailyOS 桌面小组件", "DailyOS Desktop Widget")),
-        (REMINDER_LABEL, desktop_text(is_zh, "DailyOS 提醒", "DailyOS Reminders")),
+        (WIDGET_LABEL, desktop_text(is_zh, "行板 · Folven Day 桌面小组件", "Folven Day Desktop Widget")),
+        (REMINDER_LABEL, desktop_text(is_zh, "行板 · Folven Day 提醒", "Folven Day Reminders")),
     ] {
         if let Some(window) = app.get_webview_window(label) {
             window.set_title(title).map_err(|error| error.to_string())?;
@@ -290,7 +294,7 @@ fn get_widget_pinned(app: AppHandle) -> bool {
 fn show_main_window(app: AppHandle) -> Result<(), String> {
     let window = app
         .get_webview_window(MAIN_LABEL)
-        .ok_or_else(|| "DailyOS 主窗口不可用".to_string())?;
+        .ok_or_else(|| "行板 · Folven Day 主窗口不可用".to_string())?;
     window.show().map_err(|error| error.to_string())?;
     window.unminimize().map_err(|error| error.to_string())?;
     window.set_focus().map_err(|error| error.to_string())
@@ -420,7 +424,7 @@ fn ensure_reminder_window<R: Runtime>(
     }
 
     let window = WebviewWindowBuilder::new(app, REMINDER_LABEL, WebviewUrl::App(REMINDER_URL.into()))
-        .title(desktop_text(desktop_is_zh(app), "DailyOS 提醒", "DailyOS Reminders"))
+        .title(desktop_text(desktop_is_zh(app), "行板 · Folven Day 提醒", "Folven Day Reminders"))
         .decorations(false)
         .transparent(true)
         .always_on_top(true)
@@ -518,7 +522,7 @@ fn remove_reminder_card(
 fn get_main_window_state(app: AppHandle) -> Result<MainWindowState, String> {
     let window = app
         .get_webview_window(MAIN_LABEL)
-        .ok_or_else(|| "DailyOS 主窗口不可用".to_string())?;
+        .ok_or_else(|| "行板 · Folven Day 主窗口不可用".to_string())?;
     Ok(MainWindowState {
         minimized: window
             .is_minimized()
@@ -639,12 +643,20 @@ fn list_desktop_reminder_cards(app: AppHandle) -> Result<Vec<ReminderCardPayload
     Ok(reminder_stack(&app)?.cards.clone())
 }
 
+const DEFAULT_SNOOZE_MINUTES: u32 = 15;
+const MAX_SNOOZE_MINUTES: u32 = 24 * 60;
+
+fn normalize_snooze_minutes(minutes: Option<u32>) -> u32 {
+    minutes.unwrap_or(DEFAULT_SNOOZE_MINUTES).clamp(1, MAX_SNOOZE_MINUTES)
+}
+
 #[tauri::command(async)]
 fn reminder_card_action(
     app: AppHandle,
     card_id: String,
     task_id: String,
     action: String,
+    minutes: Option<u32>,
 ) -> Result<(), String> {
     if !matches!(action.as_str(), "complete" | "snooze" | "open") {
         return Err("不支持的桌面提醒操作".to_string());
@@ -662,10 +674,15 @@ fn reminder_card_action(
         .map_err(|error| format!("无法发送提醒打开事件：{error}"))?;
         restore_main_window(&app);
     } else {
+        let snooze_minutes = if action == "snooze" {
+            Some(normalize_snooze_minutes(minutes))
+        } else {
+            None
+        };
         app.emit_to(
             MAIN_LABEL,
             "dailyos://task-reminder-action",
-            serde_json::json!({ "taskId": task_id, "action": action }),
+            serde_json::json!({ "taskId": task_id, "action": action, "minutes": snooze_minutes }),
         )
         .map_err(|error| format!("无法发送提醒操作事件：{error}"))?;
     }
@@ -700,197 +717,6 @@ fn install_task_reminder_actions(app: &AppHandle) -> tauri_plugin_notification::
             );
         }
     })
-}
-
-const DEFAULT_UPDATE_ENDPOINTS: [&str; 3] = [
-    "https://dl.jzhou.zj.cn/dailyos/latest.json",
-    "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json",
-    "https://dl.folven.cn/folven-day/latest.json",
-];
-
-fn configured_update_endpoints() -> Result<Vec<Url>, String> {
-    if let Ok(endpoint) = std::env::var("DAILYOS_UPDATER_ENDPOINT") {
-        if let Ok(parsed) = Url::parse(&endpoint) {
-            if parsed.scheme() == "https" {
-                return Ok(vec![parsed]);
-            }
-        }
-    }
-    DEFAULT_UPDATE_ENDPOINTS.iter().map(|endpoint| Url::parse(endpoint).map_err(|error| error.to_string())).collect()
-}
-
-fn normalize_release(mut release: serde_json::Value) -> Result<serde_json::Value, String> {
-    let object = release.as_object_mut().ok_or_else(|| "Update service returned invalid release metadata".to_string())?;
-    if object.contains_key("platforms") {
-        if !object.contains_key("min_server_version") {
-            if let Some(value) = object.remove("minServerVersion") { object.insert("min_server_version".to_string(), value); }
-        }
-        return Ok(release);
-    }
-    let version = object.remove("version").or_else(|| object.remove("version_name")).and_then(|value| value.as_str().map(str::to_owned)).ok_or_else(|| "Update metadata is missing a version".to_string())?;
-    let download_url = object.remove("url").or_else(|| object.remove("download_url")).and_then(|value| value.as_str().map(str::to_owned)).ok_or_else(|| "Update metadata is missing a package URL".to_string())?;
-    let signature = object.get("signature").and_then(|value| value.as_str()).filter(|value| !value.trim().is_empty()).ok_or_else(|| "Update metadata is missing a package signature".to_string())?.to_owned();
-    let notes = object.remove("notes").or_else(|| object.remove("changelog")).unwrap_or(serde_json::Value::Null);
-    let pub_date = object.remove("pub_date").or_else(|| object.remove("created_at")).unwrap_or(serde_json::Value::Null);
-    let min_server_version = object.remove("min_server_version").or_else(|| object.remove("minServerVersion")).unwrap_or(serde_json::Value::Null);
-    Url::parse(&download_url).map_err(|error| error.to_string())?.scheme().eq("https").then_some(()).ok_or_else(|| "Update package URL must use HTTPS".to_string())?;
-    Ok(serde_json::json!({"version": version, "url": download_url, "signature": signature, "notes": notes, "pub_date": pub_date, "min_server_version": min_server_version}))
-}
-
-#[derive(Clone, Serialize)]
-struct DesktopUpdateMeta { version: String, notes: String, pub_date: String, min_server_version: Option<String>, endpoint: String }
-
-#[derive(Clone, Serialize)]
-struct DesktopUpdateReady { version: String, notes: String, pub_date: String, min_server_version: Option<String>, ready: bool }
-
-struct StagedUpdate { update: Update, bytes: Vec<u8>, meta: DesktopUpdateMeta }
-type PendingDesktopUpdate = Mutex<Option<StagedUpdate>>;
-
-fn release_metadata(raw: &serde_json::Value, update: &Update, endpoint: &Url) -> DesktopUpdateMeta {
-    let string_field = |names: &[&str]| names.iter().find_map(|name| raw.get(*name).and_then(|value| value.as_str()).map(str::to_owned));
-    DesktopUpdateMeta {
-        version: update.version.clone(),
-        notes: string_field(&["notes", "changelog"]).unwrap_or_default(),
-        pub_date: string_field(&["pub_date", "pubDate", "created_at"]).unwrap_or_default(),
-        min_server_version: string_field(&["min_server_version", "minServerVersion"]),
-        endpoint: endpoint.to_string(),
-    }
-}
-
-async fn fetch_update(app: &AppHandle) -> Result<Option<(Update, DesktopUpdateMeta)>, String> {
-    let endpoints = configured_update_endpoints()?;
-    let client = reqwest::Client::new();
-    let mut last_error = None;
-    for endpoint in endpoints {
-        let response = match client.get(endpoint.clone()).send().await { Ok(response) => response, Err(error) => { last_error = Some(format!("Unable to connect to update service: {error}")); continue; } };
-        if response.status() == reqwest::StatusCode::NO_CONTENT || response.status() == reqwest::StatusCode::NOT_FOUND || !response.status().is_success() { last_error = Some(format!("Update service returned status {}", response.status())); continue; }
-        let release = match response.json::<serde_json::Value>().await { Ok(release) => release, Err(error) => { last_error = Some(format!("Unable to read update metadata: {error}")); continue; } };
-        let manifest = match normalize_release(release.clone()) { Ok(manifest) => manifest, Err(error) => { last_error = Some(error); continue; } };
-        let updater = match app.updater_builder().endpoints(vec![endpoint.clone()]) { Ok(builder) => match builder.build() { Ok(updater) => updater, Err(error) => { last_error = Some(error.to_string()); continue; } }, Err(error) => { last_error = Some(error.to_string()); continue; } };
-        match updater.restore_update(manifest) { Ok(Some(update)) => { let meta = release_metadata(&release, &update, &endpoint); return Ok(Some((update, meta))); }, Ok(None) => return Ok(None), Err(error) => last_error = Some(error.to_string()) }
-    }
-    match last_error { Some(error) => Err(error), None => Ok(None) }
-}
-
-#[tauri::command]
-async fn check_desktop_update(app: AppHandle) -> Result<Option<DesktopUpdateMeta>, String> {
-    // Development builds keep a placeholder public key. Treat updater restoration failures as
-    // an unavailable update so a background check never crashes or surfaces a native dialog.
-    match fetch_update(&app).await {
-        Ok(update) => Ok(update.map(|(_, meta)| meta)),
-        Err(_) => Ok(None),
-    }
-}
-
-#[tauri::command]
-async fn predownload_desktop_update(app: AppHandle) -> Result<DesktopUpdateReady, String> {
-    let (update, meta) = fetch_update(&app).await?.ok_or_else(|| "No desktop update is available".to_string())?;
-    let bytes = update.download(|_, _| {}, || {}).await.map_err(|error| format!("Unable to download update: {error}"))?;
-    let ready = DesktopUpdateReady { version: meta.version.clone(), notes: meta.notes.clone(), pub_date: meta.pub_date.clone(), min_server_version: meta.min_server_version.clone(), ready: true };
-    let pending = app.try_state::<PendingDesktopUpdate>().ok_or_else(|| "Pending update state is unavailable".to_string())?;
-    *pending.lock().map_err(|_| "Pending update state is unavailable".to_string())? = Some(StagedUpdate { update, bytes, meta });
-    Ok(ready)
-}
-
-#[tauri::command]
-fn install_predownloaded_update(app: AppHandle) -> Result<(), String> {
-    let pending = app.try_state::<PendingDesktopUpdate>().ok_or_else(|| "Pending update state is unavailable".to_string())?;
-    let staged = pending.lock().map_err(|_| "Pending update state is unavailable".to_string())?.take().ok_or_else(|| "No predownloaded update is ready".to_string())?;
-    let StagedUpdate { update, bytes, meta: _meta } = staged;
-    update.install(bytes).map_err(|error| format!("Unable to install update: {error}"))?;
-    app.restart();
-}
-
-#[tauri::command]
-async fn check_for_updates(app: AppHandle, silent: Option<bool>) -> Result<Option<String>, String> {
-    let is_zh = desktop_is_zh(&app);
-    let ok = desktop_text(is_zh, "确定", "OK").to_string();
-    let Some((update, _meta)) = fetch_update(&app).await? else {
-        if silent.unwrap_or_default() {
-            return Ok(None);
-        }
-        let _ = app
-            .dialog()
-            .message(desktop_text(is_zh, "DailyOS 已是最新版本。", "DailyOS is up to date."))
-            .title(desktop_text(is_zh, "检查更新", "Check for Updates"))
-            .buttons(MessageDialogButtons::OkCustom(ok))
-            .blocking_show();
-        return Ok(None);
-    };
-
-    let version = update.version.clone();
-    let message = if is_zh {
-        format!("发现 DailyOS {version}。现在下载并安装更新吗？")
-    } else {
-        format!("DailyOS {version} is available. Download and install it now?")
-    };
-    let should_install = app
-        .dialog()
-        .message(message)
-        .title(desktop_text(is_zh, "DailyOS 更新", "DailyOS Update"))
-        .buttons(MessageDialogButtons::OkCancelCustom(ok, desktop_text(is_zh, "取消", "Cancel").to_string()))
-        .blocking_show();
-    if !should_install {
-        return Ok(Some(version));
-    }
-
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|error| format!("无法安装更新: {error}"))?;
-    Ok(Some(version))
-}
-
-fn trusted_release_url(input: &str) -> Option<Url> {
-    let url = Url::parse(input).ok()?;
-    if url.scheme() != "https"
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.port().is_some()
-        || url.fragment().is_some()
-        || input.chars().any(|character| character == '\\' || character.is_control() || character.is_whitespace())
-    {
-        return None;
-    }
-
-    let host = url.host_str()?.to_ascii_lowercase();
-    let path = url.path().to_ascii_lowercase();
-    if host == "github.com" && url.query().is_some() {
-        return None;
-    }
-    if path.contains("%2f") || path.contains("%5c") || path.contains("%2e") {
-        return None;
-    }
-    let trusted = match host.as_str() {
-        "github.com" => path == "/jzhoucdt/folven-day/releases"
-            || path.starts_with("/jzhoucdt/folven-day/releases/")
-            || path == "/jzhoucdt/dailyos/releases"
-            || path.starts_with("/jzhoucdt/dailyos/releases/"),
-        "dl.jzhou.zj.cn" => path == "/dailyos/latest.json"
-            || (path.starts_with("/dailyos/") && !path.contains("..")),
-        "dl.folven.cn" => path == "/folven-day/latest.json"
-            || path == "/dailyos/latest.json"
-            || ((path.starts_with("/folven-day/") || path.starts_with("/dailyos/")) && !path.contains("..")),
-        "objects.githubusercontent.com" | "release-assets.githubusercontent.com" => true,
-        _ => false,
-    };
-    trusted.then_some(url)
-}
-
-#[tauri::command]
-async fn open_trusted_release_url(url: String) -> Result<(), String> {
-    let target = trusted_release_url(&url).ok_or_else(|| "Untrusted release URL".to_string())?;
-    #[cfg(windows)]
-    {
-        tauri::async_runtime::spawn_blocking(move || open_release_in_browser(target))
-            .await
-            .map_err(|error| error.to_string())?
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = target;
-        Err("The desktop release opener is only available on Windows".to_string())
-    }
 }
 
 fn trusted_external_action_url(input: &str, server_base_url: Option<&str>) -> Option<Url> {
@@ -1012,7 +838,7 @@ fn quit<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn desktop_tray_menu(app: &AppHandle, is_zh: bool) -> tauri::Result<Menu<tauri::Wry>> {
-    let open = MenuItem::with_id(app, "open", desktop_text(is_zh, "打开 DailyOS", "Open DailyOS"), true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", desktop_text(is_zh, "打开 行板 · Folven Day", "Open Folven Day"), true, None::<&str>)?;
     let widget = MenuItem::with_id(app, "widget", desktop_text(is_zh, "显示或隐藏桌面小组件", "Show or Hide Desktop Widget"), true, None::<&str>)?;
     let sleep = MenuItem::with_id(app, "sleep", desktop_text(is_zh, "晚安 Sleep 模式", "Toggle Sleep Mode"), true, None::<&str>)?;
     let updates = MenuItem::with_id(app, "updates", desktop_text(is_zh, "检查更新", "Check for Updates"), true, None::<&str>)?;
@@ -1026,7 +852,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let icon = tauri::image::Image::from_bytes(icon_bytes)?;
     TrayIconBuilder::with_id("dailyos-tray")
         .icon(icon)
-        .tooltip("DailyOS")
+        .tooltip("行板 · Folven Day")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -1155,7 +981,6 @@ pub fn run() {
 
     let app = builder
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1182,7 +1007,6 @@ pub fn run() {
             check_desktop_update,
             predownload_desktop_update,
             install_predownloaded_update,
-            check_for_updates,
             open_trusted_release_url,
             open_external_action_url
         ])
@@ -1394,72 +1218,6 @@ mod external_action_url_tests {
 }
 
 #[cfg(test)]
-mod release_url_tests {
-    use super::{normalize_release, trusted_release_url};
-
-    #[test]
-    fn accepts_public_dailyos_release_hosts() {
-        for url in [
-            "https://github.com/jzhoucdt/folven-day/releases/latest",
-            "https://github.com/jzhoucdt/folven-day/releases/download/v1.0.0/FolvenDay-v1.0.0-windows-x64-setup.exe",
-            "https://github.com/jzhoucdt/DailyOS/releases/latest",
-            "https://github.com/jzhoucdt/DailyOS/releases/download/v1.0/DailyOS.msi",
-            "https://objects.githubusercontent.com/releases/download/file?token=public",
-            "https://release-assets.githubusercontent.com/releases/file?token=public",
-            "https://dl.jzhou.zj.cn/dailyos/latest.json",
-            "https://dl.jzhou.zj.cn/dailyos/windows/latest.json",
-            "https://dl.folven.cn/folven-day/latest.json",
-            "https://dl.folven.cn/folven-day/windows/latest.json",
-            "https://dl.folven.cn/dailyos/latest.json",
-            "https://dl.folven.cn/dailyos/windows/latest.json",
-        ] {
-            assert!(trusted_release_url(url).is_some(), "{url}");
-        }
-    }
-
-    #[test]
-    fn rejects_untrusted_release_urls() {
-        for url in [
-            "https://github.com/other/folven-day/releases",
-            "https://github.com/other/DailyOS/releases",
-            "https://github.com/jzhoucdt/other/releases",
-            "https://github.com.untrusted.example/jzhoucdt/DailyOS/releases",
-            "http://github.com/jzhoucdt/DailyOS/releases",
-            "https://user@github.com/jzhoucdt/DailyOS/releases",
-            "https://github.com:444/jzhoucdt/DailyOS/releases",
-            "https://github.com/jzhoucdt/DailyOS/releases/../archive",
-            "https://github.com/jzhoucdt/DailyOS/releases/tag%2fother",
-            "https://untrusted.example/releases",
-            "https://dl.jzhou.zj.cn/other/latest.json",
-            "https://dl.jzhou.zj.cn/dailyos/%2e%2e/other.json",
-            "http://dl.jzhou.zj.cn/dailyos/latest.json",
-            "https://dl.folven.cn/other/latest.json",
-            "https://dl.folven.cn/folven-day/%2e%2e/other.json",
-            "http://dl.folven.cn/folven-day/latest.json",
-        ] {
-            assert!(trusted_release_url(url).is_none(), "{url}");
-        }
-    }
-
-    #[test]
-    fn extracts_min_server_version_from_release_manifests() {
-        let tauri = serde_json::json!({
-            "version": "0.3.0",
-            "min_server_version": "0.2.9",
-            "platforms": { "windows-x86_64": { "url": "https://dl.jzhou.zj.cn/dailyos/app.exe", "signature": "sig" } }
-        });
-        assert_eq!(normalize_release(tauri).unwrap()["min_server_version"], "0.2.9");
-        let flat = serde_json::json!({
-            "version": "0.3.0",
-            "url": "https://dl.jzhou.zj.cn/dailyos/app.exe",
-            "signature": "sig",
-            "minServerVersion": "0.2.9"
-        });
-        assert_eq!(normalize_release(flat).unwrap()["min_server_version"], "0.2.9");
-    }
-}
-
-#[cfg(test)]
 mod csp_config_tests {
     use serde_json::Value;
 
@@ -1474,20 +1232,27 @@ mod csp_config_tests {
         assert!(!csp.contains("https:;") && !csp.contains("http:;"));
     }
 
+}
+
+#[cfg(test)]
+mod snooze_minutes_tests {
+    use super::{normalize_snooze_minutes, DEFAULT_SNOOZE_MINUTES, MAX_SNOOZE_MINUTES};
+
     #[test]
-    fn updater_configuration_uses_nsis_and_ordered_endpoints() {
-        let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        assert_eq!(config["bundle"]["targets"], serde_json::json!(["nsis"]));
-        assert_eq!(config["bundle"]["windows"]["nsis"]["installMode"], "currentUser");
-        assert_eq!(config["plugins"]["updater"]["windows"]["installMode"], "passive");
-        let endpoints = config["plugins"]["updater"]["endpoints"].as_array().unwrap();
-        assert_eq!(endpoints[0], "https://dl.jzhou.zj.cn/dailyos/latest.json");
-        assert_eq!(endpoints[1], "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json");
-        assert_eq!(endpoints[2], "https://dl.folven.cn/folven-day/latest.json");
-        assert_eq!(super::DEFAULT_UPDATE_ENDPOINTS, [
-            "https://dl.jzhou.zj.cn/dailyos/latest.json",
-            "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json",
-            "https://dl.folven.cn/folven-day/latest.json",
-        ]);
+    fn preserves_supported_snooze_choices() {
+        assert_eq!(normalize_snooze_minutes(Some(5)), 5);
+        assert_eq!(normalize_snooze_minutes(Some(15)), 15);
+        assert_eq!(normalize_snooze_minutes(Some(60)), 60);
+    }
+
+    #[test]
+    fn omitted_snooze_minutes_default_to_fifteen() {
+        assert_eq!(normalize_snooze_minutes(None), DEFAULT_SNOOZE_MINUTES);
+    }
+
+    #[test]
+    fn clamps_invalid_snooze_minutes() {
+        assert_eq!(normalize_snooze_minutes(Some(0)), 1);
+        assert_eq!(normalize_snooze_minutes(Some(u32::MAX)), MAX_SNOOZE_MINUTES);
     }
 }

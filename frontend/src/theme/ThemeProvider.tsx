@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { subscribeMediaQuery } from '../lib/domCompat';
 import { appearanceStorageKey, useAppearanceStore } from './appearanceStore';
 import { applyCustomTheme, sameOverrides, type ThemeOverrides } from './customTheme';
 import { useCustomThemeStore } from './customThemeStore';
@@ -8,9 +9,7 @@ import type { ThemeMode } from './themeDefaults';
 const darkScheme = '(prefers-color-scheme: dark)';
 
 function subscribeToSystemTheme(onChange: () => void): () => void {
-  const media = window.matchMedia?.(darkScheme);
-  media?.addEventListener('change', onChange);
-  return () => media?.removeEventListener('change', onChange);
+  return subscribeMediaQuery(window.matchMedia?.(darkScheme), onChange);
 }
 
 function getSystemDark(): boolean {
