@@ -89,7 +89,7 @@ FOCUS_FIELDS = (
 )
 
 TASK_DETAIL_FIELDS = (
-    "id", "project_id", "title", "content", "priority", "status", "is_all_day",
+    "id", "project_id", "title", "content", "priority", "status", "is_all_day", "is_pinned",
     "start_at", "end_at", "due_at", "completed_at", "timezone", "rrule_json",
     "tag_ids_json", "reminder_offsets_json", "version",
 )
@@ -291,6 +291,7 @@ class BatchCreateItem(BaseModel):
     subtasks: list[NonBlank] | None = None
     reminder_offsets: Annotated[list[StrictInt] | None, Field(description=REMINDER_OFFSETS_CREATE_DESCRIPTION)] = None
     is_all_day: bool | None = None
+    is_pinned: bool = False
     rrule_json: Annotated[dict[str, Any] | None, BeforeValidator(_validate_rrule)] = None
     timezone: str | None = None
 
@@ -308,6 +309,7 @@ class BatchUpdateItem(BaseModel):
     status: Annotated[TaskStatus | None, Field(description=TASK_STATUS_UPDATE_DESCRIPTION)] = None
     reminder_offsets: Annotated[list[StrictInt] | None, Field(description=REMINDER_OFFSETS_UPDATE_DESCRIPTION)] = None
     is_all_day: bool | None = None
+    is_pinned: bool | None = None
     rrule_json: Annotated[dict[str, Any] | None, BeforeValidator(_validate_rrule)] = None
     timezone: str | None = None
 
@@ -350,7 +352,7 @@ async def _prepare_task(session, user_id: UUID, item: BatchCreateItem) -> Task:
         priority=item.priority, due_at=_utc_datetime(item.due_at) if item.due_at else None,
         start_at=_utc_datetime(item.start_at) if item.start_at else None,
         end_at=_utc_datetime(item.end_at) if item.end_at else None,
-        tag_ids_json=[str(tag_id) for tag_id in item.tag_ids or []], status="todo",
+        tag_ids_json=[str(tag_id) for tag_id in item.tag_ids or []], status="todo", is_pinned=item.is_pinned,
     )
     if item.is_all_day is not None:
         task.is_all_day = item.is_all_day
@@ -390,7 +392,8 @@ async def _apply_task_update(session, task: Task, item: BatchUpdateItem) -> bool
     await _validate_task_links(session, task.user_id, item.project_id or None, item.tag_ids)
     fields = {
         "title": item.title, "content": item.content, "priority": item.priority, "status": item.status,
-        "is_all_day": item.is_all_day, "rrule_json": item.rrule_json, "timezone": item.timezone,
+        "is_all_day": item.is_all_day, "is_pinned": item.is_pinned,
+        "rrule_json": item.rrule_json, "timezone": item.timezone,
     }
     updates = {key: value for key, value in fields.items() if value is not None}
     if item.project_id is not None:
@@ -518,8 +521,9 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
         is_all_day: bool | None = None,
         rrule_json: Annotated[dict[str, Any] | None, BeforeValidator(_validate_rrule)] = None,
         timezone: str | None = None,
+        is_pinned: bool = False,
     ) -> dict[str, Any]:
-        """Create a task and optional subtasks.
+        """Create a task and optional subtasks. Set `is_pinned` to true to pin the task.
 
         Tag order is preserved and meaningful: `tag_ids[0]` (the first tag) determines the task's primary display color
         in Calendar and Task views. Place the primary domain/color tag first (e.g. content tag before metadata tags
@@ -537,7 +541,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             item = BatchCreateItem(
                 title=title, content=content, project_id=project_id, priority=priority, due_at=due_at,
                 start_at=start_at, end_at=end_at, tag_ids=tag_ids, subtasks=subtasks, reminder_offsets=reminder_offsets,
-                is_all_day=is_all_day, rrule_json=rrule_json, timezone=timezone,
+                is_all_day=is_all_day, is_pinned=is_pinned, rrule_json=rrule_json, timezone=timezone,
             )
             task = await _prepare_task(session, principal.user_id, item)
             changes = []
@@ -585,8 +589,9 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
         is_all_day: bool | None = None,
         rrule_json: Annotated[dict[str, Any] | None, BeforeValidator(_validate_rrule)] = None,
         timezone: str | None = None,
+        is_pinned: bool | None = None,
     ) -> dict[str, Any] | None:
-        """Update task fields that are provided.
+        """Update task fields that are provided. Set `is_pinned` to true to pin or false to unpin.
 
         Set `status` to `abandoned` (wont_do) for planned work that went unfinished during execution,
         keeping it in daily and weekly reviews and completion-rate statistics. Use `daily_delete_task`
@@ -610,7 +615,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             item = BatchUpdateItem(
                 task_id=task_id, title=title, content=content, project_id=project_id, priority=priority, due_at=due_at,
                 start_at=start_at, end_at=end_at, tag_ids=tag_ids, status=status, reminder_offsets=reminder_offsets,
-                is_all_day=is_all_day, rrule_json=rrule_json, timezone=timezone,
+                is_all_day=is_all_day, is_pinned=is_pinned, rrule_json=rrule_json, timezone=timezone,
             )
             repeat_task = await _apply_task_update(session, task, item)
             await commit_entity(session, task, repeat_task=repeat_task)

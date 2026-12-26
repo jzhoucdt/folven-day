@@ -38,8 +38,10 @@ import { DateTimeRangeSheet, type DateTimeRangeValue } from './DateTimeRangeShee
 import { HalfSheet } from './HalfSheet';
 import { PRIORITY_CONFIG } from './taskPresentation';
 import { TaskCheckbox } from './TaskCheckbox';
+import { TaskPinButton, TaskPinIndicator } from './TaskPin';
 import { TaskFilterBar } from './TaskFilterBar';
 import { applyTaskFilter, defaultTaskFilter, type TaskFilterState } from '../features/tasks/taskFilters';
+import { compareTaskPins } from '../features/tasks/taskPinning';
 
 interface TasksViewProps {
   tasks: Task[];
@@ -47,6 +49,7 @@ interface TasksViewProps {
   selectedTaskId: string | null;
   onSelectTask: (id: string) => void;
   onToggleTask: (id: string, completed: boolean) => void | Promise<void>;
+  onSetTaskPinned?: (id: string, isPinned: boolean) => void | Promise<void>;
   onAddTask: (task: Omit<Task, 'id'>, schedule?: DateTimeRangeValue) => void | Promise<void>;
   onRescheduleTask?: (ids: string[]) => Promise<{ count: number; undo: () => Promise<void> }>;
   customLists?: CustomList[];
@@ -115,6 +118,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   selectedTaskId,
   onSelectTask,
   onToggleTask,
+  onSetTaskPinned,
   onAddTask,
   onRescheduleTask,
   customLists = [],
@@ -272,10 +276,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
     return result;
   }, [tasks, activeList, activeTagLabel, searchQuery, filterState, activeFilterId, scopedProjectIds, today, tomorrow, weekEnd]);
 
-  const activeTasks = filteredTasks.filter((t) => !t.completed && t.status !== 'abandoned');
+  const activeTasks = filteredTasks.filter((t) => !t.completed && t.status !== 'abandoned').sort(compareTaskPins);
   const overdueTasks = activeList === 'today' ? activeTasks.filter((task) => task.dueDate < today) : [];
-  const currentTasks = activeList === 'today' ? activeTasks.filter((task) => task.dueDate === today) : activeTasks;
-  const noActiveRows = currentTasks.length === 0 && overdueTasks.length === 0;
+  const unpinnedOverdueTasks = overdueTasks.filter((task) => !task.isPinned);
+  const dueTodayTasks = activeList === 'today' ? activeTasks.filter((task) => task.dueDate === today) : [];
+  const pinnedTodayTasks = [...overdueTasks, ...dueTodayTasks].filter((task) => task.isPinned);
+  const currentTasks = activeList === 'today' ? dueTodayTasks.filter((task) => !task.isPinned) : activeTasks;
+  const noActiveRows = activeTasks.length === 0;
   const completedTasks = filteredTasks.filter((t) => t.completed || t.status === 'abandoned');
   const abandonedCount = completedTasks.filter((t) => t.status === 'abandoned').length;
   const closedLabel = [
@@ -342,6 +349,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
     }
   };
 
+  const setTaskPinned = async (id: string, isPinned: boolean) => {
+    setError('');
+    try { await onSetTaskPinned?.(id, isPinned); }
+    catch { setError(t('tasks.updateFailed')); }
+  };
+
   const rollOverdue = async () => {
     if (!onRescheduleTask || !overdueTasks.length || rolloverBusy) return;
     setRolloverBusy(true);
@@ -390,6 +403,11 @@ export const TasksView: React.FC<TasksViewProps> = ({
     ? { title: t('calendar.today'), subtitle: formatDate(new Date(), { month: 'long', day: 'numeric', weekday: 'long' }) }
     : activeFilterId ? { title: customFilters.find((filter) => filter.id === activeFilterId)?.name ?? t('tasks.customFilter'), subtitle: '' }
       : headers[activeList as keyof typeof headers] ?? { title: customList?.name ?? t('tasks.title'), subtitle: customList?.description ?? '' };
+  const renderPin = (task: Task) => onSetTaskPinned ? (
+    <TaskPinButton pinned={task.isPinned} indicatePinned onChange={(pinned) => void setTaskPinned(task.id, pinned)}
+      className={!task.isPinned && !isMobile ? 'opacity-0 group-hover:opacity-100' : ''} />
+  ) : task.isPinned ? <TaskPinIndicator className="size-3.5 text-[color:var(--text-secondary)]" /> : null;
+
   const renderTaskRow = (task: Task, overdue = false) => {
     const isSelected = selectedTaskId === task.id;
     const doneSubs = task.subtasks.filter((s) => s.completed).length;
@@ -524,9 +542,27 @@ export const TasksView: React.FC<TasksViewProps> = ({
             )}
           </div>
         </div>
+        {renderPin(task)}
       </div>
     );
   };
+
+  const renderCurrentTaskList = (items: Task[]) => (
+    <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] divide-y divide-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)] overflow-hidden">
+      {items.map((task) => {
+        const rolledIndex = rolledIds.get(task.id);
+        const staggered = rolledIndex !== undefined && !reducedMotion;
+        return (
+          <motion.div key={task.id}
+            initial={staggered ? { opacity: 0, y: -10 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: reducedMotion ? 0 : .2, delay: staggered ? Math.min(rolledIndex * .025, .2) : 0, ease: [0.16, 1, 0.3, 1] }}>
+            {renderTaskRow(task, activeList === 'today' && task.dueDate < today)}
+          </motion.div>
+        );
+      })}
+    </div>
+  );
 
   const parsedChip = activeParse ? (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1 self-start rounded-full bg-[color:color-mix(in_srgb,var(--accent)_15%,transparent)] px-2.5 py-0.5 text-11-5 font-medium text-[color:var(--accent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] dark:text-[color:var(--accent)]">
@@ -809,6 +845,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('tasks.searchPlaceholder')}
+              aria-label={t('tasks.search')}
               className="w-full pl-8 pr-3 py-1.5 text-13 rounded-xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors"
             />
           </div>
@@ -841,15 +878,18 @@ export const TasksView: React.FC<TasksViewProps> = ({
         </button>
       )}
       <div className={`space-y-5${isMobile ? ' flex-1 overflow-y-auto pr-0.5' : ''}`}>
-        {overdueTasks.length > 0 && (
+        {pinnedTodayTasks.length > 0 && renderCurrentTaskList(pinnedTodayTasks)}
+        {(unpinnedOverdueTasks.length > 0 || (overdueTasks.length > 0 && onRescheduleTask)) && (
           <section className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] overflow-hidden">
             <header className="flex items-center justify-between gap-2 px-4 py-2.5">
-              <button type="button" aria-expanded={showOverdue} aria-controls={overdueRowsId}
-                onClick={() => setShowOverdue((open) => !open)}
-                className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--priority-high)]">
-                {showOverdue ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                <span>{t('tasks.overdueCount', { count: overdueTasks.length })}</span>
-              </button>
+              {unpinnedOverdueTasks.length > 0 ? (
+                <button type="button" aria-expanded={showOverdue} aria-controls={overdueRowsId}
+                  onClick={() => setShowOverdue((open) => !open)}
+                  className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--priority-high)]">
+                  {showOverdue ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  <span>{t('tasks.overdueCount', { count: overdueTasks.length })}</span>
+                </button>
+              ) : <span className="text-xs font-medium text-[color:var(--priority-high)]">{t('tasks.overdueCount', { count: overdueTasks.length })}</span>}
               {onRescheduleTask && <button type="button" disabled={rolloverBusy} onClick={() => void rollOverdue()}
                 className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] disabled:opacity-40 transition-all">
                 {t('tasks.rollover')}
@@ -859,7 +899,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
               animate={{ height: showOverdue ? 'auto' : 0, opacity: showOverdue ? 1 : 0 }}
               transition={{ duration: reducedMotion ? 0 : .2 }}
               className="overflow-hidden divide-y divide-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)]">
-              {overdueTasks.map((task) => renderTaskRow(task, true))}
+              {unpinnedOverdueTasks.map((task) => renderTaskRow(task, true))}
             </motion.div>
           </section>
         )}
@@ -889,22 +929,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
               {t('tasks.emptyDescription')}
             </p>
           </div>
-        ) : currentTasks.length ? (
-          <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] divide-y divide-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)] overflow-hidden">
-            {currentTasks.map((task) => {
-              const rolledIndex = rolledIds.get(task.id);
-              const staggered = rolledIndex !== undefined && !reducedMotion;
-              return (
-                <motion.div key={task.id}
-                  initial={staggered ? { opacity: 0, y: -10 } : false}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: reducedMotion ? 0 : .2, delay: staggered ? Math.min(rolledIndex * .025, .2) : 0, ease: [0.16, 1, 0.3, 1] }}>
-                  {renderTaskRow(task)}
-                </motion.div>
-              );
-            })}
-          </div>
-        ) : null}
+        ) : currentTasks.length ? renderCurrentTaskList(currentTasks) : null}
 
         {/* Today habits: one-tap check-in */}
         {activeList === 'today' && !activeFilterId && !activeTagLabel && todayHabits.length > 0 && (
@@ -957,7 +982,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                   <div
                     key={task.id}
                     onClick={() => onSelectTask(task.id)}
-                    className={`px-4 py-3 flex items-center gap-3.5 cursor-pointer transition-colors ${
+                    className={`group px-4 py-3 flex items-center gap-3.5 cursor-pointer transition-colors ${
                       selectedTaskId === task.id
                         ? 'bg-[color:color-mix(in_srgb,var(--accent)_5%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_8%,transparent)]'
                         : 'hover:bg-[#F5F6F8] dark:hover:bg-[#272623]'
@@ -980,6 +1005,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     <span className="text-xs text-[color:var(--text-muted)] tabular-nums shrink-0">
                       {getListLabel(task.listId)}
                     </span>
+                    {renderPin(task)}
                   </div>
                 ))}
               </div>

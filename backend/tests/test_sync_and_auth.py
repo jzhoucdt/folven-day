@@ -914,7 +914,7 @@ def test_sync_completion_advances_recurring_task_once(tmp_path, schedule, next_s
         task = {
             "client_mutation_id": str(uuid4()), "entity_type": "task", "entity_id": task_id,
             "op": "upsert", "payload": {
-                "title": "Repeat", **schedule, "reminder_offsets_json": reminders,
+                "title": "Repeat", **schedule, "reminder_offsets_json": reminders, "is_pinned": True,
                 "rrule_json": {"freq": "daily", "count": 2, "until": "2026-12-02"}, "timezone": "UTC",
             },
         }
@@ -933,9 +933,157 @@ def test_sync_completion_advances_recurring_task_once(tmp_path, schedule, next_s
         assert changes[0]["payload"]["status"] == "completed"
         successor = changes[1]["payload"]
         assert successor["status"] == "todo"
+        assert successor["is_pinned"] is True
         assert {key: successor[key] for key in next_schedule} == next_schedule
         assert successor["reminder_offsets_json"] == reminders
         assert successor["rrule_json"]["count"] == 1
+
+
+@pytest.mark.parametrize("client_handles_recurrence", [False, True])
+def test_offline_recurring_tasks_sync_without_duplicate_tasks_or_subtasks(tmp_path, client_handles_recurrence):
+    with _client(tmp_path) as client:
+        _, headers = _login(client)
+        task_id, subtask_id = uuid4(), uuid4()
+        # Wall clock 01:30 transitions from EDT in October to EST in December.
+        next_id = uuid5(task_id, "2026-12-01T01:30:45.123000-05:00")
+        next_subtask_id = uuid5(next_id, str(subtask_id))
+        yearly_rule = {"freq": "yearly", "bymonth": [12], "bymonthday": 1}
+
+        def mutation(entity_type, entity_id, payload, base_version=0):
+            return {
+                "client_mutation_id": str(uuid4()), "entity_type": entity_type, "entity_id": str(entity_id),
+                "op": "upsert", "payload": payload, "base_version": base_version,
+            }
+
+        def push(mutations):
+            response = client.post("/api/v1/sync/push", json={"mutations": mutations}, headers=headers)
+            assert response.status_code == 200, response.text
+            results = response.json()["results"]
+            assert all(result["status"] == "applied" for result in results), results
+            return results
+
+        original, _ = push([
+            mutation("task", task_id, {
+                "title": "Review", "start_at": "2026-10-01T05:30:45.123Z", "timezone": "America/New_York",
+                "rrule_json": yearly_rule, "is_pinned": True,
+            }),
+            mutation("subtask", subtask_id, {"title": "Read notes", "task_id": str(task_id), "is_completed": True}),
+        ])
+        completion_payload = {"status": "completed", "completed_at": "2026-10-01T09:00:00Z"}
+        if client_handles_recurrence:
+            completion_payload["recurrence_handled"] = True
+        completion = mutation("task", task_id, completion_payload, original["version"])
+        offline_occurrence = [
+            mutation("task", next_id, {
+                "title": "Review locally edited", "start_at": "2026-12-01T06:30:45.123Z",
+                "timezone": "America/New_York", "rrule_json": yearly_rule, "is_pinned": False,
+            }),
+            mutation("subtask", next_subtask_id, {"title": "Read notes", "task_id": str(next_id)}),
+        ]
+        if client_handles_recurrence:
+            push([completion])
+            assert client.get("/api/v1/tasks?status=todo", headers=headers).json() == []
+            push(offline_occurrence)
+        else:
+            push([completion, *offline_occurrence])
+        push([completion, *offline_occurrence])  # Idempotent retry of the full batch.
+
+        (successor,) = client.get("/api/v1/tasks?status=todo", headers=headers).json()
+        assert successor["id"] == str(next_id)
+        assert successor["title"] == "Review locally edited"
+        assert successor["is_pinned"] is False
+        assert successor["rrule_json"] == yearly_rule
+        assert datetime.fromisoformat(successor["start_at"]).replace(tzinfo=UTC) == datetime(
+            2026, 12, 1, 6, 30, 45, 123000, tzinfo=UTC,
+        )
+        task = client.get(f"/api/v1/tasks/{next_id}", headers=headers).json()
+        (child,) = task["subtasks"]
+        assert child["id"] == str(next_subtask_id)
+        assert child["is_completed"] is False
+
+
+def test_task_pin_is_compatible_with_older_api_and_sync_updates(tmp_path):
+    with _client(tmp_path) as client:
+        _, headers = _login(client)
+        path = "/api/v1/tasks"
+        created = client.post(path, headers=headers, json={"title": "Legacy creation"})
+        assert created.status_code == 201
+        task = created.json()
+        assert task["is_pinned"] is False
+
+        path = f"{path}/{task['id']}"
+        pinned = client.patch(path, headers=headers, json={"is_pinned": True})
+        assert pinned.status_code == 200
+        assert pinned.json()["is_pinned"] is True
+        updated = client.patch(path, headers=headers, json={"title": "Legacy API update"})
+        assert updated.status_code == 200
+        assert updated.json()["is_pinned"] is True
+
+        mutation = {
+            "client_mutation_id": str(uuid4()), "entity_type": "task", "entity_id": task["id"],
+            "op": "upsert", "base_version": updated.json()["version"], "payload": {"title": "Legacy sync update"},
+        }
+        response = client.post("/api/v1/sync/push", headers=headers, json={"mutations": [mutation]})
+        assert response.status_code == 200
+        (result,) = response.json()["results"]
+        assert result["status"] == "applied"
+        assert result["entity"]["is_pinned"] is True
+
+        unpin = {
+            **mutation, "client_mutation_id": str(uuid4()), "base_version": result["version"],
+            "payload": {"is_pinned": False},
+        }
+        response = client.post("/api/v1/sync/push", headers=headers, json={"mutations": [unpin]})
+        assert response.status_code == 200
+        (result,) = response.json()["results"]
+        assert result["status"] == "applied"
+        assert result["entity"]["is_pinned"] is False
+        changes = client.get("/api/v1/sync/pull", headers=headers, params={"since_seq": 0}).json()["changes"]
+        assert [change["payload"]["is_pinned"] for change in changes if change["entity_type"] == "task"] == [
+            False, True, True, True, False,
+        ]
+
+
+@pytest.mark.parametrize("legacy_successor", [False, True])
+def test_undated_recurring_task_deduplicates_distinct_completion_times(tmp_path, legacy_successor):
+    with _client(tmp_path) as client:
+        _, headers = _login(client)
+        path = "/api/v1/tasks"
+        rule = {"freq": "daily"}
+        original = client.post(path, headers=headers, json={"title": "Undated", "rrule_json": rule}).json()
+        task_id = UUID(original["id"])
+        dated_id = uuid5(task_id, "2026-10-02T09:00:00+00:00")
+        stable_id = uuid5(task_id, "dailyos:undated-recurrence")
+        expected_id = dated_id if legacy_successor else stable_id
+
+        def mutation(entity_id, payload, base_version=None):
+            return {
+                "client_mutation_id": str(uuid4()), "entity_type": "task", "entity_id": str(entity_id),
+                "op": "upsert", "payload": payload, "base_version": base_version,
+            }
+
+        def push(mutations):
+            response = client.post("/api/v1/sync/push", json={"mutations": mutations}, headers=headers)
+            assert response.status_code == 200, response.text
+            return [result["status"] for result in response.json()["results"]]
+
+        if legacy_successor:
+            assert push([mutation(dated_id, {
+                "title": "Old successor", "due_at": "2026-10-02T09:00:00Z", "rrule_json": rule,
+            })]) == ["applied"]
+        assert push([mutation(task_id, {
+            "status": "completed", "completed_at": "2026-10-01T09:00:00Z",
+        }, original["version"])]) == ["applied"]
+        if not legacy_successor:
+            assert push([
+                mutation(stable_id, {"title": "Undated", "due_at": "2026-10-02T10:00:00Z", "rrule_json": rule}),
+                mutation(task_id, {
+                    "status": "completed", "completed_at": "2026-10-01T10:00:00Z", "recurrence_handled": True,
+                }, original["version"]),
+            ]) == ["conflict", "conflict"]
+        (successor,) = client.get(f"{path}?status=todo", headers=headers).json()
+        assert successor["id"] == str(expected_id)
+        assert datetime.fromisoformat(successor["due_at"]).replace(tzinfo=UTC) == datetime(2026, 10, 2, 9, tzinfo=UTC)
 
 
 def test_sync_completion_keeps_existing_due_based_recurrence_successor(tmp_path):

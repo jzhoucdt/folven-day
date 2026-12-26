@@ -112,7 +112,7 @@ export function matchSmartFilter(task: Task, query: JsonObject, now = currentDat
 export function taskDraft(userId: string, title: string, projectId: string | null, priority: TaskPriority, dueDay: string, tagIds: string[], sortOrder: number): Partial<Task> {
   return {
     userId, title, projectId, priority, tagIds, sortOrder, content: null, status: 'todo',
-    isAllDay: Boolean(dueDay), startAt: null, endAt: null, dueAt: toIso(dueDay), completedAt: null,
+    isAllDay: Boolean(dueDay), isPinned: false, startAt: null, endAt: null, dueAt: toIso(dueDay), completedAt: null,
     timezone, rrule: null, reminderOffsets: [],
   };
 }

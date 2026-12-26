@@ -1,3 +1,4 @@
+import { validateExternalActionUrl as validateAuthExternalActionUrl } from '@folven/auth';
 import { isTauri, openExternalActionUrl as openTauriExternalActionUrl } from '../native/tauriBridge';
 
 const multiPartPublicSuffixes = new Set([
@@ -34,14 +35,12 @@ function isTrustedGithubPath(pathname: string): boolean {
 }
 
 export function validateExternalActionUrl(rawUrl: unknown, syncServerBaseUrl?: string | null): string | null {
-  if (typeof rawUrl !== 'string' || !rawUrl.trim() || /[\s\x00-\x1f\x7f\\]/.test(rawUrl)) return null;
+  if (typeof rawUrl !== 'string' || /\s/.test(rawUrl)) return null;
   let url: URL;
-  try { url = new URL(rawUrl.trim()); } catch { return null; }
-  if (url.username || url.password) return null;
+  try { url = new URL(rawUrl); } catch { return null; }
   const rawTargetHost = url.hostname.toLowerCase();
   const targetHost = rawTargetHost.replace(/\.$/, '');
-  const localHttp = url.protocol === 'http:' && (rawTargetHost === 'localhost' || rawTargetHost === '127.0.0.1');
-  if (url.protocol !== 'https:' && !localHttp) return null;
+  const allowHttpLocalhost = rawTargetHost === 'localhost' || rawTargetHost === '127.0.0.1';
 
   let sameServerRoot = false;
   if (syncServerBaseUrl) {
@@ -58,7 +57,7 @@ export function validateExternalActionUrl(rawUrl: unknown, syncServerBaseUrl?: s
   const trustedFolven = targetHost === 'folven.cn' || targetHost.endsWith('.folven.cn');
   const trustedGithub = targetHost === 'github.com' && isTrustedGithubPath(url.pathname);
   if (!sameServerRoot && !trustedFolven && !trustedGithub) return null;
-  return url.href;
+  return validateAuthExternalActionUrl(rawUrl, { allowHttpLocalhost });
 }
 
 export async function openExternalActionUrl(rawUrl: unknown, syncServerBaseUrl?: string | null): Promise<boolean> {

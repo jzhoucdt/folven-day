@@ -129,6 +129,31 @@ def _utc_string(value):
     return as_utc(datetime.fromisoformat(value)).isoformat()
 
 
+def test_calendar_export_import_preserves_task_pin(tmp_path):
+    with _client(tmp_path) as client:
+        headers = _auth(client)
+        original = client.post(TASKS_URL, json={"title": "Pin round trip", "is_pinned": True}, headers=headers)
+        assert original.status_code == 201
+        task_id = original.json()["id"]
+        uid = f"{task_id}@dailyos"
+
+        exported = client.get(f"{CALENDAR_URL}/export.ics", headers=headers)
+        assert exported.status_code == 200
+        component = _components(exported.content)[uid]
+        assert str(component["X-DAILYOS-PINNED"]) == "TRUE"
+        assert _upload(
+            client, headers, exported.content.replace(b"X-DAILYOS-PINNED:TRUE\r\n", b"")
+        ).status_code == 200
+        assert _stored_tasks(client, headers)[uid]["is_pinned"] is True
+
+        assert _upload(
+            client, headers, exported.content.replace(b"X-DAILYOS-PINNED:TRUE", b"X-DAILYOS-PINNED:FALSE")
+        ).status_code == 200
+        assert _stored_tasks(client, headers)[uid]["is_pinned"] is False
+        assert _upload(client, headers, exported.content).status_code == 200
+        assert _stored_tasks(client, headers)[uid]["is_pinned"] is True
+
+
 def test_parse_calendar_fixtures():
     google = parse_vcalendar(GOOGLE_ICS)
     apple = parse_vcalendar(APPLE_ICS)

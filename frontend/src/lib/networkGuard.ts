@@ -1,3 +1,4 @@
+import { isCaptivePortalResponse } from '@folven/auth';
 import { t } from '../i18n';
 
 export type NetworkErrorKind = 'captive_portal' | 'server_unavailable' | 'malformed_response' | 'offline' | 'timeout' | 'aborted';
@@ -32,7 +33,11 @@ export function isHtmlContentType(contentType: string | null): boolean {
 export function detectCaptivePortal(response: Response, requestedUrl: string | URL, allowedOrigin?: string): boolean {
   if (response.status < 200 || response.status >= 400 || response.status === 204) return false;
   const contentType = response.headers.get('content-type');
-  if (isHtmlContentType(contentType)) return true;
+  // The shared helper also interprets opaque redirects and 3xx Location headers.
+  const hasHtml = response.status < 300 && response.type !== 'opaqueredirect'
+    ? isCaptivePortalResponse(response)
+    : isHtmlContentType(contentType);
+  if (hasHtml) return true;
   const requestedOrigin = new URL(requestedUrl).origin;
   let responseOrigin = requestedOrigin;
   try { if (response.url) responseOrigin = new URL(response.url).origin; } catch { return false; }
@@ -112,6 +117,7 @@ export function validateSyncPushResponse(data: unknown): Record<string, unknown>
 }
 
 export function classifyNetworkError(error: unknown): NetworkErrorKind | null {
+  // Day distinguishes cancellation from timeout and preserves structured API errors.
   if (error instanceof NetworkGuardError) return error.kind;
   if (error instanceof SyntaxError) return 'malformed_response';
   if (error === null || typeof error !== 'object') return null;

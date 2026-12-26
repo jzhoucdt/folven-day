@@ -1,3 +1,4 @@
+import { getInviteApplicationUrl } from '@folven/auth';
 import { Globe, X } from 'lucide-react';
 import { isDemoMode } from '../../demo/demoMode';
 import { useI18n, type MessageKey } from '../../i18n';
@@ -19,7 +20,10 @@ import './authView.css';
 
 const authPath = '/api/v1/auth';
 const folvenIdOrigin = 'https://id.jzhou.zj.cn';
-const inviteRegistrationUrl = folvenIdOrigin + '/register';
+const inviteRegistrationUrl = getInviteApplicationUrl({
+  url: folvenIdOrigin + '/register',
+  allowedOrigins: [folvenIdOrigin],
+});
 const field = 'grid min-w-0 gap-1.5 text-xs font-medium text-[color:var(--fv-ink-secondary)]';
 const input = 'h-10 w-full min-w-0 px-3.5 rounded-lg bg-[color:var(--fv-bg-canvas)] border border-[color:var(--border-hairline)] text-13 font-normal text-[color:var(--fv-ink-primary)] placeholder:text-[color:var(--fv-ink-tertiary)] fv-focus-ring focus:border-[color:var(--fv-accent-fill)] transition-colors';
 
@@ -512,13 +516,13 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
             {signup && inviteRequired && <label className={field}><span>{t('auth.inviteCode')}</span>
               <input className={input} name="invite_code" autoComplete="off" spellCheck={false} autoCapitalize="characters" required placeholder="DAILY-XXXX-XXXX"
                 value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} />
-              <a href={inviteRegistrationUrl} target="_blank" rel="noopener noreferrer"
+              {inviteRegistrationUrl && <a href={inviteRegistrationUrl} target="_blank" rel="noopener noreferrer"
                 className="justify-self-start text-xs text-[color:var(--fv-ink-secondary)] underline-offset-4 hover:underline"
                 onClick={(event) => {
                   if (!isTauri()) return;
                   event.preventDefault();
                   void openExternalActionUrl(inviteRegistrationUrl, folvenIdOrigin);
-                }}>{t('auth.applyForInvite')}</a>
+                }}>{t('auth.applyForInvite')}</a>}
             </label>}
             <label className={field}><span>{t('auth.phone')}</span>
               <input className={input} type="tel" autoComplete="tel" required value={phone} onChange={(event) => setPhone(event.target.value)} />

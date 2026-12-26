@@ -3,8 +3,11 @@ import { Check, Circle, LockKeyhole, Pin, PinOff, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { upsertEntity, useEntities, useUserId } from '../../runtime';
 import { currentDate, nextSortOrder, taskDay, taskDraft, toggleCompletion } from '../tasks/taskData';
+import { compareTaskStatusAndPins } from '../tasks/taskPinning';
+import { TaskPinIndicator } from '../../components/TaskPin';
 import type { Task } from '../../types/domain';
 import { getDesktopWidget, getWidgetPinned, isTauri, onDesktopWidgetOpacity, onDesktopWidgetUpdate, sendNativeToast, setWidgetOpacity, setWidgetPinned, showMainWindow } from '../../native/tauriBridge';
+import './desktop-widget.css';
 
 const UI_SCALE = 1.1;
 
@@ -61,7 +64,7 @@ export default function DesktopWidgetApp() {
 
   const todayTasks = useMemo(() => tasks
     .filter((task) => taskDay(task) === today && task.status !== 'abandoned')
-    .sort((a, b) => (a.status === 'completed' ? 1 : 0) - (b.status === 'completed' ? 1 : 0)
+    .sort((a, b) => compareTaskStatusAndPins(a, b)
       || a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt)), [tasks, today]);
 
   const changeOpacity = (value: number) => {
@@ -146,6 +149,7 @@ export default function DesktopWidgetApp() {
                       className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#7c9383] hover:bg-white/65 focus-visible:outline-2 focus-visible:outline-[#718c7d]"
                     >{completed ? <Check size={17 * UI_SCALE} /> : <Circle size={17 * UI_SCALE} strokeWidth={1.7} />}</button>
                     <span className={`min-w-0 flex-1 truncate text-13 ${completed ? 'text-[#aaa99f] line-through' : 'text-[#53534c]'}`}>{task.title}</span>
+                    {task.isPinned && <TaskPinIndicator className="size-3.5 text-[#73766f]" />}
                     {task.priority > 0 && <span aria-label={t('views.widget.priority', { priority: task.priority })} className="mr-1 h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: ['#b7b3a9', '#7C8AA5', '#F59E0B', '#E54D42'][task.priority] }} />}
                   </article>
                 );
@@ -172,16 +176,6 @@ export default function DesktopWidgetApp() {
         </footer>
         {error && <p role="status" className="m-0 px-5 pb-3 text-11 text-[#a86860]">{error}</p>}
       </section>
-      <style>{`
-        :root { background: transparent !important; }
-        html, body, #root { min-width: 320px; min-height: 100%; margin: 0; background: transparent !important; }
-        :root { --widget-opacity: .86; }
-        .desktop-widget-panel { background: rgba(248, 247, 241, var(--widget-opacity, .86)); }
-        @media (prefers-color-scheme: dark) {
-          .desktop-widget-panel { background: rgba(37, 39, 38, var(--widget-opacity, .86)); border-color: rgba(255,255,255,.1); }
-          .desktop-widget-shell { color: #e7e6df; }
-        }
-      `}</style>
     </main>
   );
 }

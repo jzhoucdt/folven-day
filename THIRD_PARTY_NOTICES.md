@@ -157,6 +157,7 @@ Apache Cordova © 2015–2020 The Apache Software Foundation. This product inclu
 | Component | Scope / Purpose | Version | SPDX License | Source |
 |---|---|---|---|---|
 | `lucide-react` icons | Bundled UI icons, including portions derived from Feather | `0.546.0` | ISC (Lucide), MIT (Feather portions) | [Lucide license](https://github.com/lucide-icons/lucide/blob/0.546.0/LICENSE) |
+| `@folven/auth` | Separately licensed first-party authentication helpers | `0.1.0` | MIT | [Folven Auth](https://github.com/jzhoucdt/folven-auth) |
 | `@folven/tokens` | Separately licensed first-party CSS | `0.1.0` | MIT | [Folven Kit](https://github.com/jzhoucdt/folven-kit) |
 
 **Fonts.** The [frontend styles](frontend/src/index.css) and design tokens name locally available fonts such as Inter, Noto Sans SC and JetBrains Mono. The frontend does not bundle font files or request Google Fonts.
@@ -221,13 +222,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 </details>
 
 <details>
-<summary>Feather, frontend packages and Folven design tokens — MIT</summary>
+<summary>Feather, frontend packages and Folven libraries — MIT</summary>
 
 - Feather portions of Lucide — Copyright (c) 2013-2023 Cole Bemis
 - Capacitor (Android, Core and CLI) — Copyright (c) 2017-present Drifty Co.
 - Motion — Copyright (c) 2024 [Motion](https://motion.dev) B.V.
 - React and React DOM — Copyright (c) Meta Platforms, Inc. and affiliates.
 - Zustand — Copyright (c) 2019 Paul Henschel
+- Folven Auth — Copyright (c) 2026 jzhoucdt
 - Folven design tokens — Copyright (c) 2026 Zheyue (Nanjing) Technology Co., Ltd.
 
 ```text

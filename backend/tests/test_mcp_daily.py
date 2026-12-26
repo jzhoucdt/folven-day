@@ -187,6 +187,36 @@ async def test_daily_task_crud_and_status_tools(daily_mcp):
 
 
 @pytest.mark.asyncio
+async def test_daily_mcp_task_pin_fields(daily_mcp):
+    call, _, _ = daily_mcp
+    regular = await call("daily_create_task", title="Regular task")
+    pinned = await call("daily_create_task", title="Pinned task", is_pinned=True)
+    assert regular["is_pinned"] is False
+    assert pinned["is_pinned"] is True
+
+    updated = await call("daily_update_task", task_id=pinned["id"], title="Updated pinned task")
+    assert updated["is_pinned"] is True
+    assert (await call("daily_get_task", task_id=pinned["id"]))["is_pinned"] is True
+    items = (await call("daily_list_tasks"))["tasks"]
+    assert {item["id"]: item["is_pinned"] for item in items} == {regular["id"]: False, pinned["id"]: True}
+
+    unpinned = await call("daily_update_task", task_id=pinned["id"], is_pinned=False)
+    assert unpinned["is_pinned"] is False
+    batch = await call(
+        "daily_batch_create_tasks", idempotency_key="batch-create:pinned",
+        items=[{"title": "Batch pinned", "is_pinned": True}],
+    )
+    (created,) = batch["created"]
+    assert created["is_pinned"] is True
+    batch = await call(
+        "daily_batch_update_tasks", idempotency_key="batch-update:unpin",
+        items=[{"task_id": created["id"], "is_pinned": False}],
+    )
+    (updated,) = batch["updated"]
+    assert updated["is_pinned"] is False
+
+
+@pytest.mark.asyncio
 async def test_daily_batch_create_tasks_persists_one_sync_batch(daily_mcp, sync_broadcast):
     call, factory, user_id = daily_mcp
     result = await call(

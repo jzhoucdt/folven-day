@@ -498,7 +498,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     <ErrorBoundary key={activeTab} scope="tab" tabLabel={activeTabItem ? t(activeTabItem.labelKey) : undefined}>
       {isTaskWorkspace && <TaskWorkspaceLayout viewport={taskViewport} selectedTaskId={selectedTask?.id ?? null} detail={taskDetail}>
         <TasksView tasks={activeTab === 'filters' ? tasks : visibleTasks} activeList={activeTab === 'filters' ? 'filter' : activeFilter ? 'filter' : activeList} selectedTaskId={selectedTaskId} onSelectTask={setSelectedTaskId}
-          onToggleTask={data.toggleTask} onAddTask={handleAddTask} onRescheduleTask={data.rescheduleTasks}
+          onToggleTask={data.toggleTask} onSetTaskPinned={(id, isPinned) => data.updateTask(id, { isPinned })} onAddTask={handleAddTask} onRescheduleTask={data.rescheduleTasks}
           tagColors={tagColors} tagLabels={tagLabels} customLists={customLists} quickAddRequest={quickAdd.request} initialSchedule={quickAdd.schedule}
           onQuickAddHandled={clearQuickAdd} scopedProjectIds={projectScope ?? undefined}
           customFilters={filters} activeFilterId={activeTab === 'filters' ? undefined : activeFilter?.id} onSelectFilter={selectList}
