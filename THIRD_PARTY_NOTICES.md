@@ -157,7 +157,8 @@ Apache Cordova © 2015–2020 The Apache Software Foundation. This product inclu
 | Component | Scope / Purpose | Version | SPDX License | Source |
 |---|---|---|---|---|
 | `lucide-react` icons | Bundled UI icons, including portions derived from Feather | `0.546.0` | ISC (Lucide), MIT (Feather portions) | [Lucide license](https://github.com/lucide-icons/lucide/blob/0.546.0/LICENSE) |
-| Folven design tokens | Separately licensed first-party CSS | `1.0.0` | MIT | [folven-tokens.css](frontend/src/styles/folven-tokens.css) |
+| `@folven/auth` | Separately licensed first-party authentication helpers | `0.1.0` | MIT | [Folven Auth](https://github.com/jzhoucdt/folven-auth) |
+| `@folven/tokens` | Separately licensed first-party CSS | `0.1.0` | MIT | [Folven Kit](https://github.com/jzhoucdt/folven-kit) |
 
 **Fonts.** The [frontend styles](frontend/src/index.css) and design tokens name locally available fonts such as Inter, Noto Sans SC and JetBrains Mono. The frontend does not bundle font files or request Google Fonts.
 
@@ -166,6 +167,36 @@ Apache Cordova © 2015–2020 The Apache Software Foundation. This product inclu
 ## License Compatibility & Attribution Notes / 许可证兼容性与致谢说明
 
 **Upstream licenses.** Folven Day’s AGPL-3.0 license does not replace third-party licenses. When redistributing a build, retain the applicable copyright, license and NOTICE files for its components, including bundled libraries.
+
+<details>
+<summary>pillow-avif-plugin — BSD-2-Clause</summary>
+
+```text
+Copyright (c) 2021, Frankie Dintino. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+</details>
 
 <details>
 <summary>Lucide — ISC</summary>
@@ -191,13 +222,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 </details>
 
 <details>
-<summary>Feather, frontend packages and Folven design tokens — MIT</summary>
+<summary>Feather, frontend packages and Folven libraries — MIT</summary>
 
 - Feather portions of Lucide — Copyright (c) 2013-2023 Cole Bemis
 - Capacitor (Android, Core and CLI) — Copyright (c) 2017-present Drifty Co.
 - Motion — Copyright (c) 2024 [Motion](https://motion.dev) B.V.
 - React and React DOM — Copyright (c) Meta Platforms, Inc. and affiliates.
 - Zustand — Copyright (c) 2019 Paul Henschel
+- Folven Auth — Copyright (c) 2026 jzhoucdt
 - Folven design tokens — Copyright (c) 2026 Zheyue (Nanjing) Technology Co., Ltd.
 
 ```text

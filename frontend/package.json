@@ -1,6 +1,6 @@
 {
   "name": "dailyos-frontend",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,6 +11,8 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build",
+    "check:cnipa": "folven-guard cnipa .. --ignore src-tauri/gen --ignore src-tauri/target-diag --ignore .venv --ignore __pycache__",
+    "check:csp": "folven-guard csp dist-tauri",
     "check:reminder-css": "node scripts/check-reminder-css.mjs",
     "check:legacy-css": "node scripts/check-legacy-css.mjs",
     "preview": "vite preview"
@@ -18,16 +20,23 @@
   "dependencies": {
     "@capacitor/android": "6.2.4",
     "@capacitor/core": "6.2.4",
+    "@folven/auth": "https://github.com/jzhoucdt/folven-auth/releases/download/v0.1.0/folven-auth-0.1.0.tgz",
+    "@folven/desktop-updater": "https://github.com/jzhoucdt/folven-kit/releases/download/v0.1.0/folven-desktop-updater-0.1.0.tgz",
+    "@folven/tokens": "https://github.com/jzhoucdt/folven-kit/releases/download/v0.1.0/folven-tokens-0.1.0.tgz",
+    "@js-temporal/polyfill": "^0.5.1",
     "dexie": "^4.2.1",
     "lucide-react": "^0.546.0",
+    "lunar-typescript": "^1.8.8",
     "motion": "^12.23.24",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "uuid": "^13.0.2",
     "zustand": "^5.0.8"
   },
   "devDependencies": {
     "@capacitor/cli": "6.2.4",
     "@csstools/postcss-cascade-layers": "^6.0.2",
+    "@folven/guard": "https://github.com/jzhoucdt/folven-kit/releases/download/v0.1.0/folven-guard-0.1.0.tgz",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22.14.0",

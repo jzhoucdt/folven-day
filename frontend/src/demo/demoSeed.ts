@@ -185,7 +185,7 @@ export function createDemoSeed(locale: ResolvedLocale, now = new Date()): DemoSe
         ...owned(taskId(key), completedAt ?? undefined),
         title: localize(title), projectId: project ? projectId(project) : null,
         priority: priority ?? 0, tagIds: tags?.map(tagId) ?? [], content: description ? localize(description) : null,
-        sortOrder, status: completed ? 'completed' : 'todo', isAllDay: day !== undefined && !block,
+        sortOrder, status: completed ? 'completed' : 'todo', isAllDay: day !== undefined && !block, isPinned: false,
         startAt, endAt: block && day !== undefined ? at(day, block[1]).toISOString() : null,
         dueAt: day !== undefined ? startAt ?? at(day).toISOString() : null, completedAt, timezone, rrule: null,
         reminderOffsets: [],

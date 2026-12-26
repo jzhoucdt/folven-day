@@ -38,6 +38,7 @@ export interface Task {
   description: string;
   completed: boolean;
   status?: 'todo' | 'completed' | 'abandoned';
+  isPinned?: boolean;
   priority: Priority;
   listId: string;
   dueDate: string; // e.g., '2026-12-02'

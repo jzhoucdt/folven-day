@@ -914,7 +914,7 @@ def test_sync_completion_advances_recurring_task_once(tmp_path, schedule, next_s
         task = {
             "client_mutation_id": str(uuid4()), "entity_type": "task", "entity_id": task_id,
             "op": "upsert", "payload": {
-                "title": "Repeat", **schedule, "reminder_offsets_json": reminders,
+                "title": "Repeat", **schedule, "reminder_offsets_json": reminders, "is_pinned": True,
                 "rrule_json": {"freq": "daily", "count": 2, "until": "2026-12-02"}, "timezone": "UTC",
             },
         }
@@ -933,9 +933,157 @@ def test_sync_completion_advances_recurring_task_once(tmp_path, schedule, next_s
         assert changes[0]["payload"]["status"] == "completed"
         successor = changes[1]["payload"]
         assert successor["status"] == "todo"
+        assert successor["is_pinned"] is True
         assert {key: successor[key] for key in next_schedule} == next_schedule
         assert successor["reminder_offsets_json"] == reminders
         assert successor["rrule_json"]["count"] == 1
+
+
+@pytest.mark.parametrize("client_handles_recurrence", [False, True])
+def test_offline_recurring_tasks_sync_without_duplicate_tasks_or_subtasks(tmp_path, client_handles_recurrence):
+    with _client(tmp_path) as client:
+        _, headers = _login(client)
+        task_id, subtask_id = uuid4(), uuid4()
+        # Wall clock 01:30 transitions from EDT in October to EST in December.
+        next_id = uuid5(task_id, "2026-12-01T01:30:45.123000-05:00")
+        next_subtask_id = uuid5(next_id, str(subtask_id))
+        yearly_rule = {"freq": "yearly", "bymonth": [12], "bymonthday": 1}
+
+        def mutation(entity_type, entity_id, payload, base_version=0):
+            return {
+                "client_mutation_id": str(uuid4()), "entity_type": entity_type, "entity_id": str(entity_id),
+                "op": "upsert", "payload": payload, "base_version": base_version,
+            }
+
+        def push(mutations):
+            response = client.post("/api/v1/sync/push", json={"mutations": mutations}, headers=headers)
+            assert response.status_code == 200, response.text
+            results = response.json()["results"]
+            assert all(result["status"] == "applied" for result in results), results
+            return results
+
+        original, _ = push([
+            mutation("task", task_id, {
+                "title": "Review", "start_at": "2026-10-01T05:30:45.123Z", "timezone": "America/New_York",
+                "rrule_json": yearly_rule, "is_pinned": True,
+            }),
+            mutation("subtask", subtask_id, {"title": "Read notes", "task_id": str(task_id), "is_completed": True}),
+        ])
+        completion_payload = {"status": "completed", "completed_at": "2026-10-01T09:00:00Z"}
+        if client_handles_recurrence:
+            completion_payload["recurrence_handled"] = True
+        completion = mutation("task", task_id, completion_payload, original["version"])
+        offline_occurrence = [
+            mutation("task", next_id, {
+                "title": "Review locally edited", "start_at": "2026-12-01T06:30:45.123Z",
+                "timezone": "America/New_York", "rrule_json": yearly_rule, "is_pinned": False,
+            }),
+            mutation("subtask", next_subtask_id, {"title": "Read notes", "task_id": str(next_id)}),
+        ]
+        if client_handles_recurrence:
+            push([completion])
+            assert client.get("/api/v1/tasks?status=todo", headers=headers).json() == []
+            push(offline_occurrence)
+        else:
+            push([completion, *offline_occurrence])
+        push([completion, *offline_occurrence])  # Idempotent retry of the full batch.
+
+        (successor,) = client.get("/api/v1/tasks?status=todo", headers=headers).json()
+        assert successor["id"] == str(next_id)
+        assert successor["title"] == "Review locally edited"
+        assert successor["is_pinned"] is False
+        assert successor["rrule_json"] == yearly_rule
+        assert datetime.fromisoformat(successor["start_at"]).replace(tzinfo=UTC) == datetime(
+            2026, 12, 1, 6, 30, 45, 123000, tzinfo=UTC,
+        )
+        task = client.get(f"/api/v1/tasks/{next_id}", headers=headers).json()
+        (child,) = task["subtasks"]
+        assert child["id"] == str(next_subtask_id)
+        assert child["is_completed"] is False
+
+
+def test_task_pin_is_compatible_with_older_api_and_sync_updates(tmp_path):
+    with _client(tmp_path) as client:
+        _, headers = _login(client)
+        path = "/api/v1/tasks"
+        created = client.post(path, headers=headers, json={"title": "Legacy creation"})
+        assert created.status_code == 201
+        task = created.json()
+        assert task["is_pinned"] is False
+
+        path = f"{path}/{task['id']}"
+        pinned = client.patch(path, headers=headers, json={"is_pinned": True})
+        assert pinned.status_code == 200
+        assert pinned.json()["is_pinned"] is True
+        updated = client.patch(path, headers=headers, json={"title": "Legacy API update"})
+        assert updated.status_code == 200
+        assert updated.json()["is_pinned"] is True
+
+        mutation = {
+            "client_mutation_id": str(uuid4()), "entity_type": "task", "entity_id": task["id"],
+            "op": "upsert", "base_version": updated.json()["version"], "payload": {"title": "Legacy sync update"},
+        }
+        response = client.post("/api/v1/sync/push", headers=headers, json={"mutations": [mutation]})
+        assert response.status_code == 200
+        (result,) = response.json()["results"]
+        assert result["status"] == "applied"
+        assert result["entity"]["is_pinned"] is True
+
+        unpin = {
+            **mutation, "client_mutation_id": str(uuid4()), "base_version": result["version"],
+            "payload": {"is_pinned": False},
+        }
+        response = client.post("/api/v1/sync/push", headers=headers, json={"mutations": [unpin]})
+        assert response.status_code == 200
+        (result,) = response.json()["results"]
+        assert result["status"] == "applied"
+        assert result["entity"]["is_pinned"] is False
+        changes = client.get("/api/v1/sync/pull", headers=headers, params={"since_seq": 0}).json()["changes"]
+        assert [change["payload"]["is_pinned"] for change in changes if change["entity_type"] == "task"] == [
+            False, True, True, True, False,
+        ]
+
+
+@pytest.mark.parametrize("legacy_successor", [False, True])
+def test_undated_recurring_task_deduplicates_distinct_completion_times(tmp_path, legacy_successor):
+    with _client(tmp_path) as client:
+        _, headers = _login(client)
+        path = "/api/v1/tasks"
+        rule = {"freq": "daily"}
+        original = client.post(path, headers=headers, json={"title": "Undated", "rrule_json": rule}).json()
+        task_id = UUID(original["id"])
+        dated_id = uuid5(task_id, "2026-10-02T09:00:00+00:00")
+        stable_id = uuid5(task_id, "dailyos:undated-recurrence")
+        expected_id = dated_id if legacy_successor else stable_id
+
+        def mutation(entity_id, payload, base_version=None):
+            return {
+                "client_mutation_id": str(uuid4()), "entity_type": "task", "entity_id": str(entity_id),
+                "op": "upsert", "payload": payload, "base_version": base_version,
+            }
+
+        def push(mutations):
+            response = client.post("/api/v1/sync/push", json={"mutations": mutations}, headers=headers)
+            assert response.status_code == 200, response.text
+            return [result["status"] for result in response.json()["results"]]
+
+        if legacy_successor:
+            assert push([mutation(dated_id, {
+                "title": "Old successor", "due_at": "2026-10-02T09:00:00Z", "rrule_json": rule,
+            })]) == ["applied"]
+        assert push([mutation(task_id, {
+            "status": "completed", "completed_at": "2026-10-01T09:00:00Z",
+        }, original["version"])]) == ["applied"]
+        if not legacy_successor:
+            assert push([
+                mutation(stable_id, {"title": "Undated", "due_at": "2026-10-02T10:00:00Z", "rrule_json": rule}),
+                mutation(task_id, {
+                    "status": "completed", "completed_at": "2026-10-01T10:00:00Z", "recurrence_handled": True,
+                }, original["version"]),
+            ]) == ["conflict", "conflict"]
+        (successor,) = client.get(f"{path}?status=todo", headers=headers).json()
+        assert successor["id"] == str(expected_id)
+        assert datetime.fromisoformat(successor["due_at"]).replace(tzinfo=UTC) == datetime(2026, 10, 2, 9, tzinfo=UTC)
 
 
 def test_sync_completion_keeps_existing_due_based_recurrence_successor(tmp_path):
@@ -1236,3 +1384,177 @@ def test_sync_push_rejects_cross_tenant_entity_id_collision(tmp_path):
         snapshot_b = client.get("/api/v1/sync/snapshot", headers=headers_b).json()["entities"]
         assert [row["note"] for row in snapshot_b["habit_checkin"]] == ["tenant-b-secret"]
         assert [row["title"] for row in snapshot_b["task"]] == ["Tenant B Task"]
+
+
+def test_acquire_user_sync_lock_caches_postgresql_lock_per_transaction():
+    import asyncio
+    from types import SimpleNamespace
+    from app.services.sync_engine import acquire_user_sync_lock
+
+    executed: list[tuple[str, dict]] = []
+    state = {"tx": None}
+
+    class FakeSession:
+        def __init__(self) -> None:
+            self.info: dict = {}
+            self.sync_session = SimpleNamespace(get_transaction=lambda: state["tx"])
+
+        def get_bind(self):
+            return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        def in_transaction(self) -> bool:
+            return state["tx"] is not None
+
+        async def execute(self, statement, params=None):
+            if state["tx"] is None:
+                state["tx"] = object()
+            executed.append((str(statement), dict(params or {})))
+
+    async def run():
+        session = FakeSession()
+        user_a, user_b = uuid4(), uuid4()
+
+        # Multiple calls for the same user in one transaction execute pg_advisory_xact_lock once.
+        await acquire_user_sync_lock(session, user_a)
+        await acquire_user_sync_lock(session, user_a)
+        await acquire_user_sync_lock(session, user_a)
+        assert len(executed) == 1
+        assert "pg_advisory_xact_lock" in executed[0][0]
+        assert executed[0][1] == {"user_id": str(user_a)}
+
+        # A different user_id in the same transaction acquires its own lock once.
+        await acquire_user_sync_lock(session, user_b)
+        await acquire_user_sync_lock(session, user_b)
+        assert len(executed) == 2
+        assert executed[1][1] == {"user_id": str(user_b)}
+
+        # A new transaction re-acquires the lock for user_a.
+        state["tx"] = object()
+        await acquire_user_sync_lock(session, user_a)
+        await acquire_user_sync_lock(session, user_a)
+        assert len(executed) == 3
+        assert executed[2][1] == {"user_id": str(user_a)}
+
+    asyncio.run(run())
+
+
+def test_sync_push_batch_query_count_is_bounded(tmp_path):
+    from sqlalchemy import event
+
+    def count_sync_queries(statements: list[str]) -> list[str]:
+        return [
+            stmt for stmt in statements
+            if not stmt.lstrip().startswith((
+                "SELECT users.",
+                "SELECT device_sessions.",
+                "UPDATE device_sessions",
+            ))
+        ]
+
+    with _client(tmp_path) as client:
+        _, headers = _login(client)
+        tag = client.post("/api/v1/tags", json={"name": "BatchTag"}, headers=headers).json()
+
+        queries: list[str] = []
+        sync_engine = client.app.state.session_factory.kw["bind"].sync_engine
+
+        @event.listens_for(sync_engine, "before_cursor_execute")
+        def record_query(_conn, _cursor, statement, _parameters, _context, _executemany):
+            queries.append(statement)
+
+        # 1. 100 plain task upserts: <= 10 sync SQL queries.
+        plain_mutations = [
+            {
+                "client_mutation_id": str(uuid4()),
+                "entity_type": "task",
+                "entity_id": str(uuid4()),
+                "op": "upsert",
+                "base_version": 0,
+                "payload": {"title": f"Plain task {i}"},
+            }
+            for i in range(100)
+        ]
+        queries.clear()
+        plain_resp = client.post("/api/v1/sync/push", json={"mutations": plain_mutations}, headers=headers)
+        assert plain_resp.status_code == 200, plain_resp.text
+        plain_sync_queries = count_sync_queries(queries)
+        assert len(plain_sync_queries) <= 10, f"Expected <= 10 sync queries, got {len(plain_sync_queries)}"
+        plain_results = plain_resp.json()["results"]
+        assert len(plain_results) == 100
+        assert all(result["status"] == "applied" for result in plain_results)
+        seqs = [result["seq"] for result in plain_results]
+        assert seqs == sorted(seqs) and len(set(seqs)) == 100
+
+        # 2. 100 idempotent replays: <= 5 sync SQL queries and exact result equality.
+        queries.clear()
+        replay_resp = client.post("/api/v1/sync/push", json={"mutations": plain_mutations}, headers=headers)
+        assert replay_resp.status_code == 200, replay_resp.text
+        replay_sync_queries = count_sync_queries(queries)
+        assert len(replay_sync_queries) <= 5, f"Expected <= 5 sync queries, got {len(replay_sync_queries)}"
+        assert replay_resp.json()["results"] == plain_results
+
+        # 3. 100 tagged task upserts: <= 12 sync SQL queries.
+        tagged_mutations = [
+            {
+                "client_mutation_id": str(uuid4()),
+                "entity_type": "task",
+                "entity_id": str(uuid4()),
+                "op": "upsert",
+                "base_version": 0,
+                "payload": {"title": f"Tagged task {i}", "tag_ids_json": [tag["id"]]},
+            }
+            for i in range(100)
+        ]
+        queries.clear()
+        tagged_resp = client.post("/api/v1/sync/push", json={"mutations": tagged_mutations}, headers=headers)
+        assert tagged_resp.status_code == 200, tagged_resp.text
+        tagged_sync_queries = count_sync_queries(queries)
+        assert len(tagged_sync_queries) <= 12, f"Expected <= 12 sync queries, got {len(tagged_sync_queries)}"
+        tagged_results = tagged_resp.json()["results"]
+        assert all(
+            result["status"] == "applied" and result["entity"]["tag_ids_json"] == [tag["id"]]
+            for result in tagged_results
+        )
+
+        # 4. Same-batch tag create -> task uses tag -> tag delete -> task drops deleted tag.
+        ephemeral_tag_id = str(uuid4())
+        mixed_mutations = [
+            {
+                "client_mutation_id": str(uuid4()),
+                "entity_type": "tag",
+                "entity_id": ephemeral_tag_id,
+                "op": "upsert",
+                "base_version": 0,
+                "payload": {"name": "Ephemeral"},
+            },
+            {
+                "client_mutation_id": str(uuid4()),
+                "entity_type": "task",
+                "entity_id": str(uuid4()),
+                "op": "upsert",
+                "base_version": 0,
+                "payload": {"title": "Uses new tag", "tag_ids_json": [ephemeral_tag_id]},
+            },
+            {
+                "client_mutation_id": str(uuid4()),
+                "entity_type": "tag",
+                "entity_id": ephemeral_tag_id,
+                "op": "delete",
+                "base_version": 1,
+                "payload": {},
+            },
+            {
+                "client_mutation_id": str(uuid4()),
+                "entity_type": "task",
+                "entity_id": str(uuid4()),
+                "op": "upsert",
+                "base_version": 0,
+                "payload": {"title": "Uses deleted tag", "tag_ids_json": [ephemeral_tag_id]},
+            },
+        ]
+        mixed_resp = client.post("/api/v1/sync/push", json={"mutations": mixed_mutations}, headers=headers)
+        assert mixed_resp.status_code == 200, mixed_resp.text
+        mixed_results = mixed_resp.json()["results"]
+        assert [result["status"] for result in mixed_results] == ["applied", "applied", "applied", "applied"]
+        assert mixed_results[1]["entity"]["tag_ids_json"] == [ephemeral_tag_id]
+        assert mixed_results[3]["entity"]["tag_ids_json"] == []

@@ -1,4 +1,7 @@
+import { v5 as uuid5 } from 'uuid';
+import { nextTaskOccurrence } from '../features/tasks/taskRecurrence';
 import { ApiError, apiClient, isExplicitRevocation, type ApiClient } from '../lib/apiClient';
+import { NetworkGuardError } from '../lib/networkGuard';
 import { createHttpSyncRestriction, createWsSyncRestriction, isCloudRestrictionHttpStatus, type CloudSyncRestriction } from '../lib/serverActionError';
 import { clearNativeSession, enqueueNativeOutboxFlush, isAndroidCapacitor } from '../native/androidBridge';
 import type {
@@ -7,7 +10,7 @@ import type {
 import { db, type DailyOSDB, type OutboxEntry } from './db';
 import { LOCAL_USER_ID } from './localWorkspace';
 import { createLocalSafetyBackup } from './safetyBackup';
-import { decodeEntity, encodeEntity, wireEntityTypes } from './syncWire';
+import { decodeEntity, encodeEntity, wireEntityTypes, withTaskWireDefaults } from './syncWire';
 import { WebSocketClient, type SyncSocketEvent } from './webSocketClient';
 import { isDemoMode } from '../demo/demoMode';
 
@@ -70,6 +73,14 @@ function latestChange(first?: SyncChange, second?: SyncChange): SyncChange | und
   return second && changeVersion(second) >= changeVersion(first) ? second : first;
 }
 
+function resolveChange(local: VersionedEntity | undefined, change: SyncChange): VersionedEntity | undefined {
+  const version = changeVersion(change);
+  if (local && local.version > version) return undefined;
+  if (change.op === 'upsert') return withTaskWireDefaults(change.entityType, change.payload);
+  if (local) return { ...local, version, deletedAt: change.deletedAt };
+  return undefined;
+}
+
 function isResyncRequired(error: unknown): boolean {
   if (!(error instanceof ApiError) || error.status !== 410) return false;
   const body = error.body as { code?: string; detail?: string | { code?: string } } | undefined;
@@ -78,17 +89,19 @@ function isResyncRequired(error: unknown): boolean {
 }
 
 function isRetryable(error: unknown): boolean {
+  if (error instanceof NetworkGuardError) return error.retryable;
+  if (error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError') return false;
   return !(error instanceof ApiError) || error.status >= 500 || [408, 425, 429].includes(error.status);
 }
 
-function toWireMutation({ clientMutationId, entityType, entityId, op, baseVersion, payload, createdAt }: OutboxEntry) {
+function toWireMutation({ clientMutationId, entityType, entityId, op, baseVersion, payload, createdAt, recurrenceHandled }: OutboxEntry) {
   return {
     client_mutation_id: clientMutationId,
     entity_type: wireEntityTypes[entityType] ?? entityType,
     entity_id: entityId,
     op,
     base_version: baseVersion,
-    payload: payload ? encodeEntity(payload) : op === 'delete' ? {} : null,
+    payload: payload ? encodeEntity(recurrenceHandled ? { ...payload, recurrenceHandled } : payload) : op === 'delete' ? {} : null,
     created_at: createdAt,
   };
 }
@@ -122,7 +135,6 @@ export class SyncEngine {
   private backgroundRun?: Promise<void>;
   private runAgain = false;
   private periodicSync?: ReturnType<typeof setInterval>;
-  private initialPull = false;
   private initialSnapshot = false;
 
   constructor(options: SyncEngineOptions = {}) {
@@ -158,7 +170,6 @@ export class SyncEngine {
         void this.syncNativeOutbox();
       });
     }
-    this.initialPull = true;
     this.initialSnapshot = options.hydrateSnapshot === true;
     globalThis.addEventListener?.('online', this.handleOnline);
     globalThis.addEventListener?.('offline', this.socket.stop);
@@ -307,8 +318,12 @@ export class SyncEngine {
     this.assertWorkspace();
     const table = this.db.entityTable(input.entityType);
     const localOnly = this.workspace === '' && !this.api.getAccessToken();
+    const generateRecurrence = input.entityType === 'task' && input.op === 'upsert' &&
+      (input.payload as Partial<SyncEntities['task']>).status === 'completed' &&
+      (!this.api.getAccessToken() || globalThis.navigator?.onLine === false || !this.socketConnected || isDemoMode());
     const clientMutationId = input.clientMutationId ?? crypto.randomUUID();
-    await this.db.transaction('rw', table, this.db.outbox, async () => {
+    const tables = generateRecurrence ? [table, this.db.outbox, this.db.subtasks] : [table, this.db.outbox];
+    await this.db.transaction('rw', tables, async () => {
       this.assertWorkspace();
       const queued = await this.db.outbox.where('clientMutationId').equals(clientMutationId).first();
       if (queued) {
@@ -332,19 +347,26 @@ export class SyncEngine {
       const createdAt = new Date().toISOString();
       const baseVersion = input.baseVersion === undefined ? (existing?.version || null) : input.baseVersion;
 
+      let recurrenceHandled: true | undefined;
       if (input.op === 'upsert') {
-        await table.put({
+        const row = {
           ...existing, ...payload, ...(localOnly ? { userId: LOCAL_USER_ID } : {}), id: input.entityId,
           version: localOnly ? 0 : existing?.version ?? 0, deletedAt: null,
           createdAt: existing?.createdAt ?? input.payload.createdAt ?? createdAt,
           updatedAt: createdAt,
-        } as SyncEntities[T]);
+        } as SyncEntities[T];
+        await table.put(row);
+        const previousTask = existing as SyncEntities['task'] | undefined;
+        if (generateRecurrence && previousTask && !previousTask.deletedAt && previousTask.status !== 'completed') {
+          if (await this.enqueueTaskOccurrence(row as SyncEntities['task'], createdAt)) recurrenceHandled = true;
+        }
       } else if (existing) {
         await table.put({ ...existing, deletedAt: createdAt, updatedAt: createdAt });
       }
       await this.db.outbox.add({
         clientMutationId, entityType: input.entityType, entityId: input.entityId, op: input.op,
         baseVersion, payload, createdAt, status: 'pending', retryCount: 0,
+        ...(recurrenceHandled && { recurrenceHandled }),
       });
     });
     if (!localOnly) {
@@ -352,6 +374,35 @@ export class SyncEngine {
       if (this.api.getAccessToken()) this.schedule(this.debounceMs);
     }
     return clientMutationId;
+  }
+
+  private async enqueueTaskOccurrence(task: SyncEntities['task'], createdAt: string): Promise<boolean> {
+    const next = nextTaskOccurrence(task, task.completedAt ?? createdAt);
+    if (!next) return false;
+    const existing = await this.db.tasks.get(next.id) ??
+      (next.legacyId ? await this.db.tasks.get(next.legacyId) : undefined);
+    if (existing) return existing.userId === task.userId;
+
+    await this.db.tasks.add({ ...next.payload, id: next.id, version: 0, deletedAt: null, createdAt, updatedAt: createdAt });
+    const mutations: OutboxEntry[] = [{
+      clientMutationId: crypto.randomUUID(), entityType: 'task', entityId: next.id, op: 'upsert',
+      baseVersion: null, payload: next.payload, createdAt, status: 'pending', retryCount: 0,
+    }];
+    const subtasks = await this.db.subtasks.where('taskId').equals(task.id).toArray();
+    for (const { id, userId, title, sortOrder, deletedAt } of subtasks) {
+      if (deletedAt || userId !== task.userId) continue;
+      const childId = uuid5(id.toLowerCase(), next.id);
+      if (await this.db.subtasks.get(childId)) continue;
+      const payload = { taskId: next.id, userId, title, sortOrder, isCompleted: false };
+      await this.db.subtasks.add({ ...payload, id: childId, version: 0, deletedAt: null, createdAt, updatedAt: createdAt });
+      mutations.push({
+        clientMutationId: crypto.randomUUID(), entityType: 'subtask', entityId: childId, op: 'upsert',
+        baseVersion: null, payload, createdAt, status: 'pending', retryCount: 0,
+      });
+    }
+    // Send the child first for servers that rely on the deterministic ID without the completion flag.
+    await this.db.outbox.bulkAdd(mutations);
+    return true;
   }
 
   pushOutbox(): Promise<void> {
@@ -570,7 +621,7 @@ export class SyncEngine {
         // Preserve later optimistic patches over the acknowledged server entity.
         const successors = await this.db.outbox.where('[entityType+entityId]')
           .equals([entry.entityType, entry.entityId]).toArray();
-        let optimistic = authoritative.payload as SyncEntities[typeof entry.entityType];
+        let optimistic = withTaskWireDefaults(entry.entityType, authoritative.payload) as SyncEntities[typeof entry.entityType];
         for (const successor of successors) {
           if (successor.op === 'upsert' && successor.payload) {
             optimistic = { ...optimistic, ...successor.payload, version } as SyncEntities[typeof entry.entityType];
@@ -611,24 +662,18 @@ export class SyncEngine {
   }
 
   private async pull(signal?: AbortSignal): Promise<void> {
-    const initialPull = this.initialPull;
-    if (initialPull) await this.db.syncMeta.put({ id: 'sync', lastSeq: 0 });
-    let lastSeq = initialPull ? 0 : (await this.db.syncMeta.get('sync'))?.lastSeq ?? 0;
+    let lastSeq = (await this.db.syncMeta.get('sync'))?.lastSeq ?? 0;
     try {
       for (;;) {
         const page = await this.fetchPage(lastSeq, signal);
         signal?.throwIfAborted();
         await this.commitChanges(page, false);
-        if (!page.hasMore) {
-          if (initialPull) this.initialPull = false;
-          return;
-        }
+        if (!page.hasMore) return;
         lastSeq = page.lastSeq;
       }
     } catch (error) {
       if (!isResyncRequired(error)) throw error;
       await this.pullSnapshot(signal);
-      if (initialPull) this.initialPull = false;
       return;
     }
   }
@@ -665,7 +710,11 @@ export class SyncEngine {
         await createLocalSafetyBackup({ reason: 'pre-snapshot-reconcile', ownerUserId: this.api.getUserId() }, this.db);
       }
     }
-    await this.db.transaction('rw', [this.db.syncMeta, this.db.outbox, ...Object.values(this.db.entityTables)], async () => {
+    const touchedTables = snapshot
+      ? Object.values(this.db.entityTables)
+      : [...new Set(page.changes.map((change) => change.entityType))]
+          .map((entityType) => this.db.entityTable(entityType));
+    await this.db.transaction('rw', [this.db.syncMeta, this.db.outbox, ...touchedTables], async () => {
       if (!snapshot && ((await this.db.syncMeta.get('sync'))?.lastSeq ?? 0) > page.lastSeq) return;
       const protectedEntries = new Map<string, OutboxEntry[]>();
       await this.db.outbox.each((entry) => {
@@ -684,17 +733,59 @@ export class SyncEngine {
             .map((entity) => entity.id));
         }
       }
+      const updatedOutboxEntries = new Map<number, OutboxEntry>();
+      const changesByTable = new Map<SyncEntityType, Map<string, SyncChange[]>>();
       for (const change of page.changes) {
         const key = entityKey(change);
         const entries = protectedEntries.get(key);
         if (entries?.length) {
           for (const entry of entries) {
             const remoteChange = latestChange(entry.remoteChange, change);
-            await this.db.outbox.update(entry.queueId!, { remoteChange });
+            if (remoteChange !== entry.remoteChange) {
+              entry.remoteChange = remoteChange;
+              updatedOutboxEntries.set(entry.queueId!, entry);
+            }
           }
         } else {
-          const local = await this.db.entityTable(change.entityType).get(change.entityId);
-          if (local?.version !== 0) await this.applyChange(change);
+          let byId = changesByTable.get(change.entityType);
+          if (!byId) {
+            byId = new Map();
+            changesByTable.set(change.entityType, byId);
+          }
+          let entityChanges = byId.get(change.entityId);
+          if (!entityChanges) {
+            entityChanges = [];
+            byId.set(change.entityId, entityChanges);
+          }
+          entityChanges.push(change);
+        }
+      }
+      for (const entry of updatedOutboxEntries.values()) {
+        await this.db.outbox.update(entry.queueId!, { remoteChange: entry.remoteChange });
+      }
+      for (const [entityType, byId] of changesByTable) {
+        const table = this.db.entityTable(entityType);
+        const ids = [...byId.keys()];
+        const existingRows = await table.bulkGet(ids);
+        const recordsToPut: SyncEntities[SyncEntityType][] = [];
+        for (let index = 0; index < ids.length; index += 1) {
+          const entityChanges = byId.get(ids[index]!)!;
+          let current: VersionedEntity | undefined = existingRows[index];
+          let dirty = false;
+          for (const change of entityChanges) {
+            if (current?.version === 0) break;
+            const next = resolveChange(current, change);
+            if (next) {
+              current = next;
+              dirty = true;
+            }
+          }
+          if (dirty && current) {
+            recordsToPut.push(current as SyncEntities[SyncEntityType]);
+          }
+        }
+        if (recordsToPut.length > 0) {
+          await table.bulkPut(recordsToPut);
         }
       }
       await this.db.syncMeta.put({ id: 'sync', lastSeq: page.lastSeq });
@@ -704,10 +795,8 @@ export class SyncEngine {
   private async applyChange(change: SyncChange): Promise<void> {
     const table = this.db.entityTable(change.entityType);
     const local = await table.get(change.entityId);
-    const version = changeVersion(change);
-    if (local && local.version > version) return;
-    if (change.op === 'upsert') await table.put(change.payload);
-    else if (local) await table.put({ ...local, version, deletedAt: change.deletedAt });
+    const next = resolveChange(local, change);
+    if (next) await table.put(next as SyncEntities[typeof change.entityType]);
   }
 
   private handleOnline = (): void => {
@@ -797,7 +886,6 @@ export class SyncEngine {
       try {
         await this.refreshSnapshot();
         this.initialSnapshot = false;
-        this.initialPull = false;
       } catch (error) { errors.push(error); }
     }
     if (!this.initialSnapshot) {

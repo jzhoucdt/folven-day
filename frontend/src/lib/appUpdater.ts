@@ -1,9 +1,19 @@
+import {
+  compareSemver as compareSharedSemver,
+  isTrustedReleaseUrl,
+  parseReleaseManifest,
+  parseSemver,
+  resolveAppVersion,
+} from '@folven/desktop-updater';
+import packageJson from '../../package.json';
 import { t } from '../i18n';
 import { isDemoMode } from '../demo/demoMode';
 import { isAndroidCapacitor } from '../native/androidBridge';
 import { isTauri, openTrustedReleaseUrl } from '../native/tauriBridge';
 
-export const APP_VERSION = '1.0.0';
+export { isTrustedReleaseUrl, parseReleaseManifest, probeServerVersion } from '@folven/desktop-updater';
+
+export const APP_VERSION: string = resolveAppVersion(packageJson, packageJson.version);
 
 export type UpdatePlatform = 'windows' | 'android';
 
@@ -20,7 +30,11 @@ export interface ReleaseInfo {
 
 const dismissedKey = 'dailyos-update-dismissed';
 
-// Keep in sync with validate_trusted_release_url in the desktop shell.
+const trustedReleaseUrlOptions = {
+  additionalHosts: ['objects.githubusercontent.com', 'release-assets.githubusercontent.com'],
+};
+
+// Keep in sync with trusted_release_url in the desktop shell.
 const trustedReleasePaths: ReadonlyMap<string, readonly string[]> = new Map([
   ['github.com', ['/jzhoucdt/folven-day/releases', '/jzhoucdt/dailyos/releases']],
   ['objects.githubusercontent.com', []],
@@ -30,24 +44,19 @@ const trustedReleasePaths: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 function parseTrustedReleaseUrl(value: string): URL | null {
-  const authority = /^https:\/\/([^/?#]+)/i.exec(value)?.[1]?.toLowerCase();
-  if (!authority || /[\s\x00-\x1f\x7f\\#]/.test(value)) return null;
+  if (!isTrustedReleaseUrl(value, trustedReleaseUrlOptions)) return null;
 
-  try {
-    const url = new URL(value);
-    if (authority !== url.hostname && authority !== `${url.hostname}:443`) return null;
-    if (url.port || url.hash || (url.hostname === 'github.com' && url.search) || /%(?:2f|5c)/i.test(url.pathname)) return null;
+  const url = new URL(value);
+  const path = url.pathname.toLowerCase();
+  const allowedPaths = trustedReleasePaths.get(url.hostname);
+  if (!allowedPaths || path.includes('%2e')) return null;
+  if (allowedPaths.length === 0) return url;
 
-    const gitHost = url.hostname === 'github.com';
-    const path = gitHost ? url.pathname.toLowerCase() : url.pathname;
-    const allowedPaths = trustedReleasePaths.get(url.hostname);
-    const allowed = allowedPaths !== undefined && (allowedPaths.length === 0
-      ? path.startsWith('/')
-      : allowedPaths.some((prefix) => path === prefix || path.startsWith(`${prefix}/`)));
-    return allowed ? url : null;
-  } catch {
-    return null;
-  }
+  const gitHost = url.hostname === 'github.com';
+  if (!gitHost && path.includes('..')) return null;
+  return allowedPaths.some((prefix) => path.startsWith(`${prefix}/`) || (gitHost && path === prefix))
+    ? url
+    : null;
 }
 
 /** 'windows' inside the Tauri desktop shell, 'android' inside Capacitor, null in a plain browser. */
@@ -59,12 +68,25 @@ export function detectUpdatePlatform(): UpdatePlatform | null {
   return null;
 }
 
+/** Returns the numeric version core accepted by both DailyOS and the shared updater. */
+export function parseUpdateVersionCore(value: string | null): string | null {
+  const version = parseSemver(value?.trim().split(/[-+]/, 1)[0]);
+  if (!version) return null;
+  const parts = [version.major, version.minor, version.patch];
+  return parts.every((part) => Number.isSafeInteger(Number(part))) ? parts.join('.') : null;
+}
+
 /** Returns <0 when a<b, 0 when equal, >0 when a>b. Ignores a leading "v" and any pre-release/build suffix. */
 export function compareSemver(a: string, b: string): number {
-  const parse = (value: string) => value.trim().replace(/^v/i, '').split(/[-+]/)[0]!.split('.')
+  const leftCore = parseUpdateVersionCore(a);
+  const rightCore = parseUpdateVersionCore(b);
+  if (leftCore && rightCore) return compareSharedSemver(leftCore, rightCore);
+
+  // Keep the historical numeric comparison for extra components and other loose version strings.
+  const parseLegacy = (value: string) => value.trim().replace(/^v/i, '').split(/[-+]/)[0]!.split('.')
     .map((part) => Number.parseInt(part, 10) || 0);
-  const left = parse(a);
-  const right = parse(b);
+  const left = parseLegacy(a);
+  const right = parseLegacy(b);
   for (let index = 0; index < Math.max(left.length, right.length, 3); index += 1) {
     const diff = (left[index] ?? 0) - (right[index] ?? 0);
     if (diff !== 0) return diff < 0 ? -1 : 1;
@@ -85,15 +107,27 @@ export function parseReleaseInfo(value: unknown, platform: UpdatePlatform): Rele
   const force = typeof release.is_mandatory === 'boolean' ? release.is_mandatory : release.force;
   const minServerVersion = typeof release.min_server_version === 'string' ? release.min_server_version
     : typeof release.minServerVersion === 'string' ? release.minServerVersion : undefined;
+  const fields = {
+    version,
+    notes: typeof notes === 'string' ? notes : undefined,
+    pub_date: typeof publishedAt === 'string' ? publishedAt : undefined,
+    url: release.download_url,
+    sha256: typeof release.sha256 === 'string' ? release.sha256 : undefined,
+    min_server_version: minServerVersion || undefined,
+  };
+  const parsed = parseReleaseManifest(fields, trustedReleaseUrlOptions);
+  // Keep the API's original version strings and permissive fields for legacy responses.
+  const manifest = parsed?.url !== undefined && parsed.version === fields.version
+    && parsed.min_server_version === fields.min_server_version ? parsed : fields;
   return {
     platform: typeof release.platform === 'string' ? release.platform : platform,
-    version,
-    notes: typeof notes === 'string' ? notes : '',
-    published_at: typeof publishedAt === 'string' ? publishedAt : '',
-    download_url: release.download_url,
-    ...(typeof release.sha256 === 'string' ? { sha256: release.sha256 } : {}),
+    version: manifest.version,
+    notes: manifest.notes ?? '',
+    published_at: manifest.pub_date ?? '',
+    download_url: manifest.url,
+    ...(manifest.sha256 !== undefined ? { sha256: manifest.sha256 } : {}),
     ...(typeof force === 'boolean' ? { force } : {}),
-    ...(minServerVersion ? { min_server_version: minServerVersion } : {}),
+    ...(manifest.min_server_version ? { min_server_version: manifest.min_server_version } : {}),
   };
 }
 

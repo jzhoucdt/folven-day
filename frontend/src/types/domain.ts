@@ -91,6 +91,7 @@ export interface Task extends UserOwnedEntity {
   priority: TaskPriority;
   status: TaskStatus;
   isAllDay: boolean;
+  isPinned?: boolean;
   startAt: string | null;
   endAt: string | null;
   dueAt: string | null;

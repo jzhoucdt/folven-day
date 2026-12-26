@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEntities } from '../../runtime';
 import { localDateTime, timezone } from '../tasks/taskData';
+import { compareTaskStatusAndPins } from '../tasks/taskPinning';
+import { TaskPinIndicator } from '../../components/TaskPin';
 import { calendarDay, calendarOffset, type CalendarBlock } from './calendarData';
 import { DEFAULT_CALENDAR_OPACITY, getBlockTextColors } from '../../utils/colorUtils';
 import { calendarEventStyle } from './calendarPalettes';
@@ -61,7 +63,7 @@ export function TimelineGanttView({ anchorOffset, byDay, now, isDark, isMobile, 
     }
     return [...byProject.values()]
       .sort((a, b) => a.order - b.order)
-      .map((group) => ({ ...group, items: group.items.sort((a, b) => a.start - b.start || a.end - b.end) }));
+      .map((group) => ({ ...group, items: group.items.sort((a, b) => compareTaskStatusAndPins(a.task, b.task) || a.start - b.start || a.end - b.end) }));
   }, [tasks, projects, anchorOffset, last, t]);
 
   const gridLines = { backgroundImage: `linear-gradient(to right, ${isDark ? '#181A20' : '#F2F2F4'} 1px, transparent 1px)`, backgroundSize: `${colWidth}px 100%` };
@@ -105,7 +107,8 @@ export function TimelineGanttView({ anchorOffset, byDay, now, isDark, isMobile, 
                     <button type="button" onClick={() => onOpenTask(task.id)}
                       className="calendar-week-header calendar-event-title sticky left-0 z-10 h-full shrink-0 px-3 text-left"
                       style={{ width: labelWidth, ...calendarEventStyle(colors) }}>
-                      {completed && <Check className="mr-1 inline-block size-3" aria-label={t('tasks.completed')} />}{task.title}
+                      {completed && <Check className="mr-1 inline-block size-3" aria-label={t('tasks.completed')} />}
+                      {task.isPinned && <TaskPinIndicator className="mr-1 inline-block size-3" />}{task.title}
                     </button>
                     <div className="relative h-full shrink-0" style={{ width: colWidth * DAYS, ...gridLines }}>
                       <button type="button" onClick={() => onOpenTask(task.id)} title={task.title}

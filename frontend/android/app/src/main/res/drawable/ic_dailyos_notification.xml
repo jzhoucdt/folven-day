@@ -1,12 +1,16 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <!-- Direction K · Folven Day 3-bar monochrome notification mark -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M5,5H11C15.6,5 18,7.8 18,12S15.6,19 11,19H5C4.45,19 4,18.55 4,18V6C4,5.45 4.45,5 5,5ZM7,8V16H11C13.7,16 15,14.55 15,12S13.7,8 11,8H7Z" />
+        android:pathData="M56,48 H148 A4,4 0 0,1 152,52 V76 A4,4 0 0,1 148,80 H56 A4,4 0 0,1 52,76 V52 A4,4 0 0,1 56,48 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M9.3,10H11.7A0.8,0.8 0,0 1,11.7 11.6H9.3A0.8,0.8 0,0 1,9.3 10ZM9.3,12.4H10.7A0.8,0.8 0,0 1,10.7 14H9.3A0.8,0.8 0,0 1,9.3 12.4ZM20.5,4A1.5,1.5 0,1 1,20.5 7A1.5,1.5 0,1 1,20.5 4Z" />
+        android:pathData="M104,112 H200 A4,4 0 0,1 204,116 V140 A4,4 0 0,1 200,144 H104 A4,4 0 0,1 100,140 V116 A4,4 0 0,1 104,112 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M56,176 H154 A4,4 0 0,1 158,180 V204 A4,4 0 0,1 154,208 H56 A4,4 0 0,1 52,204 V180 A4,4 0 0,1 56,176 Z" />
 </vector>

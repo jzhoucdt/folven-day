@@ -31,4 +31,14 @@ Use the Compose stack for integrated testing and the demo seed for sample worksp
 - For MCP changes, run the registry and authorization tests. Update the public tool list when a tool contract changes. [MCP setup](docs/mcp-setup.md)
 - For suspected security issues, follow the private disclosure process. [Security policy](SECURITY.md)
 
-DailyOS is licensed under GNU AGPL-3.0. By submitting a contribution, you agree to license it under the project's license. Include only code and assets that you have the right to contribute. [License](LICENSE)
+## Contributor License Agreement (CLA)
+
+All contributors are required to sign the [Contributor License Agreement (CLA)](CLA.md) before their first Pull Request can be merged. You retain copyright to your original contributions while granting **Zheyue (Nanjing) Technology Co., Ltd.** (折跃（南京）科技有限公司) the license rights needed to maintain and distribute the project.
+
+When you open your first Pull Request, the **CLA Assistant** bot will leave a comment guiding you to sign electronically by replying:
+
+```text
+I have read the CLA Document and I hereby sign the CLA
+```
+
+Folven Day (DailyOS) is licensed under GNU AGPL-3.0. Include only code and assets that you have the right to contribute. [License](LICENSE) · [CLA](CLA.md)

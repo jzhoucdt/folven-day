@@ -1,7 +1,7 @@
 const wireFields: Record<string, string> = {
   tagIds: 'tag_ids_json', reminderOffsets: 'reminder_offsets_json', rrule: 'rrule_json',
   query: 'query_json', frequency: 'frequency_json', isAllDay: 'is_all_day',
-  isCompleted: 'is_completed', habitId: 'habit_id', checkinDate: 'checkin_date',
+  isCompleted: 'is_completed', isPinned: 'is_pinned', habitId: 'habit_id', checkinDate: 'checkin_date',
   taskId: 'task_id', userId: 'user_id', projectId: 'project_id', parentId: 'parent_id',
   colorHex: 'color_hex', sortOrder: 'sort_order', deletedAt: 'deleted_at',
   createdAt: 'created_at', updatedAt: 'updated_at', completedAt: 'completed_at',
@@ -32,4 +32,17 @@ export function encodeEntity(value: unknown): unknown {
 
 export function decodeEntity(value: unknown): unknown {
   return convertFields(value, domainFields, (key) => key.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase()));
+}
+
+export function withTaskWireDefaults<T extends object>(entityType: string | undefined, row: T): T {
+  if (entityType !== 'task') return row;
+  const task = { isPinned: false, ...row } as T & Record<string, unknown>;
+  // SQLite serializes UTC task timestamps without their offset. Keep calendar placement independent of the device zone.
+  for (const field of ['startAt', 'endAt', 'dueAt', 'completedAt']) {
+    const value = task[field];
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(value)) {
+      (task as Record<string, unknown>)[field] = value.replace(' ', 'T') + 'Z';
+    }
+  }
+  return task;
 }

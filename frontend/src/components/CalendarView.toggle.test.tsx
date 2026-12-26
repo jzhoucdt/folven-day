@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '../types/domain';
 import { currentDate, toIso } from '../features/tasks/taskData';
+import { useI18nStore } from '../i18n';
 
 const mocks = vi.hoisted(() => ({
   tasks: [] as unknown[],
@@ -35,13 +36,15 @@ describe('CalendarView timeline cards', () => {
   const onOpenTask = vi.fn();
   const onToggleTask = vi.fn(async () => {});
 
-  async function mount(status: Task['status'], { withToggle = true, isMobile = false } = {}) {
-    mocks.tasks = [task('t1', status)];
+  async function mountTasks(tasks: Task[], { withToggle = true, isMobile = false } = {}) {
+    mocks.tasks = tasks;
     await act(async () => root.render(
       <CalendarView isDark={false} isMobile={isMobile} onCreateTask={() => {}} onOpenTask={onOpenTask}
         onToggleTask={withToggle ? onToggleTask : undefined} />,
     ));
   }
+  const mount = (status: Task['status'], options?: { withToggle?: boolean; isMobile?: boolean }) =>
+    mountTasks([task('t1', status)], options);
   const card = () => container.querySelector<HTMLElement>('[data-task-id="t1"]')!;
   const toggle = () => card().querySelector<HTMLButtonElement>('[data-complete-toggle]');
 
@@ -57,6 +60,36 @@ describe('CalendarView timeline cards', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    useI18nStore.getState().setLanguage('system');
+  });
+
+  it.each([
+    { layout: 'Week view', selector: '.calendar-all-day-chip', visible: 4 },
+    { layout: 'Day view', selector: '.calendar-all-day-chip', visible: 4 },
+    { layout: 'Month view', selector: '.calendar-event-inline', visible: 3 },
+  ])('puts pinned all-day tasks first in $layout and labels the pin icon', async ({ layout, selector, visible }) => {
+    useI18nStore.getState().setLanguage('en-US');
+    const allDay = { isAllDay: true, startAt: currentDate(), endAt: currentDate(), dueAt: currentDate() };
+    await mountTasks([
+      { ...task('Regular first', 'todo'), ...allDay },
+      { ...task('Closed pin', 'completed'), ...allDay, isPinned: true },
+      { ...task('Pinned first', 'todo'), ...allDay, isPinned: true },
+      { ...task('Regular second', 'todo'), ...allDay, isPinned: false },
+    ]);
+    if (layout !== 'Week view') {
+      const menu = [...container.querySelectorAll('button')].find((item) => item.textContent?.trim() === 'Week view');
+      expect(menu).toBeTruthy();
+      await act(async () => { menu!.click(); });
+      const option = [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+        .find((item) => item.textContent?.trim() === layout);
+      expect(option).toBeTruthy();
+      await act(async () => { option!.click(); });
+    }
+
+    const rows = [...container.querySelectorAll(selector)];
+    expect(rows.map((item) => item.textContent)).toEqual(['Pinned first', 'Regular first', 'Regular second', 'Closed pin'].slice(0, visible));
+    expect(rows[0]?.querySelector('[role="img"][aria-label="Pinned"]')).not.toBeNull();
+    expect(rows[1]?.querySelector('[role="img"][aria-label="Pinned"]')).toBeNull();
   });
 
   describe.each([
