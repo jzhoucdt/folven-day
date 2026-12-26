@@ -81,7 +81,6 @@ dialog.auth-dialog[open] {
   margin: 0;
   padding: 0;
   border: 0;
-  outline: none;
   border-radius: var(--fv-r-lg);
   background: transparent;
   color: var(--fv-ink-primary);
@@ -90,6 +89,10 @@ dialog.auth-dialog[open] {
   overscroll-behavior: contain;
   app-region: no-drag;
   -webkit-app-region: no-drag;
+}
+
+dialog.auth-dialog[open]:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .auth-dialog::backdrop {

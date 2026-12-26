@@ -20,7 +20,7 @@ const RECENT_KEY = demoLocalKey('dailyos:recent-colors');
 const HEX = /^#[0-9a-f]{6}$/i;
 const known = new Set<string>([...QUICK_COLORS, ...COLOR_PALETTES.flatMap((palette) => palette.colors)].map((color) => color.toLowerCase()));
 const quickKnown = new Set<string>(QUICK_COLORS.map((color) => color.toLowerCase()));
-const focusRing = 'outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]';
+const focusRing = 'fv-focus-ring';
 
 function loadRecent(): string[] {
   try {

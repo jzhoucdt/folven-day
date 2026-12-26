@@ -570,7 +570,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 commitMultiDayCount(multiDayCount - 1);
               }
             }}
-            className="w-6 text-center bg-transparent text-xs font-mono-num font-semibold text-[color:var(--text-primary)] focus:outline-none"
+            className="w-6 text-center bg-transparent text-xs font-mono-num font-semibold text-[color:var(--text-primary)] fv-focus-ring rounded"
           />
           <span className="text-11 text-[color:var(--text-secondary)] pr-0.5">
             {t('calendar.days')}
@@ -1126,7 +1126,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                   value={newTagInput}
                   onChange={(e) => setNewTagInput(e.target.value)}
                   placeholder={t('tasks.newTagPlaceholder')}
-                  className="w-18 bg-transparent text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none"
+                  className="w-18 bg-transparent text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded"
                 />
                 <button
                   type="submit"
@@ -1600,7 +1600,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                 }}
                                 onPointerDown={(event) => event.stopPropagation()}
                                 onClick={() => onOpenTask(tb.task.id)}
-                                className={`group absolute z-10 overflow-hidden select-none cursor-pointer opacity-70 hover:opacity-95 focus-visible:opacity-100 transition-opacity border border-dashed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] ${
+                                className={`group absolute z-10 overflow-hidden select-none cursor-pointer opacity-70 hover:opacity-95 focus-visible:opacity-100 transition-opacity border border-dashed fv-focus-ring ${
                                   isDenseCol
                                     ? 'rounded-[calc(6*var(--u))] px-1 py-0.5'
                                     : hasOverlap
@@ -1690,7 +1690,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                     onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
                                     onKeyUp={(event) => event.stopPropagation()}
                                     onClick={(event) => { event.stopPropagation(); void toggleCardTask(tb.task.id, !completed); }}
-                                    className="calendar-event-complete cursor-pointer before:absolute before:-inset-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]"
+                                    className="calendar-event-complete cursor-pointer before:absolute before:-inset-1 before:content-[''] fv-focus-ring"
                                   >
                                     {completed && <Check className="size-2.5" strokeWidth={3.2} aria-hidden="true" />}
                                   </button>

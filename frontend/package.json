@@ -8,9 +8,10 @@
   },
   "scripts": {
     "dev": "vite",
-    "lint": "tsc --noEmit",
+    "lint": "tsc --noEmit && npm run check:focus-outlines",
     "test": "vitest run",
     "build": "vite build",
+    "check:focus-outlines": "node scripts/check-focus-outlines.mjs",
     "check:cnipa": "folven-guard cnipa .. --ignore src-tauri/gen --ignore src-tauri/target-diag --ignore .venv --ignore __pycache__",
     "check:csp": "folven-guard csp dist-tauri",
     "check:reminder-css": "node scripts/check-reminder-css.mjs",

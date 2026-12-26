@@ -624,7 +624,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       onClick={() => setActiveTab(item.id)}
                       title={t(item.labelKey)}
                       aria-label={t(item.labelKey)}
-                      aria-current={active ? 'page' : undefined} className={`relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)] active:scale-[0.97] transition-all ${
+                      aria-current={active ? 'page' : undefined} className={`relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center fv-focus-ring active:scale-[0.97] transition-all ${
                         active
                           ? 'bg-[color:var(--surface)] text-[color:var(--accent)] shadow-xs'
                           : 'text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[#F5F6F8]/60 dark:hover:bg-[#17181B]/60'
@@ -725,7 +725,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                             onChange={(e) => setDraftUserName(e.target.value)}
                             maxLength={12}
                             placeholder={t('app.profile.namePlaceholder')}
-                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-xs text-[color:var(--text-primary)] focus:outline-none focus:border-[color:var(--accent)]"
+                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-xs text-[color:var(--text-primary)] fv-focus-ring focus:border-[color:var(--accent)]"
                           />
                           <button
                             type="submit"
@@ -748,7 +748,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                 onClick={() => setSidebarOpen((v) => !v)}
                 title={sidebarOpen ? t('app.sidebar.collapse') : t('app.sidebar.expand')}
                 aria-label={sidebarOpen ? t('app.sidebar.collapse') : t('app.sidebar.expand')}
-                className="relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] before:absolute before:inset-[3px] before:rounded-[10px] before:transition-colors hover:before:bg-[#F5F6F8]/60 dark:hover:before:bg-[#17181B]/60 [&>svg]:relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)] active:scale-[0.97] transition-all"
+                className="relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] before:absolute before:inset-[3px] before:rounded-[10px] before:transition-colors hover:before:bg-[#F5F6F8]/60 dark:hover:before:bg-[#17181B]/60 [&>svg]:relative fv-focus-ring active:scale-[0.97] transition-all"
               >
                 {sidebarOpen ? (
                   <PanelLeftClose className="w-[20px] h-[20px]" />
@@ -850,7 +850,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                           setActiveList(item.id);
                           setActiveTab('tasks');
                         }}
-                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors ${
+                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 fv-focus-ring transition-colors ${
                           active
                             ? 'bg-[color:var(--surface)] text-[color:var(--text-primary)] font-medium shadow-xs'
                             : 'text-[#585C66] dark:text-[#B4B0A8] hover:bg-[#ECEEF1]/70 dark:hover:bg-[#242320]'
@@ -902,7 +902,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                           setActiveList(list.id);
                           setActiveTab('tasks');
                         }}
-                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors ${
+                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 fv-focus-ring transition-colors ${
                           active
                             ? 'bg-[color:var(--surface)] text-[color:var(--text-primary)] font-medium shadow-xs'
                             : 'text-[#585C66] dark:text-[#B4B0A8] hover:bg-[#ECEEF1]/70 dark:hover:bg-[#242320]'
@@ -921,7 +921,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       </button>
                       <button type="button" aria-label={t('app.lists.manage', { name: list.name })} aria-haspopup="menu"
                         onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); setProjectMenu({ id: list.id, x: rect.left, y: rect.bottom + 4 }); }}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-all">
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-focus-ring transition-all">
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
                       </div>
@@ -947,7 +947,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       <button
                         type="button"
                         onClick={() => { setActiveList(`tag:${tag.label}`); setActiveTab('tasks'); }}
-                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors ${
+                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 fv-focus-ring transition-colors ${
                           active
                             ? 'bg-[color:var(--surface)] text-[color:var(--text-primary)] font-medium shadow-xs'
                             : 'text-[#585C66] dark:text-[#B4B0A8] hover:bg-[#ECEEF1]/70 dark:hover:bg-[#242320]'
@@ -961,7 +961,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       </button>
                       <button type="button" aria-label={t('app.tags.manage', { name: tag.label.replace(/^#/, '') })} aria-haspopup="menu"
                         onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); setTagMenu({ id: tag.id, x: rect.left, y: rect.bottom + 4 }); }}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-all">
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-focus-ring transition-all">
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
                       </div>
@@ -1043,11 +1043,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         <div role="menu" className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
           style={{ left: Math.max(8, Math.min(projectMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 96)) }}>
           <button type="button" role="menuitem" onClick={() => { setProjectDialog({ id: projectMenu.id }); setProjectMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
             <Pencil className="w-3.5 h-3.5" />{t('app.lists.edit')}
           </button>
           <button type="button" role="menuitem" onClick={() => { requestDeleteProject(projectMenu.id); setProjectMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
             <Trash2 className="w-3.5 h-3.5" />{t('app.lists.delete')}
           </button>
         </div>
@@ -1058,7 +1058,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           <p className="text-13 leading-relaxed text-[#585C66] dark:text-[#B4B0A8]">{t('app.lists.deleteDescription', { name: deletingProject.name, count: deletingProject.count })}</p>
           <div className="flex justify-end gap-2">
             <button type="button" data-sheet-autofocus onClick={() => setDeletingProject(null)}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">{t('app.cancel')}</button>
+              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">{t('app.cancel')}</button>
             <button type="button"
               onClick={() => {
                 const target = deletingProject;
@@ -1067,7 +1067,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   setDeletingProject(null);
                 }).catch(report);
               }}
-              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--priority-high)_40%,transparent)] active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
+              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 fv-focus-ring active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
           </div>
         </div>}
       </HalfSheet>
@@ -1076,11 +1076,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         <div role="menu" className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
           style={{ left: Math.max(8, Math.min(tagMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(tagMenu.y, window.innerHeight - 96)) }}>
           <button type="button" role="menuitem" onClick={() => { setEditingTagId(tagMenu.id); setTagMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
             <Pencil className="w-3.5 h-3.5" />{t('app.tags.edit')}
           </button>
           <button type="button" role="menuitem" onClick={() => { requestDeleteTag(tagMenu.id); setTagMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
             <Trash2 className="w-3.5 h-3.5" />{t('app.tags.delete')}
           </button>
         </div>
@@ -1091,7 +1091,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           <p className="text-13 leading-relaxed text-[#585C66] dark:text-[#B4B0A8]">{t('app.tags.deleteDescription', { name: deletingTag.label.replace(/^#+/, ''), count: deletingTag.count })}</p>
           <div className="flex justify-end gap-2">
             <button type="button" data-sheet-autofocus onClick={() => setDeletingTag(null)}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">{t('app.cancel')}</button>
+              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">{t('app.cancel')}</button>
             <button type="button"
               onClick={() => {
                 const target = deletingTag;
@@ -1100,7 +1100,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   setDeletingTag(null);
                 }).catch(report);
               }}
-              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--priority-high)_40%,transparent)] active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
+              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 fv-focus-ring active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
           </div>
         </div>}
       </HalfSheet>

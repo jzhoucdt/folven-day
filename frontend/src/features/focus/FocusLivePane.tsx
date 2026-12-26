@@ -191,7 +191,7 @@ export function FocusLivePane({ session, now, tasks, sessions, habits, habitLink
       <section className="flex-1 flex flex-col">
         <label htmlFor="focus-live-note" className="text-sm font-semibold text-[color:var(--text-primary)] mb-3">{t('views.focus.note')}</label>
         <textarea id="focus-live-note" value={note} onChange={(event) => onNoteChange(event.target.value)} rows={6} placeholder={t('views.focus.notePlaceholder')}
-          className="w-full flex-1 min-h-[140px] resize-none rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] px-4 py-3 text-13 leading-relaxed text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)]" />
+          className="w-full flex-1 min-h-[140px] resize-none rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] px-4 py-3 text-13 leading-relaxed text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)]" />
         <p className="mt-2 text-11 text-[color:var(--text-muted)]">{t('views.focus.noteAutoSave')}</p>
       </section>
     </div>

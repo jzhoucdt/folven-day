@@ -35,7 +35,7 @@ const reminderOptions = [
 const choiceBase = 'px-2.5 py-1.5 rounded-lg text-xs font-medium active:scale-[0.97] transition-all';
 const activeChoice = 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] text-[color:var(--accent)]';
 const inactiveChoice = 'text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]';
-const field = 'w-full rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-3 py-2 text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors';
+const field = 'w-full rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-3 py-2 text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors';
 
 export function CalendarQuickCreate({ value, customLists, availableTags, onUpsertTag, onAddTask, onClose }: Props) {
   const { t } = useI18n();
@@ -191,13 +191,13 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
                 className={`inline-flex cursor-grab select-none items-center gap-1 rounded-full border py-1 pl-2.5 pr-1.5 text-xs font-medium active:cursor-grabbing transition-[box-shadow,opacity,scale] duration-150 ${dragTag === name ? 'opacity-40 scale-95 ring-1 ring-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : index === 0 ? 'ring-1 ring-[color:color-mix(in_srgb,var(--accent)_25%,transparent)]' : ''}`}
                 style={{ backgroundColor: `${color}22`, borderColor: color, color }}>
                 {name}
-                <button type='button' aria-label={t('tasks.removeTag', { name })} onClick={() => toggleTag(name)} className='grid place-items-center rounded-full outline-none hover:opacity-70 focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]'><X className='size-3' /></button>
+                <button type='button' aria-label={t('tasks.removeTag', { name })} onClick={() => toggleTag(name)} className='grid place-items-center rounded-full fv-focus-ring hover:opacity-70'><X className='size-3' /></button>
               </div>
             );
           })}
           {availableTags.filter((tag) => !hasTag(tag.label)).map((tag) => (
             <button key={tag.id} type='button' aria-pressed={false} onClick={() => toggleTag(tag.label)}
-              className='rounded-full border px-2.5 py-1 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]'>
+              className='rounded-full border px-2.5 py-1 text-xs font-medium fv-focus-ring transition-colors'>
               <span className='mr-1.5 inline-block size-1.5 rounded-full align-middle' style={{ backgroundColor: resolveTagColor(tag.id, tag.color) }} />
               {bare(tag.label)}
             </button>
@@ -209,7 +209,7 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
               event.preventDefault();
               void createTag();
             }}
-            className='w-24 rounded-full border border-dashed border-[color:var(--border-hairline)] bg-transparent px-2.5 py-1 text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors' />
+            className='w-24 rounded-full border border-dashed border-[color:var(--border-hairline)] bg-transparent px-2.5 py-1 text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors' />
         </div>
       </div>
       <div className='relative'>
