@@ -217,4 +217,36 @@ describe('docked task detail panel', () => {
     await render(makeTask('a', '任务 A'), false);
     expect(aside()).toBeNull();
   });
+
+  it('wraps selected tags in role="list" and reorders tags via move buttons', async () => {
+    const onUpdateTask = vi.fn();
+    await act(async () => root.render(
+      <TaskWorkspaceLayout viewport="docked" selectedTaskId="a" detail={
+        <TaskDetailDrawer
+          task={{ ...makeTask('a', '任务 A'), tags: ['#Work', '#Urgent'] }}
+          presentation="docked"
+          onClose={onClose}
+          onUpdateTask={onUpdateTask}
+          onDeleteTask={() => {}}
+        />
+      }>
+        <div />
+      </TaskWorkspaceLayout>,
+    ));
+
+    const list = container.querySelector('[role="list"]');
+    expect(list).not.toBeNull();
+    expect(list?.querySelectorAll('[role="listitem"]')).toHaveLength(2);
+
+    const moveFirstLeft = container.querySelector<HTMLButtonElement>('button[aria-label="向左移动标签 #Work"]');
+    const moveFirstRight = container.querySelector<HTMLButtonElement>('button[aria-label="向右移动标签 #Work"]');
+    const moveSecondRight = container.querySelector<HTMLButtonElement>('button[aria-label="向右移动标签 #Urgent"]');
+    expect(moveFirstLeft?.disabled).toBe(true);
+    expect(moveFirstRight?.disabled).toBe(false);
+    expect(moveSecondRight?.disabled).toBe(true);
+
+    await act(async () => { moveFirstRight!.click(); });
+    expect(onUpdateTask).toHaveBeenCalledTimes(1);
+    expect(onUpdateTask.mock.calls[0]?.slice(0, 2)).toEqual(['a', { tags: ['#Urgent', '#Work'] }]);
+  });
 });

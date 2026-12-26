@@ -1,6 +1,6 @@
 ﻿import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
-import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { AddTagDialog } from './components/AddTagDialog';
@@ -469,6 +469,18 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     writeLocalTagOrder(userId, order);
     void updatePreferences({ tagOrder: order }).catch(report);
   };
+  const moveSidebarItem = (ids: string[], id: string, delta: -1 | 1, commit: (order: string[]) => void) => {
+    const index = ids.indexOf(id);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= ids.length) return;
+    sidebarFlip.snapshot();
+    const next = [...ids];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved!);
+    commit(next);
+  };
+  const projectMenuIndex = projectMenu ? baseProjectIds.indexOf(projectMenu.id) : -1;
+  const tagMenuIndex = tagMenu ? baseTagIds.indexOf(tagMenu.id) : -1;
   const activeTagLabel = activeList.startsWith('tag:') ? activeList.slice(4) : undefined;
   const editingTag = data.tags.find(({ id }) => id === editingTagId);
   const requestDeleteTag = (id: string) => {
@@ -1041,7 +1053,17 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       {projectMenu && <>
         <div className="fixed inset-0 z-[60]" aria-hidden="true" {...projectBackdrop} onContextMenu={(event) => { event.preventDefault(); setProjectMenu(null); }} />
         <div role="menu" className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
-          style={{ left: Math.max(8, Math.min(projectMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 96)) }}>
+          style={{ left: Math.max(8, Math.min(projectMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 168)) }}>
+          <button type="button" role="menuitem" disabled={projectMenuIndex <= 0}
+            onClick={() => { moveSidebarItem(baseProjectIds, projectMenu.id, -1, commitProjectOrder); setProjectMenu(null); }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />{t('app.lists.moveUp')}
+          </button>
+          <button type="button" role="menuitem" disabled={projectMenuIndex < 0 || projectMenuIndex >= baseProjectIds.length - 1}
+            onClick={() => { moveSidebarItem(baseProjectIds, projectMenu.id, 1, commitProjectOrder); setProjectMenu(null); }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />{t('app.lists.moveDown')}
+          </button>
           <button type="button" role="menuitem" onClick={() => { setProjectDialog({ id: projectMenu.id }); setProjectMenu(null); }}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
             <Pencil className="w-3.5 h-3.5" />{t('app.lists.edit')}
@@ -1074,7 +1096,17 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       {tagMenu && <>
         <div className="fixed inset-0 z-[60]" aria-hidden="true" {...tagBackdrop} onContextMenu={(event) => { event.preventDefault(); setTagMenu(null); }} />
         <div role="menu" className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
-          style={{ left: Math.max(8, Math.min(tagMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(tagMenu.y, window.innerHeight - 96)) }}>
+          style={{ left: Math.max(8, Math.min(tagMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(tagMenu.y, window.innerHeight - 168)) }}>
+          <button type="button" role="menuitem" disabled={tagMenuIndex <= 0}
+            onClick={() => { moveSidebarItem(baseTagIds, tagMenu.id, -1, commitTagOrder); setTagMenu(null); }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />{t('app.tags.moveUp')}
+          </button>
+          <button type="button" role="menuitem" disabled={tagMenuIndex < 0 || tagMenuIndex >= baseTagIds.length - 1}
+            onClick={() => { moveSidebarItem(baseTagIds, tagMenu.id, 1, commitTagOrder); setTagMenu(null); }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />{t('app.tags.moveDown')}
+          </button>
           <button type="button" role="menuitem" onClick={() => { setEditingTagId(tagMenu.id); setTagMenu(null); }}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
             <Pencil className="w-3.5 h-3.5" />{t('app.tags.edit')}

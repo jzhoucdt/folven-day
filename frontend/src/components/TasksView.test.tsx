@@ -98,7 +98,7 @@ describe('Today task groups', () => {
   function taskOrder() {
     return [...container.querySelectorAll<HTMLButtonElement>('button[aria-label]')].flatMap((element) => {
       const label = element.getAttribute('aria-label') ?? '';
-      const title = label.match(/^(?:完成|撤销完成) (.+)$/)?.[1];
+      const title = label.match(/^(?:完成|撤销完成) (.+?)(?: · .+)?$/)?.[1];
       return title ? [title] : [];
     });
   }
@@ -113,7 +113,7 @@ describe('Today task groups', () => {
     ]);
     expect(taskOrder()).toEqual(['Pinned today', 'Overdue task', 'Open today', 'Closed pin']);
 
-    const row = button('完成 Pinned today').closest('[role="button"]');
+    const row = button('完成 Pinned today · 无优先级').closest('div.group');
     const unpin = row?.querySelector<HTMLButtonElement>('button[aria-label="取消置顶"]');
     expect(unpin).toBeTruthy();
     expect(unpin?.querySelector('svg')?.classList.contains('fill-current')).toBe(true);
@@ -121,7 +121,7 @@ describe('Today task groups', () => {
     expect(taskOrder()).toEqual(['Overdue task', 'Open today', 'Pinned today', 'Closed pin']);
     expect(onSelectTask).not.toHaveBeenCalled();
 
-    const openRow = button('完成 Open today').closest('[role="button"]');
+    const openRow = button('完成 Open today · 无优先级').closest('div.group');
     const pin = openRow?.querySelector<HTMLButtonElement>('button[aria-label="置顶"]');
     expect(pin).toBeTruthy();
     await click(pin!);
@@ -132,8 +132,8 @@ describe('Today task groups', () => {
     await render([original, { ...original, id: 'Pinned late', title: 'Pinned late', isPinned: true }]);
     const overdueGroup = button('已过期');
     await click(overdueGroup);
-    expect(button('完成 Pinned late').closest('[inert]')).toBeNull();
-    expect(button('完成 Overdue task').closest('[inert]')).not.toBeNull();
+    expect(button('完成 Pinned late · 无优先级').closest('[inert]')).toBeNull();
+    expect(button('完成 Overdue task · 无优先级').closest('[inert]')).not.toBeNull();
     await click(button('顺延'));
     expect(observedTasks.map(taskDay)).toEqual([currentDate(), currentDate()]);
   });
@@ -209,13 +209,13 @@ describe('Today task groups', () => {
 
   it('allows completion to be undone for three seconds', async () => {
     await render([task('Today task', toIso(currentDate()))]);
-    await click(button('完成 Today task'));
+    await click(button('完成 Today task · 无优先级'));
     expect(observedTasks[0]?.status).toBe('completed');
     await act(async () => vi.advanceTimersByTimeAsync(2900));
     await click(button('已完成 1 项，撤销'));
     expect(observedTasks[0]?.status).toBe('todo');
 
-    await click(button('完成 Today task'));
+    await click(button('完成 Today task · 无优先级'));
     await act(async () => vi.advanceTimersByTimeAsync(3000));
     const undo = container.querySelector<HTMLButtonElement>('[role="status"] button');
     if (undo) await click(undo);
@@ -233,9 +233,44 @@ describe('Today task groups', () => {
     expect(button('已放弃').textContent).toContain('已放弃 (1)');
     expect(container.textContent).toContain('Dropped today');
 
-    await click(button('恢复任务 Dropped today'));
+    await click(button('恢复任务 Dropped today · 无优先级'));
     expect(observedTasks.find(({ id }) => id === 'Dropped today')?.status).toBe('todo');
     expect(container.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('renders active, overdue, completed, and abandoned rows with sibling native buttons and no nested interactive controls', async () => {
+    const selected: string[] = [];
+    const items = [
+      original,
+      task('Active task', toIso(currentDate()), { priority: 3 }),
+      task('Done task', toIso(currentDate()), { status: 'completed' }),
+      task('Abandoned task', toIso(currentDate()), { status: 'abandoned' }),
+    ];
+    await act(async () => root.render(
+      <TasksView
+        tasks={items.map((item) => toTaskView(item, [], [], [], [], new Date()))}
+        activeList="today"
+        selectedTaskId={null}
+        onSelectTask={(id) => selected.push(id)}
+        onAddTask={() => {}}
+        onToggleTask={() => {}}
+        onSetTaskPinned={() => {}}
+        onRescheduleTask={async () => ({ count: 0, undo: async () => {} })}
+      />,
+    ));
+
+    // Verify zero nested interactive elements (e.g., button inside button or [role="button"])
+    for (const interactive of container.querySelectorAll('button, [role="button"]')) {
+      expect(interactive.querySelector('button, [role="button"], a[href], input, select, textarea')).toBeNull();
+    }
+
+    // Active, overdue, completed, and abandoned titles are inside native buttons
+    for (const title of ['Overdue task', 'Active task', 'Done task', 'Abandoned task']) {
+      const btn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes(title));
+      expect(btn).toBeDefined();
+      await click(btn!);
+    }
+    expect(selected).toEqual(['Overdue task', 'Active task', 'Done task', 'Abandoned task']);
   });
 });
 

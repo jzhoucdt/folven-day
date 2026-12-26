@@ -97,4 +97,39 @@ describe('CalendarQuickCreate reminders', () => {
     expect(chip('准时提醒').getAttribute('aria-pressed')).toBe('false');
     expect(chip('提前 5 分钟').getAttribute('aria-pressed')).toBe('false');
   });
+
+  it('wraps selected tag chips in role="list" and reorders them via single-click move buttons', async () => {
+    captured = [];
+    await act(async () => root.render(
+      <CalendarQuickCreate
+        value={baseValue}
+        customLists={[]}
+        availableTags={[
+          { id: 't1', label: 'Alpha', color: '#4A7BD0' },
+          { id: 't2', label: 'Beta', color: '#2E8B57' },
+        ]}
+        onAddTask={(task, schedule) => { captured.push({ task, schedule }); }}
+        onClose={() => {}}
+      />,
+    ));
+
+    await act(async () => { chip('Alpha').click(); });
+    await act(async () => { chip('Beta').click(); });
+
+    const list = document.querySelector('[role="list"]');
+    expect(list).not.toBeNull();
+    const items = () => [...list!.querySelectorAll('[role="listitem"]')];
+    expect(items()).toHaveLength(2);
+
+    const moveAlphaLeft = document.querySelector<HTMLButtonElement>('button[aria-label="向左移动标签 Alpha"]');
+    const moveAlphaRight = document.querySelector<HTMLButtonElement>('button[aria-label="向右移动标签 Alpha"]');
+    const moveBetaRight = document.querySelector<HTMLButtonElement>('button[aria-label="向右移动标签 Beta"]');
+    expect(moveAlphaLeft?.disabled).toBe(true);
+    expect(moveAlphaRight?.disabled).toBe(false);
+    expect(moveBetaRight?.disabled).toBe(true);
+
+    await act(async () => { moveAlphaRight!.click(); });
+    expect(items()[0]?.textContent).toContain('Beta');
+    expect(items()[1]?.textContent).toContain('Alpha');
+  });
 });

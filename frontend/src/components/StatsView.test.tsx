@@ -88,7 +88,7 @@ describe('StatsView sync mode and chart interactions', () => {
     expect(bars[0]!.style.height).toBe('4%');
     expect(bars[1]!.style.height).toBe('100%');
 
-    const buttons = screen.getAllByRole('button');
+    const buttons = screen.getAllByRole('button').filter((button) => button.hasAttribute('aria-label'));
     expect(buttons).toHaveLength(7);
 
     fireEvent.focus(buttons[2]!);
@@ -114,7 +114,7 @@ describe('StatsView sync mode and chart interactions', () => {
     rerender(chart(14));
     expect(selected().getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText(`${formatDay(NOW)} · 100 min`)).toBeTruthy();
-    const oldest = screen.getAllByRole('button')[0]!;
+    const oldest = screen.getAllByRole('button').filter((button) => button.hasAttribute('aria-label'))[0]!;
     fireEvent.click(oldest);
     fireEvent.mouseEnter(oldest);
     rerender(chart(7));
@@ -138,7 +138,7 @@ describe('StatsView sync mode and chart interactions', () => {
     fireEvent.click(today());
     act(() => resize(560));
     expect(today().getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getAllByRole('button')[0]!);
+    fireEvent.click(screen.getAllByRole('button').filter((button) => button.hasAttribute('aria-label'))[0]!);
     act(() => resize(200));
     expect(screen.queryByRole('button', { pressed: true })).toBeNull();
     expect(screen.getByText(/Select a day for details/)).toBeTruthy();

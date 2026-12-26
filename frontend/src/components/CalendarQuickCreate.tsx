@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { useKeyboardAwareFocus, useVisualViewportInset } from '../lib/useVisualViewportInset';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
 import { useFlipList } from '../lib/useFlipList';
-import { Bell, Flag, X } from 'lucide-react';
+import { Bell, ChevronLeft, ChevronRight, Flag, X } from 'lucide-react';
 import type { CustomList, Priority, Task } from '../types';
 import { formatTaskRange } from '../features/tasks/taskTiming';
 import type { DateTimeRangeValue } from './DateTimeRangeSheet';
@@ -116,6 +116,18 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
       return next;
     });
   };
+  const moveTagBy = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= tags.length) return;
+    tagFlip.snapshot();
+    setTags((current) => {
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved!);
+      return next;
+    });
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -179,22 +191,32 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
       <div className='space-y-2'>
         <div className='text-11 font-medium text-[color:var(--text-muted)]'>{t('tasks.tags')}</div>
         <div className='flex flex-wrap items-center gap-1.5' role='group' aria-label={t('tasks.tags')}>
-          {tags.map((name, index) => {
-            const item = availableTags.find((t) => bare(t.label).toLowerCase() === name.toLowerCase());
-            const color = item ? resolveTagColor(item.id, item.color) : '#8F959E';
-            return (
-              <div key={name} ref={tagFlip.ref(name)} role='listitem' draggable title={t('tasks.reorderTagsHint')}
-                onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', name); setDragTag(name); }}
-                onDragOver={(event) => { if (!dragTag) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; liveMoveTag(dragTag, name); }}
-                onDrop={(event) => { event.preventDefault(); setDragTag(null); }}
-                onDragEnd={() => setDragTag(null)}
-                className={`inline-flex cursor-grab select-none items-center gap-1 rounded-full border py-1 pl-2.5 pr-1.5 text-xs font-medium active:cursor-grabbing transition-[box-shadow,opacity,scale] duration-150 ${dragTag === name ? 'opacity-40 scale-95 ring-1 ring-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : index === 0 ? 'ring-1 ring-[color:color-mix(in_srgb,var(--accent)_25%,transparent)]' : ''}`}
-                style={{ backgroundColor: `${color}22`, borderColor: color, color }}>
-                {name}
-                <button type='button' aria-label={t('tasks.removeTag', { name })} onClick={() => toggleTag(name)} className='grid place-items-center rounded-full outline-none hover:opacity-70 focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]'><X className='size-3' /></button>
-              </div>
-            );
-          })}
+          {tags.length > 0 && (
+            <div role='list' aria-label={t('tasks.selectedTags')} className='flex flex-wrap items-center gap-1.5'>
+              {tags.map((name, index) => {
+                const item = availableTags.find((t) => bare(t.label).toLowerCase() === name.toLowerCase());
+                const color = item ? resolveTagColor(item.id, item.color) : '#8F959E';
+                return (
+                  <div key={name} ref={tagFlip.ref(name)} role='listitem' draggable title={t('tasks.reorderTagsHint')}
+                    onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', name); setDragTag(name); }}
+                    onDragOver={(event) => { if (!dragTag) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; liveMoveTag(dragTag, name); }}
+                    onDrop={(event) => { event.preventDefault(); setDragTag(null); }}
+                    onDragEnd={() => setDragTag(null)}
+                    className={`inline-flex cursor-grab select-none items-center gap-1 rounded-full border py-1 pl-2.5 pr-1.5 text-xs font-medium active:cursor-grabbing transition-[box-shadow,opacity,scale] duration-150 ${dragTag === name ? 'opacity-40 scale-95 ring-1 ring-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : index === 0 ? 'ring-1 ring-[color:color-mix(in_srgb,var(--accent)_25%,transparent)]' : ''}`}
+                    style={{ backgroundColor: `${color}22`, borderColor: color, color }}>
+                    <span>{name}</span>
+                    {tags.length > 1 && (
+                      <>
+                        <button type='button' disabled={index === 0} aria-label={t('tasks.moveTagLeft', { name })} onClick={() => moveTagBy(index, -1)} className='grid place-items-center rounded-full outline-none hover:opacity-70 disabled:opacity-30 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]'><ChevronLeft className='size-3' aria-hidden='true' /></button>
+                        <button type='button' disabled={index === tags.length - 1} aria-label={t('tasks.moveTagRight', { name })} onClick={() => moveTagBy(index, 1)} className='grid place-items-center rounded-full outline-none hover:opacity-70 disabled:opacity-30 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]'><ChevronRight className='size-3' aria-hidden='true' /></button>
+                      </>
+                    )}
+                    <button type='button' aria-label={t('tasks.removeTag', { name })} onClick={() => toggleTag(name)} className='grid place-items-center rounded-full outline-none hover:opacity-70 focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]'><X className='size-3' aria-hidden='true' /></button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {availableTags.filter((tag) => !hasTag(tag.label)).map((tag) => (
             <button key={tag.id} type='button' aria-pressed={false} onClick={() => toggleTag(tag.label)}
               className='rounded-full border px-2.5 py-1 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]'>
