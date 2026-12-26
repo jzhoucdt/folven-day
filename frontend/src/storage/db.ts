@@ -27,6 +27,7 @@ export interface OutboxEntry extends SyncMutation {
   conflictVersion?: number;
   remoteChange?: SyncChange;
   error?: string;
+  recurrenceHandled?: true;
 }
 
 export interface SyncMeta {

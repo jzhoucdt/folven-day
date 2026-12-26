@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from calendar import monthrange
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -83,6 +84,17 @@ def _next_lunar_occurrence(
     return datetime.combine(next_day, current_dt.timetz())
 
 
+def _rule_numbers(value: Any, default: int, maximum: int) -> set[int]:
+    if value is None:
+        return {default}
+    values = value if isinstance(value, list) else [value]
+    return {
+        int(item) for item in values
+        if (type(item) is int or (isinstance(item, str) and item.isascii() and item.isdecimal()))
+        and 1 <= int(item) <= maximum
+    }
+
+
 def next_occurrence(rrule_json: dict[str, Any] | None, current_dt: datetime) -> datetime | None:
     """Return the next supported recurrence occurrence after current_dt.
 
@@ -108,6 +120,13 @@ def next_occurrence(rrule_json: dict[str, Any] | None, current_dt: datetime) -> 
 
     candidate = current_dt
     legal_workday = bool(rule.get("workday")) or freq in {"workday", "legal_workday"}
+    monthly = freq in {"monthly", "month"}
+    yearly = freq in {"yearly", "year"}
+    months = (
+        set(range(1, 13)) if monthly and rule.get("bymonth") is None
+        else _rule_numbers(rule.get("bymonth"), current_dt.month, 12)
+    )
+    monthdays = _rule_numbers(rule.get("bymonthday"), current_dt.day, 31)
     for _ in range(366 * 8):
         candidate += timedelta(days=1)
         day = candidate.date()
@@ -130,12 +149,13 @@ def next_occurrence(rrule_json: dict[str, Any] | None, current_dt: datetime) -> 
             weekdays = rule.get("byweekday", [current_dt.weekday()])
             if elapsed // 7 % interval == 0 and day.weekday() in weekdays:
                 return candidate
-        if freq in {"monthly", "month"}:
-            months = (day.year - current_dt.year) * 12 + day.month - current_dt.month
-            if months > 0 and months % interval == 0 and day.day == int(rule.get("bymonthday", current_dt.day)):
-                return candidate
-        if freq in {"yearly", "year"} and day.month == current_dt.month and day.day == current_dt.day and (day.year - current_dt.year) % interval == 0:
-            return candidate
+        if (monthly or yearly) and day.month in months:
+            years_elapsed = day.year - current_dt.year
+            cycles_elapsed = years_elapsed * 12 + day.month - current_dt.month if monthly else years_elapsed
+            if cycles_elapsed % interval == 0:
+                last_day = monthrange(day.year, day.month)[1]
+                if any(day.day == min(monthday, last_day) for monthday in monthdays):
+                    return candidate
         if freq in {"workday", "legal_workday"} and elapsed >= interval:
             return candidate
         if freq == "holiday" and elapsed >= interval and _is_holiday(day):

@@ -2,6 +2,8 @@ import { useI18n } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Search } from 'lucide-react';
 import type { Habit, Task } from '../../types';
+import { TaskPinIndicator } from '../../components/TaskPin';
+import { compareTaskPins } from '../tasks/taskPinning';
 
 export type FocusTarget = { kind: 'task' | 'habit'; id: string } | null;
 
@@ -30,8 +32,9 @@ export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, clas
   }, [onClose]);
 
   const needle = query.trim().toLowerCase();
-  const items = tab === 'task'
-    ? tasks.filter((task) => !task.completed && task.title.toLowerCase().includes(needle)).map((task) => ({ id: task.id, label: task.title, color: undefined as string | undefined }))
+  const items: { id: string; label: string; color?: string; isPinned?: boolean }[] = tab === 'task'
+    ? tasks.filter((task) => !task.completed && task.title.toLowerCase().includes(needle)).sort(compareTaskPins)
+      .map((task) => ({ id: task.id, label: task.title, isPinned: task.isPinned }))
     : habits.filter((habit) => !habit.archived && habit.name.toLowerCase().includes(needle)).map((habit) => ({ id: habit.id, label: habit.name, color: habit.color }));
 
   return (
@@ -63,6 +66,7 @@ export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, clas
               className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-13 text-left text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]">
               {item.color && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />}
               <span className="flex-1 min-w-0 truncate">{item.label}</span>
+              {item.isPinned && <TaskPinIndicator className="size-3 text-[color:var(--text-secondary)]" />}
               {selected && <Check className="w-3.5 h-3.5 shrink-0 text-[color:var(--accent)]" />}
             </button>
           );
