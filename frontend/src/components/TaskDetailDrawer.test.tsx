@@ -25,6 +25,7 @@ describe('docked task detail panel', () => {
   let container: HTMLElement;
   let root: Root;
   let onClose: Mock<() => void>;
+  const onUpdateTask = vi.fn();
 
   async function render(task: Task | null, docked = true, blockSchedule?: DateTimeRangeValue) {
     const presentation = docked ? 'docked' : 'mobile';
@@ -32,7 +33,7 @@ describe('docked task detail panel', () => {
       <TaskWorkspaceLayout viewport={presentation} selectedTaskId={task?.id ?? null} detail={
         <TaskDetailDrawer task={task} presentation={presentation} onClose={onClose}
           blockSchedule={blockSchedule}
-          onUpdateTask={() => {}} onDeleteTask={() => {}} />
+          onUpdateTask={onUpdateTask} onDeleteTask={() => {}} />
       }>
         <div />
       </TaskWorkspaceLayout>,
@@ -46,6 +47,7 @@ describe('docked task detail panel', () => {
   beforeEach(() => {
     environment.IS_REACT_ACT_ENVIRONMENT = true;
     onClose = vi.fn();
+    onUpdateTask.mockClear();
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -62,6 +64,22 @@ describe('docked task detail panel', () => {
   const row = (label: string) => Array.from(container.querySelectorAll('button'))
     .find(button => button.textContent?.startsWith(label));
   const rowText = (label: string) => row(label)?.textContent;
+
+  it('pins and unpins the current task through the detail actions', async () => {
+    const task = makeTask('a', 'Pin in details');
+    await render(task);
+    const pin = container.querySelector<HTMLButtonElement>('button[aria-label="置顶"]');
+    expect(pin).toBeTruthy();
+    await act(async () => { pin!.click(); });
+    expect(onUpdateTask.mock.calls[0]?.slice(0, 2)).toEqual(['a', { isPinned: true }]);
+
+    await act(async () => useI18nStore.getState().setLanguage('en-US'));
+    await render({ ...task, isPinned: true });
+    const unpin = container.querySelector<HTMLButtonElement>('button[aria-label="Unpin"]');
+    expect(unpin).toBeTruthy();
+    await act(async () => { unpin!.click(); });
+    expect(onUpdateTask.mock.calls[1]?.slice(0, 2)).toEqual(['a', { isPinned: false }]);
+  });
 
   it.each([
     { locale: 'zh-CN', labels: ['日期', '时间', '提醒'], today: '今天', count: '2 个', change: '更改' },

@@ -61,6 +61,7 @@ _ENTITY_DEFAULTS: dict[type[models.SyncEntity], tuple[tuple[str, Callable[[], An
         ("priority", lambda: 0),
         ("status", lambda: "todo"),
         ("is_all_day", lambda: False),
+        ("is_pinned", lambda: False),
         ("tag_ids_json", list),
         ("reminder_offsets_json", list),
         ("sort_order", lambda: 0),
@@ -411,13 +412,15 @@ async def commit_entity(
     await commit_changes(session, changes, include_inline_changes=include_inline_changes)
 
 
-async def record_task_recurrence(session: AsyncSession, task: models.Task) -> list[models.SyncChangelog]:
+async def record_task_recurrence(
+    session: AsyncSession, task: models.Task, *, batch_ctx: SyncBatchContext | None = None,
+) -> list[models.SyncChangelog]:
     raw_rule = task.rrule_json
     if task.status != "completed" or raw_rule is None or raw_rule == {}:
         return []
     try:
         zone = ZoneInfo(task.timezone) if task.timezone else UTC
-    except ZoneInfoNotFoundError:
+    except (ZoneInfoNotFoundError, ValueError):
         zone = UTC
 
     def local_time(value: datetime) -> datetime:
@@ -446,19 +449,28 @@ async def record_task_recurrence(session: AsyncSession, task: models.Task) -> li
     if str(rule.get("freq", "")).lower() == "ebbinghaus":
         rule["ebbinghaus_step"] = rule.get("ebbinghaus_step", 0) + 1
     next_id = uuid5(task.id, next_at.isoformat())
+    legacy_id = uuid5(task.id, legacy_next_at.isoformat()) if legacy_next_at is not None else None
+    # Completions of an undated task on different devices can have different timestamps.
+    if anchor is None:
+        legacy_id = next_id
+        next_id = uuid5(task.id, "dailyos:undated-recurrence")
     if await session.get(models.Task, next_id) is not None:
         return []
-    if legacy_next_at is not None and await session.get(models.Task, uuid5(task.id, legacy_next_at.isoformat())) is not None:
+    if legacy_id is not None and await session.get(models.Task, legacy_id) is not None:
         return []
 
     offset = next_at - reference
+
+    def shift_to_utc(value: datetime | None) -> datetime | None:
+        return (local_time(value) + offset).astimezone(UTC) if value else None
+
     next_task = models.Task(
         id=next_id, user_id=task.user_id, project_id=task.project_id,
         title=task.title, content=task.content, priority=task.priority,
-        start_at=local_time(task.start_at) + offset if task.start_at else None,
-        end_at=local_time(task.end_at) + offset if task.end_at else None,
-        due_at=local_time(task.due_at) + offset if task.due_at else (None if task.start_at else next_at),
-        is_all_day=task.is_all_day, timezone=task.timezone, rrule_json=rule,
+        start_at=shift_to_utc(task.start_at),
+        end_at=shift_to_utc(task.end_at),
+        due_at=shift_to_utc(task.due_at) if task.due_at or task.start_at else next_at.astimezone(UTC),
+        is_all_day=task.is_all_day, is_pinned=task.is_pinned, timezone=task.timezone, rrule_json=rule,
         tag_ids_json=task.tag_ids_json, reminder_offsets_json=task.reminder_offsets_json,
         sort_order=task.sort_order,
     )
@@ -471,12 +483,21 @@ async def record_task_recurrence(session: AsyncSession, task: models.Task) -> li
         models.Subtask.deleted_at.is_(None),
     ))
     children = [
-        models.Subtask(user_id=task.user_id, task_id=next_id, title=child.title, sort_order=child.sort_order)
+        models.Subtask(
+            id=uuid5(next_id, str(child.id)), user_id=task.user_id, task_id=next_id,
+            title=child.title, sort_order=child.sort_order,
+        )
         for child in subtasks.all()
     ]
     session.add_all(children)
     await session.flush()
     changes.extend(record_change(session, "subtask", child) for child in children)
+    if batch_ctx is not None:
+        # A later mutation can carry this same occurrence from an offline client.
+        for entity in [next_task, *children]:
+            entity_model = type(entity)
+            batch_ctx.entities.setdefault(entity_model, {})[entity.id] = entity
+            batch_ctx.batch_created_ids[entity_model].add(entity.id)
     return changes
 
 
@@ -545,6 +566,9 @@ async def apply_mutation(
             .with_for_update()
         )
     payload = mutation.get("payload") or {}
+    if op == "upsert" and entity_model is models.Task and "is_pinned" in payload:
+        if type(payload["is_pinned"]) is not bool:
+            return await reject("is_pinned must be a boolean")
     if op == "upsert" and entity_model is models.Attachment:
         if "size_bytes" in payload and (type(payload["size_bytes"]) is not int or payload["size_bytes"] < 0):
             return await reject("Attachment size_bytes must be a non-negative integer")
@@ -744,6 +768,13 @@ async def apply_mutation(
         result = {"client_mutation_id": str(mutation_id), "status": "conflict", "reason": conflict_reason}
         return await record_processed(result)
 
+    if batch_ctx is not None and op == "upsert" and entity_model is models.Subtask and "task_id" in payload:
+        parent_id = _parse_value(models.Subtask.__table__.c.task_id, payload["task_id"])
+        parent = batch_ctx.entities.get(models.Task, {}).get(parent_id)
+        if parent is not None and parent in session.new:
+            # SQLAlchemy has no ORM relationship to order a task and subtask inserted together.
+            await flush_batch(session, batch_ctx)
+
     now = _db_now(session)
     is_new_entity = entity is None
     if entity is None:
@@ -778,6 +809,8 @@ async def apply_mutation(
     if op == "upsert" and isinstance(entity, models.Task):
         completed_task = entity.status == "completed" and previous_status != "completed"
         normalize_task_completion(entity, newly_completed=completed_task)
+    # Offline clients set this after writing the successor and completion atomically.
+    generate_recurrence = completed_task and payload.get("recurrence_handled") is not True
 
     if batch_ctx is not None:
         batch_ctx.has_dirty_entities = True
@@ -815,14 +848,14 @@ async def apply_mutation(
         batch_ctx.staged_applied.append(_StagedAppliedMutation(change=change, processed=processed, result=result))
         batch_ctx.staged_processed.append(processed)
         batch_ctx.all_changes.append(change)
-        if completed_task and isinstance(entity, models.Task) and entity.rrule_json:
+        if generate_recurrence and isinstance(entity, models.Task) and entity.rrule_json:
             await flush_batch(session, batch_ctx)
-            recurrence_changes = await record_task_recurrence(session, entity)
+            recurrence_changes = await record_task_recurrence(session, entity, batch_ctx=batch_ctx)
             batch_ctx.all_changes.extend(recurrence_changes)
         return result
 
     await session.flush()
-    if completed_task:
+    if generate_recurrence:
         await record_task_recurrence(session, entity)
     result["seq"] = change.seq
     return await record_processed(result, seq=change.seq)

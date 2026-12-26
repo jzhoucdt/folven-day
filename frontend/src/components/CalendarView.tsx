@@ -39,6 +39,7 @@ import { describeError, updatePreferences, upsertEntity } from '../runtime';
 import type { WeekColorMode } from '../types/domain';
 import type { CustomList, Task } from '../types';
 import { CalendarQuickCreate } from './CalendarQuickCreate';
+import { TaskPinIndicator } from './TaskPin';
 import { AgendaView } from '../features/calendar/AgendaView';
 import { TimelineGanttView } from '../features/calendar/TimelineGanttView';
 import type { DateTimeRangeValue } from './DateTimeRangeSheet';
@@ -173,7 +174,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
       dayNum: day.dateNum,
       festival: showChineseCalendar && (day.lunar === '冬至' || day.lunar === '大雪') ? day.lunar : undefined,
       isCurrentMonth: viewMode === 'multiWeek' || day.month === anchorDay.month,
-      events: (byDay.get(day.dayIndex) ?? []).map((block) => ({ id: block.task.id, title: block.task.title, color: block.color, opacity: block.opacity, completed: block.task.status === 'completed' })),
+      events: (byDay.get(day.dayIndex) ?? []).map((block) => ({
+        id: block.task.id, title: block.task.title, color: block.color, opacity: block.opacity,
+        completed: block.task.status === 'completed', isPinned: block.task.isPinned,
+      })),
     };
   }), [cellStart, cellCount, now, viewMode, anchorDay.month, byDay, locale, showChineseCalendar]);
   const activeMonthCell = monthCells.find((cell) => cell.dateStr === selectedMonthDate);
@@ -435,6 +439,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
             <div key={`${block.task.id}-${block.range.start}`} className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-[color:var(--surface-hover)]">
               <button type="button" onClick={() => detail(block.task.id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
                 <span className="shrink-0 whitespace-nowrap text-10-5 tabular-nums text-[color:var(--text-muted)]">{block.allDay ? t('calendar.allDay') : clockTime(block.range.start)}</span>
+                {block.task.isPinned && <TaskPinIndicator className="size-3" />}
                 <span className="min-w-0 flex-1 truncate text-xs text-[color:var(--text-primary)]">{block.task.title}</span>
               </button>
             </div>
@@ -1311,6 +1316,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                               style={{ ...calendarEventStyle(colors), ...(ev.completed ? { opacity: 0.48, filter: 'saturate(0.35)' } : {}) }}
                             >
                               {ev.completed && <Check aria-label={t('tasks.completed')} className="inline-block h-2 w-2 mr-0.5" />}
+                              {ev.isPinned && <TaskPinIndicator className="mr-0.5 inline-block size-2.5" />}
                               <span className={ev.completed ? 'opacity-60' : ''}>{ev.title}</span>
                             </div>
                           );
@@ -1342,7 +1348,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[color:var(--text-secondary)]">
                 {activeMonthCell.events.length > 0
-                  ? activeMonthCell.events.map((event) => <button key={event.id} type="button" onClick={() => onOpenTask(event.id)} className="max-w-40 truncate hover:text-[color:var(--accent)]">{event.title}</button>)
+                  ? activeMonthCell.events.map((event) => (
+                    <button key={event.id} type="button" onClick={() => onOpenTask(event.id)} className="max-w-40 truncate hover:text-[color:var(--accent)]">
+                      {event.isPinned && <TaskPinIndicator className="mr-0.5 inline-block size-3" />}{event.title}
+                    </button>
+                  ))
                   : t('calendar.noSchedule')}
               </div>
             </div>
@@ -1431,6 +1441,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                         style={{ ...calendarEventStyle(colors), ...(completed ? { opacity: 0.48, filter: 'saturate(0.35)' } : {}) }}
                       >
                         {completed && <Check className="inline-block mr-0.5 h-2.5 w-2.5" aria-label={t('tasks.completed')} />}
+                        {block.task.isPinned && <TaskPinIndicator className="mr-0.5 inline-block size-2.5" />}
                         {block.task.title}
                       </button>
                     );
@@ -1444,6 +1455,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       style={{ borderLeftStyle: 'solid', borderLeftWidth: 3, borderLeftColor: getBlockTextColors(block.color, currentBlockOpacity(block.opacity), isDark).accent }}
                     >
                       <Ban className="mr-0.5 inline-block h-2.5 w-2.5" aria-hidden="true" aria-label={t('tasks.abandoned')} />
+                      {block.task.isPinned && <TaskPinIndicator className="mr-0.5 inline-block size-2.5" />}
                       {block.task.title}
                     </button>
                   ))}
@@ -1624,7 +1636,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                       isDenseCol ? 'text-10 leading-[1.2]' : hasOverlap ? 'text-10-5 leading-tight' : 'text-11 leading-tight'
                                     }`}
                                   >
-                                    {tb.task.title}
+                                    {tb.task.isPinned && <TaskPinIndicator className="mr-0.5 inline-block size-2.5" />}{tb.task.title}
                                   </span>
                                   <Ban className="shrink-0 mt-0.5 text-[color:var(--text-muted)] size-3" aria-hidden="true" />
                                 </div>
@@ -1691,7 +1703,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                     {completed && <Check className="size-2.5" strokeWidth={3.2} aria-hidden="true" />}
                                   </button>
                                 ) : completed && <Check className="mt-0.5 size-3 shrink-0" strokeWidth={3.2} role="img" aria-label={t('tasks.completed')} />}
-                                <span className="calendar-event-title">{tb.task.title}</span>
+                                <span className="calendar-event-title">
+                                  {tb.task.isPinned && <TaskPinIndicator className="mr-0.5 inline-block size-2.5" />}{tb.task.title}
+                                </span>
                                 {!isDenseCol && !hasOverlap && !isMobile && <GripVertical className="calendar-event-grip" aria-hidden="true" />}
                               </div>
 

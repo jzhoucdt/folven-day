@@ -40,6 +40,7 @@ const repeats: { label: string; value: JsonObject | null; subtitle?: string }[] 
   { get label() { return t('repeat.daily'); }, value: { freq: 'daily', interval: 1 } },
   { get label() { return t('repeat.weekly'); }, value: { freq: 'weekly', interval: 1 } },
   { get label() { return t('repeat.monthly'); }, value: { freq: 'monthly', interval: 1 } },
+  { get label() { return t('repeat.yearly'); }, value: { freq: 'yearly', interval: 1 } },
   { get label() { return t('repeat.ebbinghaus'); }, value: { freq: 'ebbinghaus', ebbinghaus_step: 0 }, get subtitle() { return t('repeat.ebbinghausDescription'); } },
   { get label() { return t('repeat.workday'); }, value: { freq: 'workday' } },
   { get label() { return t('repeat.holiday'); }, value: { freq: 'holiday' } },
@@ -63,7 +64,10 @@ const pad = (value: number) => String(value).padStart(2, '0');
 const dateKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 const toTime = (minutes: number) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 const fromTime = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
-const matchingRepeat = (a: JsonObject | null, b: JsonObject | null) => JSON.stringify(a) === JSON.stringify(b);
+const matchingRepeat = (preset: JsonObject | null, rule: JsonObject | null) =>
+  preset && rule
+    ? Object.keys(preset).length === Object.keys(rule).length && Object.entries(preset).every(([key, value]) => rule[key] === value)
+    : preset === rule;
 
 const lunarDayNames = '初一 初二 初三 初四 初五 初六 初七 初八 初九 初十 十一 十二 十三 十四 十五 十六 十七 十八 十九 二十 廿一 廿二 廿三 廿四 廿五 廿六 廿七 廿八 廿九 三十'.split(' ');
 const lunarMonthNames: Record<string, string> = { '一月': '正月', '十一月': '冬月', '十二月': '腊月' };

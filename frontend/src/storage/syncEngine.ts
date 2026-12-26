@@ -1,3 +1,5 @@
+import { v5 as uuid5 } from 'uuid';
+import { nextTaskOccurrence } from '../features/tasks/taskRecurrence';
 import { ApiError, apiClient, isExplicitRevocation, type ApiClient } from '../lib/apiClient';
 import { NetworkGuardError } from '../lib/networkGuard';
 import { createHttpSyncRestriction, createWsSyncRestriction, isCloudRestrictionHttpStatus, type CloudSyncRestriction } from '../lib/serverActionError';
@@ -8,7 +10,7 @@ import type {
 import { db, type DailyOSDB, type OutboxEntry } from './db';
 import { LOCAL_USER_ID } from './localWorkspace';
 import { createLocalSafetyBackup } from './safetyBackup';
-import { decodeEntity, encodeEntity, wireEntityTypes } from './syncWire';
+import { decodeEntity, encodeEntity, wireEntityTypes, withTaskWireDefaults } from './syncWire';
 import { WebSocketClient, type SyncSocketEvent } from './webSocketClient';
 import { isDemoMode } from '../demo/demoMode';
 
@@ -74,7 +76,7 @@ function latestChange(first?: SyncChange, second?: SyncChange): SyncChange | und
 function resolveChange(local: VersionedEntity | undefined, change: SyncChange): VersionedEntity | undefined {
   const version = changeVersion(change);
   if (local && local.version > version) return undefined;
-  if (change.op === 'upsert') return change.payload;
+  if (change.op === 'upsert') return withTaskWireDefaults(change.entityType, change.payload);
   if (local) return { ...local, version, deletedAt: change.deletedAt };
   return undefined;
 }
@@ -92,14 +94,14 @@ function isRetryable(error: unknown): boolean {
   return !(error instanceof ApiError) || error.status >= 500 || [408, 425, 429].includes(error.status);
 }
 
-function toWireMutation({ clientMutationId, entityType, entityId, op, baseVersion, payload, createdAt }: OutboxEntry) {
+function toWireMutation({ clientMutationId, entityType, entityId, op, baseVersion, payload, createdAt, recurrenceHandled }: OutboxEntry) {
   return {
     client_mutation_id: clientMutationId,
     entity_type: wireEntityTypes[entityType] ?? entityType,
     entity_id: entityId,
     op,
     base_version: baseVersion,
-    payload: payload ? encodeEntity(payload) : op === 'delete' ? {} : null,
+    payload: payload ? encodeEntity(recurrenceHandled ? { ...payload, recurrenceHandled } : payload) : op === 'delete' ? {} : null,
     created_at: createdAt,
   };
 }
@@ -316,8 +318,12 @@ export class SyncEngine {
     this.assertWorkspace();
     const table = this.db.entityTable(input.entityType);
     const localOnly = this.workspace === '' && !this.api.getAccessToken();
+    const generateRecurrence = input.entityType === 'task' && input.op === 'upsert' &&
+      (input.payload as Partial<SyncEntities['task']>).status === 'completed' &&
+      (!this.api.getAccessToken() || globalThis.navigator?.onLine === false || !this.socketConnected || isDemoMode());
     const clientMutationId = input.clientMutationId ?? crypto.randomUUID();
-    await this.db.transaction('rw', table, this.db.outbox, async () => {
+    const tables = generateRecurrence ? [table, this.db.outbox, this.db.subtasks] : [table, this.db.outbox];
+    await this.db.transaction('rw', tables, async () => {
       this.assertWorkspace();
       const queued = await this.db.outbox.where('clientMutationId').equals(clientMutationId).first();
       if (queued) {
@@ -341,19 +347,26 @@ export class SyncEngine {
       const createdAt = new Date().toISOString();
       const baseVersion = input.baseVersion === undefined ? (existing?.version || null) : input.baseVersion;
 
+      let recurrenceHandled: true | undefined;
       if (input.op === 'upsert') {
-        await table.put({
+        const row = {
           ...existing, ...payload, ...(localOnly ? { userId: LOCAL_USER_ID } : {}), id: input.entityId,
           version: localOnly ? 0 : existing?.version ?? 0, deletedAt: null,
           createdAt: existing?.createdAt ?? input.payload.createdAt ?? createdAt,
           updatedAt: createdAt,
-        } as SyncEntities[T]);
+        } as SyncEntities[T];
+        await table.put(row);
+        const previousTask = existing as SyncEntities['task'] | undefined;
+        if (generateRecurrence && previousTask && !previousTask.deletedAt && previousTask.status !== 'completed') {
+          if (await this.enqueueTaskOccurrence(row as SyncEntities['task'], createdAt)) recurrenceHandled = true;
+        }
       } else if (existing) {
         await table.put({ ...existing, deletedAt: createdAt, updatedAt: createdAt });
       }
       await this.db.outbox.add({
         clientMutationId, entityType: input.entityType, entityId: input.entityId, op: input.op,
         baseVersion, payload, createdAt, status: 'pending', retryCount: 0,
+        ...(recurrenceHandled && { recurrenceHandled }),
       });
     });
     if (!localOnly) {
@@ -361,6 +374,35 @@ export class SyncEngine {
       if (this.api.getAccessToken()) this.schedule(this.debounceMs);
     }
     return clientMutationId;
+  }
+
+  private async enqueueTaskOccurrence(task: SyncEntities['task'], createdAt: string): Promise<boolean> {
+    const next = nextTaskOccurrence(task, task.completedAt ?? createdAt);
+    if (!next) return false;
+    const existing = await this.db.tasks.get(next.id) ??
+      (next.legacyId ? await this.db.tasks.get(next.legacyId) : undefined);
+    if (existing) return existing.userId === task.userId;
+
+    await this.db.tasks.add({ ...next.payload, id: next.id, version: 0, deletedAt: null, createdAt, updatedAt: createdAt });
+    const mutations: OutboxEntry[] = [{
+      clientMutationId: crypto.randomUUID(), entityType: 'task', entityId: next.id, op: 'upsert',
+      baseVersion: null, payload: next.payload, createdAt, status: 'pending', retryCount: 0,
+    }];
+    const subtasks = await this.db.subtasks.where('taskId').equals(task.id).toArray();
+    for (const { id, userId, title, sortOrder, deletedAt } of subtasks) {
+      if (deletedAt || userId !== task.userId) continue;
+      const childId = uuid5(id.toLowerCase(), next.id);
+      if (await this.db.subtasks.get(childId)) continue;
+      const payload = { taskId: next.id, userId, title, sortOrder, isCompleted: false };
+      await this.db.subtasks.add({ ...payload, id: childId, version: 0, deletedAt: null, createdAt, updatedAt: createdAt });
+      mutations.push({
+        clientMutationId: crypto.randomUUID(), entityType: 'subtask', entityId: childId, op: 'upsert',
+        baseVersion: null, payload, createdAt, status: 'pending', retryCount: 0,
+      });
+    }
+    // Send the child first for servers that rely on the deterministic ID without the completion flag.
+    await this.db.outbox.bulkAdd(mutations);
+    return true;
   }
 
   pushOutbox(): Promise<void> {
@@ -579,7 +621,7 @@ export class SyncEngine {
         // Preserve later optimistic patches over the acknowledged server entity.
         const successors = await this.db.outbox.where('[entityType+entityId]')
           .equals([entry.entityType, entry.entityId]).toArray();
-        let optimistic = authoritative.payload as SyncEntities[typeof entry.entityType];
+        let optimistic = withTaskWireDefaults(entry.entityType, authoritative.payload) as SyncEntities[typeof entry.entityType];
         for (const successor of successors) {
           if (successor.op === 'upsert' && successor.payload) {
             optimistic = { ...optimistic, ...successor.payload, version } as SyncEntities[typeof entry.entityType];
