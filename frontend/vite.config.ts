@@ -65,13 +65,26 @@ function collectBootShellFiles(bundle: Record<string, { type: string; isEntry?: 
 
 function offlineShell(): Plugin {
   const publicAssets = [
-    'theme-boot.css', 'theme-boot.js', 'boot-error.js',
-    'manifest.webmanifest', 'favicon.ico', 'icons/png/folven-day/192.png', 'icons/png/folven-day/512.png',
-    'icons/folven-day-favicon-light.svg', 'icons/folven-day-favicon-dark.svg',
-    'icons/folven-day-ceramic.svg', 'icons/folven-canvas-ceramic.svg', 'icons/folven-mark-ceramic.svg',
-    'icons/folven-day-glyph.svg', 'icons/folven-day-glyph-dark.svg',
-    'icons/folven-canvas-glyph.svg', 'icons/folven-canvas-glyph-dark.svg',
-    'icons/folven-mark-glyph.svg', 'icons/folven-mark-glyph-dark.svg',
+    'theme-boot.css',
+    'theme-boot.js',
+    'boot-error.js',
+    'manifest.webmanifest',
+    'favicon.ico',
+  ];
+  const runtimePublicAssets = [
+    'icons/png/folven-day/192.png',
+    'icons/png/folven-day/512.png',
+    'icons/folven-day-favicon-light.svg',
+    'icons/folven-day-favicon-dark.svg',
+    'icons/folven-day-ceramic.svg',
+    'icons/folven-canvas-ceramic.svg',
+    'icons/folven-mark-ceramic.svg',
+    'icons/folven-day-glyph.svg',
+    'icons/folven-day-glyph-dark.svg',
+    'icons/folven-canvas-glyph.svg',
+    'icons/folven-canvas-glyph-dark.svg',
+    'icons/folven-mark-glyph.svg',
+    'icons/folven-mark-glyph-dark.svg',
   ];
 
   return {
@@ -81,13 +94,14 @@ function offlineShell(): Plugin {
       order: 'post',
       handler(_options, bundle) {
         const { shellFiles, runtimeFiles, offlineFiles } = collectBootShellFiles(bundle);
+        const allRuntimeFiles = [...runtimeFiles, ...runtimePublicAssets];
         const worker = readFileSync(new URL('./src/service-worker.js', import.meta.url), 'utf8');
         const hash = createHash('sha256').update(worker);
         for (const file of shellFiles) {
           const output = bundle[file]!;
           hash.update(file).update(output.type === 'asset' ? output.source : output.code);
         }
-        for (const file of runtimeFiles) {
+        for (const file of allRuntimeFiles) {
           hash.update(file);
         }
         for (const file of publicAssets) {
@@ -99,7 +113,7 @@ function offlineShell(): Plugin {
           fileName: 'sw.js',
           source: `const revision = ${JSON.stringify(hash.digest('hex').slice(0, 16))};\n`
             + `const buildFiles = ${JSON.stringify([...shellFiles, ...publicAssets])};\n`
-            + `const runtimeFiles = ${JSON.stringify(runtimeFiles)};\n`
+            + `const runtimeFiles = ${JSON.stringify(allRuntimeFiles)};\n`
             + `const offlineFiles = ${JSON.stringify(offlineFiles)};\n${worker}`,
         });
       },

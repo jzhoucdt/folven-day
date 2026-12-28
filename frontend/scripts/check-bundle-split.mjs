@@ -83,6 +83,11 @@ const recurrenceChunk = findChunk('taskRecurrence');
 assert(recurrenceChunk && offlineFiles.includes(`assets/${recurrenceChunk}`), 'Expected deferred offline caching for task recurrence');
 assert(offlineFiles.every((file) => runtimeFiles.includes(file)), 'Deferred offline files must be outside the boot shell');
 
+for (const runtimeIcon of ['icons/png/folven-day/512.png', 'icons/folven-day-glyph-dark.svg']) {
+  assert(!buildFiles.includes(runtimeIcon), `sw.js buildFiles must NOT eagerly precache non-critical icon ${runtimeIcon}`);
+  assert(runtimeFiles.includes(runtimeIcon), `sw.js runtimeFiles must track non-critical icon ${runtimeIcon}`);
+}
+
 // 5. Verify boot JS (shell JS + active locale) drops by at least 20% for either locale.
 const bootJsFiles = buildFiles.filter((file) => file.endsWith('.js'));
 for (const [locale, chunk] of [['en-US', enLocaleChunk], ['zh-CN', zhLocaleChunk]]) {
