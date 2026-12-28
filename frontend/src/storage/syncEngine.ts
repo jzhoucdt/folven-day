@@ -1,5 +1,5 @@
+import Dexie from 'dexie';
 import { v5 as uuid5 } from 'uuid';
-import { nextTaskOccurrence } from '../features/tasks/taskRecurrence';
 import { ApiError, apiClient, isExplicitRevocation, type ApiClient } from '../lib/apiClient';
 import { NetworkGuardError } from '../lib/networkGuard';
 import { createHttpSyncRestriction, createWsSyncRestriction, isCloudRestrictionHttpStatus, type CloudSyncRestriction } from '../lib/serverActionError';
@@ -377,6 +377,9 @@ export class SyncEngine {
   }
 
   private async enqueueTaskOccurrence(task: SyncEntities['task'], createdAt: string): Promise<boolean> {
+    if (!task.rrule || Array.isArray(task.rrule) || !Object.keys(task.rrule).length) return false;
+    // Keep the task/outbox transaction alive while the recurrence module loads.
+    const { nextTaskOccurrence } = await Dexie.waitFor(import('../features/tasks/taskRecurrence'));
     const next = nextTaskOccurrence(task, task.completedAt ?? createdAt);
     if (!next) return false;
     const existing = await this.db.tasks.get(next.id) ??

@@ -22,6 +22,7 @@ afterEach(() => {
   delete window.__DAILYOS_SHOW_BOOT_ERROR__;
   document.body.innerHTML = '';
   vi.restoreAllMocks();
+  vi.doUnmock('./i18n');
   vi.resetModules();
 });
 
@@ -67,12 +68,18 @@ describe('pre-boot recovery and boot hook', () => {
     expect(document.getElementById('root')?.childNodes.length).toBe(0);
   });
 
-  it('invokes window.__DAILYOS_BOOT_SUCCEEDED__ when main.tsx mounts', async () => {
+  it('waits for the locale before mounting and invokes the boot success hook', async () => {
     document.body.innerHTML = '<div id="root"></div>';
     const bootSucceeded = vi.fn();
     window.__DAILYOS_BOOT_SUCCEEDED__ = bootSucceeded;
 
     const renderMock = vi.fn();
+    let finishLocaleLoad = () => {};
+    const localeReady = new Promise<void>((resolve) => { finishLocaleLoad = resolve; });
+    vi.doMock('./i18n', async (importOriginal) => ({
+      ...await importOriginal<typeof import('./i18n')>(),
+      ensureLocaleLoaded: () => localeReady,
+    }));
     vi.doMock('react-dom/client', () => ({
       createRoot: () => ({ render: renderMock }),
     }));
@@ -86,6 +93,7 @@ describe('pre-boot recovery and boot hook', () => {
         getUserId: () => undefined,
         resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
       },
+      ensureApiClientReady: async () => undefined,
     }));
     vi.doMock('./sessionLifecycle', () => ({
       ensureCacheOwner: async () => undefined,
@@ -99,8 +107,11 @@ describe('pre-boot recovery and boot hook', () => {
     }));
 
     const { ErrorBoundary } = await import('./components/ErrorBoundary');
-    await import('./main');
-
+    const { appReady } = await import('./main');
+    expect(renderMock).not.toHaveBeenCalled();
+    expect(bootSucceeded).not.toHaveBeenCalled();
+    finishLocaleLoad();
+    await appReady;
     expect(renderMock).toHaveBeenCalledTimes(1);
     const renderedTree = renderMock.mock.calls[0]?.[0] as { props?: { children?: { type?: unknown; props?: { scope?: string } } } };
     expect(renderedTree?.props?.children?.type).toBe(ErrorBoundary);
