@@ -1,14 +1,6 @@
 import { HolidayUtil, Solar } from 'lunar-typescript';
 import { getShowChineseCalendar } from '../features/calendar/lunarPreference';
 import { formatDate, formatWeekday, t } from '../i18n';
-import type { Timeblock } from '../types';
-
-export interface PositionedTimeblock {
-  block: Timeblock;
-  colIndex: number;
-  colCount: number;
-  hasOverlap: boolean;
-}
 
 export interface DynamicDayMeta {
   dayIndex: number; // 0 = Mon 2026-11-30, 2 = Wed 2026-12-02 (Today), 7 = Mon 2026-12-07, etc.
@@ -72,22 +64,6 @@ export function getDayMeta(dayIndex: number, options?: { showChineseCalendar?: b
   };
 }
 
-/**
- * Formats fractional hour (e.g., 9.25 -> "09:15", 14.75 -> "14:45").
- */
-export function formatHour(hour: number): string {
-  const clamped = Math.max(0, Math.min(24, hour));
-  const totalMins = Math.round(clamped * 60);
-  const h = Math.floor(totalMins / 60);
-  const m = totalMins % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
-export function snapToQuarterHour(hour: number, minHour = 7, maxHour = 23.75): number {
-  const snapped = Math.round(hour * 4) / 4;
-  return Math.max(minHour, Math.min(maxHour, snapped));
-}
-
 export function formatDuration(durationHours: number): string {
   const totalMins = Math.round(durationHours * 60);
   const h = Math.floor(totalMins / 60);
@@ -95,76 +71,6 @@ export function formatDuration(durationHours: number): string {
   if (h === 0) return t('calendar.durationMinutes', { minutes: m });
   if (m === 0) return t('calendar.durationHours', { hours: h });
   return t('calendar.durationHoursMinutes', { hours: h, minutes: m });
-}
-
-/**
- * Standard calendar interval-packing layout algorithm:
- * Groups overlapping timeblocks into connected clusters and places
- * concurrent blocks cleanly side-by-side without visual collisions.
- */
-export function layoutOverlappingBlocks(blocks: Timeblock[]): PositionedTimeblock[] {
-  if (blocks.length === 0) return [];
-
-  const sorted = [...blocks].sort((a, b) => {
-    if (a.startHour !== b.startHour) return a.startHour - b.startHour;
-    return b.durationHours - a.durationHours;
-  });
-
-  // 1. Partition into connected overlap clusters
-  const clusters: Timeblock[][] = [];
-  let currentCluster: Timeblock[] = [];
-  let clusterEnd = -Infinity;
-
-  for (const item of sorted) {
-    const itemEnd = item.startHour + item.durationHours;
-    if (currentCluster.length === 0 || item.startHour < clusterEnd - 0.001) {
-      currentCluster.push(item);
-      clusterEnd = Math.max(clusterEnd, itemEnd);
-    } else {
-      clusters.push(currentCluster);
-      currentCluster = [item];
-      clusterEnd = itemEnd;
-    }
-  }
-  if (currentCluster.length > 0) {
-    clusters.push(currentCluster);
-  }
-
-  // 2. Greedy column assignment per cluster
-  const result: PositionedTimeblock[] = [];
-
-  for (const cluster of clusters) {
-    const colEndTimes: number[] = [];
-    const assignments: { block: Timeblock; colIndex: number }[] = [];
-
-    for (const block of cluster) {
-      let placedCol = -1;
-      for (let c = 0; c < colEndTimes.length; c++) {
-        if (colEndTimes[c]! <= block.startHour + 0.001) {
-          placedCol = c;
-          colEndTimes[c] = block.startHour + block.durationHours;
-          break;
-        }
-      }
-      if (placedCol === -1) {
-        placedCol = colEndTimes.length;
-        colEndTimes.push(block.startHour + block.durationHours);
-      }
-      assignments.push({ block, colIndex: placedCol });
-    }
-
-    const totalCols = colEndTimes.length;
-    for (const a of assignments) {
-      result.push({
-        block: a.block,
-        colIndex: a.colIndex,
-        colCount: totalCols,
-        hasOverlap: totalCols > 1,
-      });
-    }
-  }
-
-  return result;
 }
 
 export interface YearMonthGrid {
