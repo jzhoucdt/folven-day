@@ -70,7 +70,7 @@ export function FocusStage({
 
   return (
     <div className="flex flex-col min-w-0 min-h-[calc(100dvh-5rem)] lg:min-h-0 lg:overflow-y-auto">
-      <div className="relative w-full shrink-0 flex items-center justify-between gap-2">
+      <div className="relative w-full shrink-0 flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-22 font-semibold tracking-tight text-[color:var(--text-primary)] whitespace-nowrap">{t('views.focus.pomodoroFocus')}</h1>
         <div className="inline-flex items-center gap-0.5 p-1 rounded-full bg-[color:var(--surface-subtle)] border border-[color:var(--border-hairline)]">
           {([['pomodoro', t('views.focus.pomodoro')], ['stopwatch', t('views.focus.stopwatch')]] as const).map(([value, text]) => (
@@ -81,7 +81,7 @@ export function FocusStage({
           ))}
         </div>
         <button type="button" onClick={onAddManual} aria-label={t('views.focus.logSession')} title={t('views.focus.logSession')}
-          className="w-8 h-8 rounded-xl border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:text-[color:var(--accent)] flex items-center justify-center active:scale-[0.95] transition-all">
+          className="w-8 h-8 shrink-0 rounded-xl border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:text-[color:var(--accent)] flex items-center justify-center active:scale-[0.95] transition-all">
           <Plus className="w-4 h-4" />
         </button>
       </div>
@@ -98,7 +98,7 @@ export function FocusStage({
       <FocusDial mode={mode} seconds={seconds} plannedMinutes={plannedMinutes} active={hasSession} paused={hasSession && !running} busy={busy} size={isMobile ? 232 : 256} onChangeMinutes={onChangeMinutes} />
 
       <LayoutGroup>
-        <motion.div layout={reduced ? false : 'position'} transition={spring} className="flex items-center justify-center gap-3 mt-8">
+        <motion.div layout={reduced ? false : 'position'} transition={spring} className="flex flex-wrap items-center justify-center gap-3 mt-8">
           <motion.button layout={reduced ? false : true} type="button" disabled={busy} onClick={onToggleRun} transition={spring}
             className="px-10 h-11 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium shadow-sm hover:opacity-95 active:scale-[0.97] whitespace-nowrap disabled:opacity-60">
             <AnimatePresence mode="popLayout" initial={false}>

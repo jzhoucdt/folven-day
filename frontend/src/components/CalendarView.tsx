@@ -589,7 +589,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
       onClose={() => setViewMenuOpen(false)}
       triggerRef={viewMenuTriggerRef}
       ariaLabel={t('calendar.switchView')}
-      className="absolute right-0 top-10 z-50 w-56 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-1.5 space-y-0.5 animate-fade-in"
+      className="absolute right-0 top-10 z-50 w-56 max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-1.5 space-y-0.5 animate-fade-in"
     >
       <div className="px-2.5 py-1 text-10-5 font-medium text-[color:var(--text-muted)]">
         {t('calendar.switchView')}
