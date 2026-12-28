@@ -96,4 +96,41 @@ describe('LazyViewBoundary', () => {
 
     expect(screen.getByText('Tasks workspace')).toBeTruthy();
   });
+
+  it('omits loading status and suppresses chunk error UI when silent is true', async () => {
+    let resolveOverlay!: (mod: { default: () => ReactElement }) => void;
+    const LazyOverlay = createLazyView(
+      () => new Promise<{ default: () => ReactElement }>((resolve) => {
+        resolveOverlay = resolve;
+      }),
+    );
+
+    const { rerender } = render(
+      <LazyViewBoundary resetKey="pill" onRetry={LazyOverlay.reset} silent>
+        <LazyOverlay />
+      </LazyViewBoundary>,
+    );
+
+    expect(screen.queryByRole('status')).toBeNull();
+
+    await act(async () => {
+      resolveOverlay({ default: () => <div>Update ready</div> });
+    });
+    expect(screen.getByText('Update ready')).toBeTruthy();
+
+    const BrokenOverlay = createLazyView(async () => {
+      throw new Error('ChunkLoadError');
+    });
+
+    rerender(
+      <LazyViewBoundary resetKey="pill-broken" onRetry={BrokenOverlay.reset} silent>
+        <BrokenOverlay />
+      </LazyViewBoundary>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

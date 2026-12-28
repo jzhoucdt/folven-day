@@ -33,7 +33,7 @@ for (const vendor of ['vendor-react', 'vendor-dexie', 'vendor-motion']) {
   assert(Boolean(findChunk(vendor)), `Expected dedicated vendor chunk assets/${vendor}-*.js`);
 }
 
-for (const view of ['CalendarView', 'FocusView', 'HabitsView', 'StatsView', 'SettingsView', 'AuthView']) {
+for (const view of ['CalendarView', 'FocusView', 'HabitsView', 'StatsView', 'SettingsView', 'AuthView', 'TaskDetailDrawer', 'MobileNavDrawer', 'DesktopUpdatePill']) {
   assert(Boolean(findChunk(view)), `Expected lazy view chunk assets/${view}-*.js`);
 }
 
@@ -72,7 +72,7 @@ const offlineFiles = JSON.parse(offlineFilesMatch[1]);
 assert(buildFiles.includes('index.html'), 'sw.js buildFiles must include index.html');
 assert(buildFiles.includes(`assets/${entryChunk}`), `sw.js buildFiles must include entry chunk assets/${entryChunk}`);
 
-for (const excluded of ['CalendarView', 'FocusView', 'HabitsView', 'StatsView', 'SettingsView', 'AuthView', 'en-US', 'zh-CN']) {
+for (const excluded of ['CalendarView', 'FocusView', 'HabitsView', 'StatsView', 'SettingsView', 'AuthView', 'TaskDetailDrawer', 'MobileNavDrawer', 'DesktopUpdatePill', 'en-US', 'zh-CN']) {
   const chunk = findChunk(excluded);
   assert(!buildFiles.includes(`assets/${chunk}`), `sw.js buildFiles must NOT precache lazy chunk assets/${chunk}`);
   assert(runtimeFiles.includes(`assets/${chunk}`), `sw.js runtimeFiles must track lazy chunk assets/${chunk}`);

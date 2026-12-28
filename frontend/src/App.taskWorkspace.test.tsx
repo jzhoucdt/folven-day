@@ -191,7 +191,7 @@ describe.each(['tasks', 'filters'])('#/%s responsive layout', (route) => {
     fireEvent.click(within(list).getByText(firstTitle));
     const panel = screen.getByRole('complementary', { name: detailName });
     expect(workspace.classList.contains('task-workspace-docked')).toBe(true);
-    expect(within(panel).getByDisplayValue(firstTitle)).toBeTruthy();
+    expect(await within(panel).findByDisplayValue(firstTitle)).toBeTruthy();
     expect(within(panel).getByTitle('关闭详情')).toBeTruthy();
 
     fireEvent.click(within(list).getByText(secondTitle));
@@ -221,7 +221,7 @@ describe.each(['tasks', 'filters'])('#/%s responsive layout', (route) => {
     expect(drawerQuery()).toBeNull();
 
     fireEvent.click(within(list).getByText(firstTitle));
-    const drawer = screen.getByRole('dialog', { name: detailName });
+    const drawer = await screen.findByRole('dialog', { name: detailName });
     expect(drawer.classList.contains('task-detail-overlay')).toBe(true);
     expect(within(drawer).getByDisplayValue(firstTitle)).toBeTruthy();
     expect(panelQuery()).toBeNull();
@@ -252,7 +252,7 @@ describe.each(['tasks', 'filters'])('#/%s responsive layout', (route) => {
     expect(panelQuery()).toBeNull();
 
     fireEvent.click(within(list).getByText(firstTitle));
-    const drawer = screen.getByRole('dialog', { name: detailName });
+    const drawer = await screen.findByRole('dialog', { name: detailName });
     expect(drawer.classList.contains('task-detail-overlay')).toBe(false);
     expect(within(drawer).getByDisplayValue(firstTitle)).toBeTruthy();
     const handle = within(drawer).getByRole('button', { name: '展开详情' });
@@ -418,7 +418,7 @@ it('returns to the previous tab when mobile Settings is opened from the drawer',
   await renderWorkspace('filters', 767, 'en-US');
 
   fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
-  const drawer = within(screen.getByRole('dialog', { name: 'Navigation menu' }));
+  const drawer = within(await screen.findByRole('dialog', { name: 'Navigation menu' }));
   fireEvent.click(drawer.getByRole('button', { name: 'Settings' }));
   await screen.findByRole('heading', { name: 'Settings', level: 1 });
 
