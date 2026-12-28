@@ -1,5 +1,5 @@
 import { useI18n } from '../../i18n';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Check, Search } from 'lucide-react';
 import type { Habit, Task } from '../../types';
 import { TaskPinIndicator } from '../../components/TaskPin';
@@ -13,11 +13,12 @@ interface Props {
   target: FocusTarget;
   onPick: (target: FocusTarget) => void;
   onClose: () => void;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
   className?: string;
 }
 
 /** Searchable popover for linking a focus session to a task or habit. */
-export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, className = '' }: Props) {
+export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, triggerRef, className = '' }: Props) {
   const { t } = useI18n();
   const [tab, setTab] = useState<'task' | 'habit'>(target?.kind ?? 'task');
   const [query, setQuery] = useState('');
@@ -25,11 +26,14 @@ export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, clas
 
   useEffect(() => {
     const down = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) onClose(); };
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     document.addEventListener('mousedown', down);
-    document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
+    return () => document.removeEventListener('mousedown', down);
   }, [onClose]);
+
+  const closeFromPicker = () => {
+    onClose();
+    triggerRef?.current?.focus({ preventScroll: true });
+  };
 
   const needle = query.trim().toLowerCase();
   const searchLabel = tab === 'task' ? t('views.focus.searchTasks') : t('views.focus.searchHabits');
@@ -40,6 +44,12 @@ export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, clas
 
   return (
     <div ref={root} role="dialog" aria-label={t('views.focus.linkTarget')}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeFromPicker();
+      }}
       className={`z-30 w-72 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-2 animate-fade-in ${className}`}>
       <div className="inline-flex w-full items-center gap-0.5 p-0.5 rounded-lg bg-[color:var(--surface-subtle)]">
         {(['task', 'habit'] as const).map((item) => (
@@ -56,7 +66,7 @@ export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, clas
           className="flex-1 min-w-0 bg-transparent text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded" />
       </label>
       <div className="mt-1.5 max-h-56 overflow-y-auto">
-        <button type="button" onClick={() => { onPick(null); onClose(); }}
+        <button type="button" onClick={() => { onPick(null); closeFromPicker(); }}
           className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-13 text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]">
           {t('views.focus.unlinkedFocus')}{!target && <Check className="w-3.5 h-3.5 text-[color:var(--accent)]" />}
         </button>
@@ -64,7 +74,7 @@ export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, clas
         {items.map((item) => {
           const selected = target?.kind === tab && target.id === item.id;
           return (
-            <button key={item.id} type="button" onClick={() => { onPick({ kind: tab, id: item.id }); onClose(); }}
+            <button key={item.id} type="button" onClick={() => { onPick({ kind: tab, id: item.id }); closeFromPicker(); }}
               className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-13 text-left text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]">
               {item.color && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />}
               <span className="flex-1 min-w-0 truncate">{item.label}</span>
