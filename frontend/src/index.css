@@ -232,23 +232,6 @@ html {
   }
 }
 
-/* Tactile checkbox animation */
-@keyframes checkPop {
-  0% {
-    transform: scale(0.82);
-  }
-  50% {
-    transform: scale(1.12);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-.animate-check-pop {
-  animation: checkPop 220ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
 @keyframes subtleFadeIn {
   from {
     opacity: 0;
@@ -272,32 +255,6 @@ html {
 
 .dark .reminder-card-shadow {
   box-shadow: 0 0 0 1px rgba(255,255,255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 24px -12px rgba(0, 0, 0, 0.6);
-}
-
-/* Calendar period switch: new page slides in from the swipe direction. */
-@keyframes slideFromRight {
-  from { transform: translate3d(32%, 0, 0); opacity: 0.35; }
-  to { transform: translate3d(0, 0, 0); opacity: 1; }
-}
-
-@keyframes slideFromLeft {
-  from { transform: translate3d(-32%, 0, 0); opacity: 0.35; }
-  to { transform: translate3d(0, 0, 0); opacity: 1; }
-}
-
-.calendar-slide-from-right {
-  animation: slideFromRight 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.calendar-slide-from-left {
-  animation: slideFromLeft 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .calendar-slide-from-right,
-  .calendar-slide-from-left {
-    animation: none;
-  }
 }
 
 /* Custom DailyOS range slider */

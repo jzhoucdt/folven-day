@@ -83,7 +83,7 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
           </button>
         </h1>
         <button type="button" onClick={onAdd} aria-label={t('views.habits.newHabit')} title={t('views.habits.newHabit')}
-          className="w-8 h-8 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] flex items-center justify-center hover:opacity-95 active:scale-[0.95] transition-all">
+          className="w-8 h-8 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] flex items-center justify-center hover:opacity-95 active:scale-[0.95] transition-[opacity,transform]">
           <Plus className="w-4 h-4" />
         </button>
         <ActionMenu
@@ -135,7 +135,7 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
               <button
                 type="button"
                 onClick={onAdd}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium hover:opacity-95 active:scale-[0.97] transition-all shadow-sm"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium hover:opacity-95 active:scale-[0.97] transition-[opacity,transform] shadow-sm"
               >
                 <Plus className="w-4 h-4" />
                 <span>{t('views.habits.newHabit')}</span>

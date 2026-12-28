@@ -95,4 +95,22 @@ describe('StatsWidgets accessibility', () => {
     expect(container.querySelector('table')).toBeNull();
     expect(container.querySelectorAll('button[aria-pressed="false"]')).toHaveLength(days);
   });
+
+  it('animates bar chart columns via scaleY with a 0.04 minimum scale', () => {
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12, 0, 0);
+    const barCtx: StatsContext = {
+      ...ctx,
+      focusLogs: [
+        { id: 'f-max', taskTitle: 'Long session', mode: 'pomodoro', timestamp: now.toISOString(), durationMinutes: 200 },
+        { id: 'f-tiny', taskTitle: 'Tiny session', mode: 'pomodoro', timestamp: yesterday.toISOString(), durationMinutes: 1 },
+      ],
+    };
+    const { container } = render(<BarWidget widget={bar} ctx={barCtx} />);
+    const bars = container.querySelectorAll<HTMLSpanElement>('[data-bar-value]');
+    expect(bars).toHaveLength(2);
+    expect(bars[0]?.style.transform).toBe('scaleY(0.04)');
+    expect(bars[0]?.style.height).toBe('');
+    expect(bars[1]?.style.transform).toBe('scaleY(1)');
+    expect(bars[1]?.style.height).toBe('');
+  });
 });

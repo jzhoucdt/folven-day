@@ -58,7 +58,7 @@ export function FocusOverviewPane({ sessions, tasks, habits, habitLinks, onOpen 
                   <li key={session.id} className="relative pl-4">
                     <span aria-hidden="true" className="absolute -left-[4.5px] top-4 w-2 h-2 rounded-full bg-[color:var(--accent)]" />
                     <button type="button" onClick={() => onOpen(session)}
-                      className="w-full text-left rounded-xl px-3 py-2.5 hover:bg-[color:var(--surface-hover)] active:scale-[0.99] transition-all">
+                      className="w-full text-left rounded-xl px-3 py-2.5 hover:bg-[color:var(--surface-hover)] active:scale-[0.99] transition-[background-color,transform]">
                       <span className="flex items-center justify-between gap-2">
                         <span className="text-xs tabular-nums text-[color:var(--text-secondary)]">{range.start} - {range.end}</span>
                         <span className="text-xs font-semibold tabular-nums text-[color:var(--accent)]">{formatDuration(session.actualSeconds)}</span>

@@ -27,7 +27,7 @@ interface StatsViewProps {
   onSaveCanvas?: (canvas: StatsWidgetConfig[]) => void;
 }
 
-const toolBtn = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all active:scale-[0.97] whitespace-nowrap';
+const toolBtn = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-[color,background-color,border-color,transform] active:scale-[0.97] whitespace-nowrap';
 const iconBtn = 'p-1.5 rounded-lg text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] hover:text-[color:var(--text-primary)] disabled:opacity-30 disabled:pointer-events-none transition-colors';
 
 export const StatsView: React.FC<StatsViewProps> = ({

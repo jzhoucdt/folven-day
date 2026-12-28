@@ -10,7 +10,7 @@ export type Point = { x: number; y: number };
 export type PinchGesture = { clientY: number; ratio: number; startHeight: number; minute: number };
 type Bounds = { x: number; y: number; width: number; height: number };
 type Drag = { id: number; mode: RangeGesture; origin: CalendarRange; current: CalendarRange; item?: TimelineTask; target: HTMLDivElement; initial: Point; point: Point; offset: number; bounds?: Bounds; scrollTop: number; active: boolean; moved: boolean; lastTick: number; hold: number; downAt: number };
-export type Flight = { id: number; item: TimelineTask; origin: CalendarRange; current: CalendarRange; point: Point; bounds: Bounds; phase: 'drag' | 'drop' | 'cancel'; };
+export type Flight = { id: number; item: TimelineTask; origin: CalendarRange; current: CalendarRange; point: Point; bounds: Bounds; originBounds: Bounds; phase: 'drag' | 'drop' | 'cancel'; };
 type Location = { day: number; minute: number; fold?: TimeRange };
 type Options = { viewport: RefObject<HTMLDivElement | null>; tier: ZoomTier; tasks: TimelineTask[][]; locate: (point: Point) => Location; slotBounds: (range: CalendarRange, item: TimelineTask) => Bounds | undefined; expand: (fold: TimeRange) => void; zoomHeight: number; onPinch: (gesture: PinchGesture) => void; onCreate: (range: CalendarRange) => void; onMove: (task: Task, range: CalendarRange, original: CalendarRange) => void; onOpenTask: (id: string) => void; onPage: (direction: number) => void; onSwipeMove?: (dx: number) => void; onSwipeRelease?: (paged: boolean) => void };
 /** Touch intent: a quick tap creates a 1h slot, a deliberate long-press (stationary) arms drag-to-create, vertical moves are native scroll, horizontal moves page the calendar. */
@@ -45,7 +45,7 @@ export function useTimelineInteraction(options: Options) {
   latest.current.onOpenTask(taskId);
  }, [suppressTaskClick]);
  useEffect(()=>()=>{clearTimeout(drag.current?.hold);cancelAnimationFrame(frame.current)},[]);
- const draw=(current:Drag)=>{ if(current.item&&current.bounds)setFlight({id:id.current,item:current.item,origin:current.origin,current:current.current,point:current.point,bounds:{...current.bounds,x:current.bounds.x+current.point.x-current.initial.x,y:current.bounds.y+current.point.y-current.initial.y},phase:'drag'}); else setCreation({range:current.current,point:current.point}); };
+ const draw=(current:Drag)=>{ if(current.item&&current.bounds)setFlight({id:id.current,item:current.item,origin:current.origin,current:current.current,point:current.point,bounds:{...current.bounds,x:current.bounds.x+current.point.x-current.initial.x,y:current.bounds.y+current.point.y-current.initial.y},originBounds:current.bounds,phase:'drag'}); else setCreation({range:current.current,point:current.point}); };
  const update=(current:Drag,point:Point)=>{current.point=point;const where=latest.current.locate(point);const valid=where.day>=0&&(current.mode==='move'||current.mode==='create'||where.day===current.origin.day);if(valid){if(where.fold)latest.current.expand(where.fold);const step=current.mode==='create'?quarterHour:snapStep(latest.current.tier);const next=nextRange(current,where,step);if(!equal(next,current.current)){const now=performance.now();if(now-current.lastTick>=40){haptics.fire('tick');current.lastTick=now}current.current=next}}draw(current);return valid};
  const edgeScroll=(current:Drag)=>{let last=performance.now();const tick=(now:number)=>{if(drag.current!==current||!current.active)return;const viewport=latest.current.viewport.current;if(!viewport)return;const rect=viewport.getBoundingClientRect();const top=clamp((rect.top+48-current.point.y)/48,0,1);const bottom=clamp((current.point.y-rect.bottom+48)/48,0,1);const speed=600*(bottom*bottom-top*top);viewport.scrollTop+=speed*Math.min(32,now-last)/1000;last=now;if(speed){current.moved=true;update(current,{x:current.point.x,y:clamp(current.point.y,rect.top+1,rect.bottom-1)});current.point={x:current.point.x,y:current.point.y}}frame.current=requestAnimationFrame(tick)};frame.current=requestAnimationFrame(tick)};
  const finish=useCallback((current:Drag,cancelled:boolean)=>{
@@ -67,7 +67,7 @@ export function useTimelineInteraction(options: Options) {
    const range=cancelled?current.origin:current.current;
    const originBounds={...current.bounds,y:current.bounds.y+current.scrollTop-current.target.scrollTop};
    const bounds=cancelled?originBounds:latest.current.slotBounds(range,current.item)??originBounds;
-   setFlight({id:id.current,item:current.item,origin:current.origin,current:range,point:current.point,bounds,phase:cancelled?'cancel':'drop'});
+   setFlight({id:id.current,item:current.item,origin:current.origin,current:range,point:current.point,bounds,originBounds:current.bounds,phase:cancelled?'cancel':'drop'});
    if(!cancelled)latest.current.onMove(current.item.task,current.current,current.origin);
   }else{
    setCreation(null);

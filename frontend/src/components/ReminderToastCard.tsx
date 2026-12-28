@@ -104,9 +104,9 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
         <button type="button" title={openLabel} aria-label={openLabel} onClick={onFocus}
-          className="grid size-7 place-items-center rounded-full text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-95 transition-all"><Target size={17 * UI_SCALE} aria-hidden="true" /></button>
+          className="grid size-7 place-items-center rounded-full text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-95 transition-[background-color,transform]"><Target size={17 * UI_SCALE} aria-hidden="true" /></button>
         <button type="button" title={t('views.common.close')} aria-label={t('views.reminder.closeReminder')} onClick={onClose}
-          className="grid size-7 place-items-center rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 active:scale-95 transition-all"><X size={16 * UI_SCALE} aria-hidden="true" /></button>
+          className="grid size-7 place-items-center rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 active:scale-95 transition-[background-color,transform]"><X size={16 * UI_SCALE} aria-hidden="true" /></button>
       </div>
     </div>
     {inline ? (
@@ -123,9 +123,9 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
     {queued > 0 && <p className="mt-1.5 text-11 text-slate-400">{t(queued === 1 ? 'views.reminder.oneQueued' : 'views.reminder.queued', { count: queued })}</p>}
     <div data-reminder-snooze className="relative mt-3.5 grid grid-cols-2 gap-2">
       <button type="button" onClick={onComplete}
-        className="inline-flex h-9 items-center justify-center gap-1 rounded-full bg-[color:var(--accent)] hover:bg-[color:var(--accent-hover)] text-13 font-medium text-[color:var(--on-accent)] active:scale-[0.97] transition-all"><Check size={14 * UI_SCALE} aria-hidden="true" />{t('views.common.done')}</button>
+        className="inline-flex h-9 items-center justify-center gap-1 rounded-full bg-[color:var(--accent)] hover:bg-[color:var(--accent-hover)] text-13 font-medium text-[color:var(--on-accent)] active:scale-[0.97] transition-[background-color,transform]"><Check size={14 * UI_SCALE} aria-hidden="true" />{t('views.common.done')}</button>
       <button ref={snoozeTriggerRef} type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenuCardKey((openKey) => (openKey === card.key ? null : card.key))}
-        className="inline-flex h-9 items-center justify-center rounded-full border border-slate-200 dark:border-slate-700/70 text-13 font-medium text-slate-700 dark:text-[color:var(--text-primary)] hover:bg-slate-50 dark:hover:bg-white/5 active:scale-[0.97] transition-all">{t('views.reminder.snooze')}</button>
+        className="inline-flex h-9 items-center justify-center rounded-full border border-slate-200 dark:border-slate-700/70 text-13 font-medium text-slate-700 dark:text-[color:var(--text-primary)] hover:bg-slate-50 dark:hover:bg-white/5 active:scale-[0.97] transition-[background-color,transform]">{t('views.reminder.snooze')}</button>
       <ActionMenu
         open={menu}
         onClose={() => setMenuCardKey(null)}

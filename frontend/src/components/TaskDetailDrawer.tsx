@@ -389,7 +389,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                 type="button"
                 onClick={() => onStartFocusWithTask(task.id)}
                 title={t('tasks.startPomodoro')}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] transition-[background-color,transform] whitespace-nowrap shrink-0"
               >
                 <Timer className="w-3.5 h-3.5" />
                 <span>{t('tasks.focus')}</span>
@@ -399,7 +399,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
               type="button"
               onClick={() => void onUpdateTask(task.id, { status: isAbandoned ? 'todo' : 'abandoned' })}
               title={isAbandoned ? t('tasks.restoreTask') : t('tasks.abandonTask')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[color,background-color,transform] whitespace-nowrap shrink-0"
             >
               {isAbandoned ? <RotateCcw className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
               <span>{isAbandoned ? t('tasks.restoreTask') : t('tasks.abandon')}</span>
@@ -408,13 +408,13 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
               onClick={() => void run(() => onDeleteTask(task.id)).then((deleted) => { if (deleted) onClose(); })}
               label={t('tasks.deleteTask')}
               icon={<Trash2 className="w-4 h-4" />}
-              className="p-2 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
+              className="p-2 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[color,background-color,transform]"
             />
             <IconButton
               onClick={onClose}
               label={t('tasks.closeDetails')}
               icon={<X className="w-4 h-4" />}
-              className="p-2 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
+              className="p-2 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[color,background-color,transform]"
             />
           </div>
         </div>
@@ -639,7 +639,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                     setShowPriorityPicker(false);
                     setShowDatePicker(undefined);
                   }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] transition-all"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] transition-[background-color,transform]"
                 >
                   <Plus className="w-3 h-3" />
                   <span>{t('tasks.addTag')}</span>
@@ -684,7 +684,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                     <button
                       type="button"
                       onClick={() => setShowTagPicker(false)}
-                      className="px-2.5 py-1 rounded-lg text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] transition-all"
+                      className="px-2.5 py-1 rounded-lg text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] transition-[background-color,transform]"
                     >
                       {t('tasks.done')}
                     </button>
@@ -710,9 +710,9 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
             {task.subtasks.length > 0 && (
               <div className="w-full h-1 rounded-full bg-[color:var(--border-hairline)] overflow-hidden">
                 <div
-                  className="h-full bg-[#2DBE60] transition-all duration-300 rounded-full"
+                  className="w-full h-full bg-[#2DBE60] origin-left transition-transform duration-300 rounded-full"
                   style={{
-                    width: `${(completedSubCount / task.subtasks.length) * 100}%`,
+                    transform: `scaleX(${completedSubCount / task.subtasks.length})`,
                   }}
                 />
               </div>
@@ -938,7 +938,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
             type="submit"
             disabled={!newComment.trim()}
             aria-label={t('tasks.sendComment')}
-            className="p-2.5 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] disabled:opacity-35 hover:opacity-90 active:scale-95 transition-all shrink-0"
+            className="p-2.5 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] disabled:opacity-35 hover:opacity-90 active:scale-95 transition-[opacity,transform] shrink-0"
           >
             <Send className="w-3.5 h-3.5" />
           </button>

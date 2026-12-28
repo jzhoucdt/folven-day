@@ -33,7 +33,7 @@ const reminderOptions = [
   { get label() { return t('tasks.reminder1Hour'); }, value: 60 },
   { get label() { return t('tasks.reminder1Day'); }, value: 1440 },
 ];
-const choiceBase = 'px-2.5 py-1.5 rounded-lg text-xs font-medium active:scale-[0.97] transition-all';
+const choiceBase = 'px-2.5 py-1.5 rounded-lg text-xs font-medium active:scale-[0.97] transition-[color,background-color,border-color,transform]';
 const activeChoice = 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] text-[color:var(--accent)]';
 const inactiveChoice = 'text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]';
 const field = 'w-full rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-3 py-2 text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors';
@@ -159,7 +159,7 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
       <div className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-4 pt-2 pb-2">
         <button type="button" onClick={onClose} className="rounded-lg px-2 py-1.5 text-sm whitespace-nowrap text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] transition-colors">{t('tasks.cancel')}</button>
         <h2 className="min-w-0 truncate text-center text-sm font-semibold text-[color:var(--text-primary)]">{t('calendar.newBlock')}</h2>
-        <button type="submit" disabled={!title.trim() || busy} className="rounded-full bg-[color:var(--accent)] px-4 py-1.5 text-sm font-medium whitespace-nowrap text-[color:var(--on-accent)] hover:opacity-90 disabled:opacity-40 active:scale-[0.97] transition-all">{t('tasks.create')}</button>
+        <button type="submit" disabled={!title.trim() || busy} className="rounded-full bg-[color:var(--accent)] px-4 py-1.5 text-sm font-medium whitespace-nowrap text-[color:var(--on-accent)] hover:opacity-90 disabled:opacity-40 active:scale-[0.97] transition-[opacity,transform]">{t('tasks.create')}</button>
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pt-1 pb-3">
       <div className="rounded-xl bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_15%,transparent)] px-3 py-2 text-13 font-medium tabular-nums text-[color:var(--accent)]">
@@ -192,7 +192,7 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
               title={PRIORITY_CONFIG[item].shortLabel}
               icon={<Flag className="w-3.5 h-3.5" />}
               onClick={() => setPriority(item)}
-              className={`grid size-8 place-items-center rounded-lg transition-all active:scale-[0.97] ${priority === item ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] ring-1 ring-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : 'hover:bg-[color:var(--surface-hover)]'}`}
+              className={`grid size-8 place-items-center rounded-lg transition-[background-color,box-shadow,transform] active:scale-[0.97] ${priority === item ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] ring-1 ring-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : 'hover:bg-[color:var(--surface-hover)]'}`}
               style={{ color: PRIORITY_CONFIG[item].color }}
             />
           ))}
@@ -290,7 +290,7 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
       </div>
       <div className="flex shrink-0 justify-end gap-2 border-t border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-5 py-3">
         <button type="button" onClick={onClose} className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] transition-colors">{t('tasks.cancel')}</button>
-        <button type="submit" disabled={!title.trim() || busy} className="px-4 py-1.5 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 disabled:opacity-40 active:scale-[0.97] transition-all">{t('tasks.create')}</button>
+        <button type="submit" disabled={!title.trim() || busy} className="px-4 py-1.5 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 disabled:opacity-40 active:scale-[0.97] transition-[opacity,transform]">{t('tasks.create')}</button>
       </div>
     </form>
   );

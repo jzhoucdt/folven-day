@@ -53,9 +53,9 @@ const reminders = [
   { get label() { return t('tasks.reminder1Hour'); }, value: 60 }, { get label() { return t('tasks.reminder1Day'); }, value: 1440 },
 ];
 
-const iconButton = 'grid size-9 place-items-center rounded-lg text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all';
-const primaryButton = 'rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] px-3.5 py-1.5 text-xs font-medium hover:opacity-90 active:scale-[0.97] transition-all';
-const choiceBase = 'px-2.5 py-1.5 rounded-lg text-xs font-medium active:scale-[0.97] transition-all';
+const iconButton = 'grid size-9 place-items-center rounded-lg text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[background-color,transform]';
+const primaryButton = 'rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] px-3.5 py-1.5 text-xs font-medium hover:opacity-90 active:scale-[0.97] transition-[opacity,transform]';
+const choiceBase = 'px-2.5 py-1.5 rounded-lg text-xs font-medium active:scale-[0.97] transition-[color,background-color,border-color,transform]';
 const activeChoice = 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] text-[color:var(--accent)]';
 const inactiveChoice = 'text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]';
 const border = 'border-[color:var(--border-hairline)]';
@@ -240,7 +240,7 @@ function RangePanel({ value, onChange, onDismiss, title }: Omit<Props, 'open'>) 
                 </div>
               </div>
               <button type="button" onClick={() => commit(blank)}
-                className="mx-auto mt-3 block px-4 py-1.5 rounded-lg text-xs font-medium bg-[color:color-mix(in_srgb,var(--priority-high)_10%,transparent)] text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_15%,transparent)] active:scale-[0.97] transition-all">
+                className="mx-auto mt-3 block px-4 py-1.5 rounded-lg text-xs font-medium bg-[color:color-mix(in_srgb,var(--priority-high)_10%,transparent)] text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_15%,transparent)] active:scale-[0.97] transition-[background-color,transform]">
                 {t('tasks.clear')}
               </button>
             </motion.div>

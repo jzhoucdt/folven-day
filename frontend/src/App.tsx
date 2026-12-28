@@ -655,11 +655,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         {mobileItems.map(({ id, label, icon: Icon }) => {
           const active = !mobileMoreOpen && activeTab === id;
           return <button key={id} type="button" aria-current={active ? 'page' : undefined} onClick={() => setActiveTab(id)}
-            className={`flex flex-col items-center justify-center h-full gap-1 active:scale-[0.97] transition-all ${active ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'}`}>
+            className={`flex flex-col items-center justify-center h-full gap-1 active:scale-[0.97] transition-[color,transform] ${active ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'}`}>
             <Icon className="w-[calc(19*var(--u))] h-[calc(19*var(--u))]" /><span className="text-11 font-medium whitespace-nowrap">{label}</span>
           </button>;
         })}
-        <button type="button" onClick={openMore} aria-expanded={mobileMoreOpen} className={`flex flex-col items-center justify-center h-full gap-1 active:scale-[0.97] transition-all ${isMoreTabActive ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'}`}>
+        <button type="button" onClick={openMore} aria-expanded={mobileMoreOpen} className={`flex flex-col items-center justify-center h-full gap-1 active:scale-[0.97] transition-[color,transform] ${isMoreTabActive ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'}`}>
           <MoreHorizontal className="w-[calc(19*var(--u))] h-[calc(19*var(--u))]" /><span className="text-11 font-medium whitespace-nowrap">{t('app.nav.more')}</span>
         </button>
       </nav>
@@ -685,7 +685,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       onClick={() => setActiveTab(item.id)}
                       title={t(item.labelKey)}
                       aria-label={t(item.labelKey)}
-                      aria-current={active ? 'page' : undefined} className={`relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center fv-focus-ring fv-focus-ring-inset active:scale-[0.97] transition-all ${
+                      aria-current={active ? 'page' : undefined} className={`relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center fv-focus-ring fv-focus-ring-inset active:scale-[0.97] transition-[color,background-color,transform] ${
                         active
                           ? 'bg-[color:var(--surface)] text-[color:var(--accent)] shadow-xs'
                           : 'text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[#F5F6F8]/60 dark:hover:bg-[#17181B]/60'
@@ -717,7 +717,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   }}
                   title={t('app.profile.edit', { name: userName })}
                   aria-label={t('app.profile.open')}
-                  className="relative w-[40px] h-[40px] shrink-0 rounded-full overflow-hidden ring-1 ring-[#DDDEE3] dark:ring-[#2E3036] shadow-xs hover:ring-[color:var(--accent)] transition-all"
+                  className="relative w-[40px] h-[40px] shrink-0 rounded-full overflow-hidden ring-1 ring-[#DDDEE3] dark:ring-[#2E3036] shadow-xs hover:ring-[color:var(--accent)] transition-shadow"
                 >
                   <img
                     src={userAvatar}
@@ -812,7 +812,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                 onClick={() => setSidebarOpen((v) => !v)}
                 title={sidebarOpen ? t('app.sidebar.collapse') : t('app.sidebar.expand')}
                 aria-label={sidebarOpen ? t('app.sidebar.collapse') : t('app.sidebar.expand')}
-                className="relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] before:absolute before:inset-[3px] before:rounded-[10px] before:transition-colors hover:before:bg-[#F5F6F8]/60 dark:hover:before:bg-[#17181B]/60 [&>svg]:relative fv-focus-ring fv-focus-ring-inset active:scale-[0.97] transition-all"
+                className="relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] before:absolute before:inset-[3px] before:rounded-[10px] before:transition-colors hover:before:bg-[#F5F6F8]/60 dark:hover:before:bg-[#17181B]/60 [&>svg]:relative fv-focus-ring fv-focus-ring-inset active:scale-[0.97] transition-[color,transform]"
               >
                 {sidebarOpen ? (
                   <PanelLeftClose className="w-[20px] h-[20px]" />
@@ -985,7 +985,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       </button>
                       <button type="button" aria-label={t('app.lists.manage', { name: list.name })} aria-haspopup="menu" aria-expanded={projectMenu?.id === list.id}
                         onClick={(event) => { event.stopPropagation(); projectMenuTriggerRef.current = event.currentTarget; const rect = event.currentTarget.getBoundingClientRect(); setProjectMenu({ id: list.id, x: rect.left, y: rect.bottom + 4 }); }}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-target-24 fv-focus-ring transition-all">
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-target-24 fv-focus-ring transition-[opacity,background-color]">
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
                       </div>
@@ -1025,7 +1025,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       </button>
                       <button type="button" aria-label={t('app.tags.manage', { name: tag.label.replace(/^#/, '') })} aria-haspopup="menu" aria-expanded={tagMenu?.id === tag.id}
                         onClick={(event) => { event.stopPropagation(); tagMenuTriggerRef.current = event.currentTarget; const rect = event.currentTarget.getBoundingClientRect(); setTagMenu({ id: tag.id, x: rect.left, y: rect.bottom + 4 }); }}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-target-24 fv-focus-ring transition-all">
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-target-24 fv-focus-ring transition-[opacity,background-color]">
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
                       </div>
@@ -1143,7 +1143,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   setDeletingProject(null);
                 }).catch(report);
               }}
-              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 fv-focus-ring active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
+              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 fv-focus-ring active:scale-[0.97] transition-[opacity,transform]">{t('app.confirmDelete')}</button>
           </div>
         </div>}
       </HalfSheet>
@@ -1186,7 +1186,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   setDeletingTag(null);
                 }).catch(report);
               }}
-              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 fv-focus-ring active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
+              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 fv-focus-ring active:scale-[0.97] transition-[opacity,transform]">{t('app.confirmDelete')}</button>
           </div>
         </div>}
       </HalfSheet>
@@ -1205,9 +1205,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         </div>
         {update.force && <p className="mt-2 text-xs leading-relaxed text-[color:var(--text-secondary)]">{t('app.update.forceNote')}</p>}
         <div className="mt-3 flex items-center gap-2">
-          <button type="button" className="px-3.5 py-1.5 rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed" disabled={updateBusy} onClick={() => void installUpdate()}>{updateBusy ? t('app.update.installing') : t('app.update.download')}</button>
+          <button type="button" className="px-3.5 py-1.5 rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 active:scale-[0.97] transition-[opacity,transform] disabled:opacity-40 disabled:cursor-not-allowed" disabled={updateBusy} onClick={() => void installUpdate()}>{updateBusy ? t('app.update.installing') : t('app.update.download')}</button>
           {update.force ? <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]" onClick={openSyncSettings}>{t('app.update.offlineOptions')}</button>
-            : <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] active:scale-[0.97] transition-all" onClick={() => { dismissUpdate(update.version); setUpdate(null); }}>{t('app.update.later')}</button>}
+            : <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] active:scale-[0.97] transition-[color,transform]" onClick={() => { dismissUpdate(update.version); setUpdate(null); }}>{t('app.update.later')}</button>}
         </div>
       </div>}
       <VersionHintBanner bottomClass={isMobile ? 'bottom-20' : 'bottom-5'} />

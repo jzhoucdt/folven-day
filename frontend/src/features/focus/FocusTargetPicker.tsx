@@ -54,7 +54,7 @@ export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, trig
       <div className="inline-flex w-full items-center gap-0.5 p-0.5 rounded-lg bg-[color:var(--surface-subtle)]">
         {(['task', 'habit'] as const).map((item) => (
           <button key={item} type="button" onClick={() => setTab(item)} aria-pressed={tab === item}
-            className={`flex-1 py-1 rounded-md text-xs font-medium transition-all ${tab === item ? 'bg-[color:var(--surface)] text-[color:var(--text-primary)] shadow-xs' : 'text-[color:var(--text-secondary)]'}`}>
+            className={`flex-1 py-1 rounded-md text-xs font-medium transition-[color,background-color,box-shadow] ${tab === item ? 'bg-[color:var(--surface)] text-[color:var(--text-primary)] shadow-xs' : 'text-[color:var(--text-secondary)]'}`}>
             {item === 'task' ? t('views.nav.tasks') : t('views.nav.habits')}
           </button>
         ))}

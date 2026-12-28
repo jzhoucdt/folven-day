@@ -151,7 +151,7 @@ export function FocusDial({ mode, seconds, plannedMinutes, active, paused, busy,
           <div className="mt-3 flex items-center gap-1">
             {PRESETS.map((minutes) => (
               <button key={minutes} type="button" disabled={busy} onMouseDown={(e) => e.preventDefault()} onClick={() => applyPreset(minutes)} aria-pressed={plannedMinutes === minutes}
-                className={`px-2 py-0.5 rounded-md text-11-5 tabular-nums active:scale-[0.97] transition-all disabled:opacity-40 ${plannedMinutes === minutes ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] text-[color:var(--accent)] font-semibold' : 'text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]'}`}>
+                className={`px-2 py-0.5 rounded-md text-11-5 tabular-nums active:scale-[0.97] transition-[color,background-color,opacity,transform] disabled:opacity-40 ${plannedMinutes === minutes ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] text-[color:var(--accent)] font-semibold' : 'text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]'}`}>
                 {minutes}
               </button>
             ))}

@@ -126,7 +126,7 @@ function ErrorRecoveryCard({
           <button
             type="button"
             onClick={handlePrimaryAction}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 active:scale-[0.98] transition-all fv-focus-ring"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] fv-focus-ring"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{scope === 'root' ? t('errorBoundary.reloadApp') : t('errorBoundary.retry')}</span>
@@ -135,7 +135,7 @@ function ErrorRecoveryCard({
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] text-[color:var(--text-primary)] text-xs font-medium hover:bg-[color:var(--surface-hover)] active:scale-[0.98] transition-all fv-focus-ring"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] text-[color:var(--text-primary)] text-xs font-medium hover:bg-[color:var(--surface-hover)] active:scale-[0.98] transition-[background-color,transform] fv-focus-ring"
           >
             {copyState === 'copied'
               ? <Check className="w-3.5 h-3.5 text-[color:var(--sage)]" aria-hidden="true" />

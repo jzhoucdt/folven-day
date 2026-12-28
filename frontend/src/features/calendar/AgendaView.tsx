@@ -66,7 +66,7 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
       </button>
       <button type="button" onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => { event.stopPropagation(); onRestoreTask(block.task.id); }}
-        className="shrink-0 whitespace-nowrap rounded-lg border border-[#E6E7EB] px-2 py-1.5 text-xs font-medium text-[color:var(--accent)] transition-all hover:border-[color:var(--accent)] active:scale-[0.97] dark:border-[#26272C] dark:text-[color:var(--accent)]">{t('tasks.restore')}</button>
+        className="shrink-0 whitespace-nowrap rounded-lg border border-[#E6E7EB] px-2 py-1.5 text-xs font-medium text-[color:var(--accent)] transition-[border-color,transform] hover:border-[color:var(--accent)] active:scale-[0.97] dark:border-[#26272C] dark:text-[color:var(--accent)]">{t('tasks.restore')}</button>
     </div>
   );
 
@@ -75,7 +75,7 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
       <div className="calendar-week-header flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2">
         <span className="min-w-0 truncate text-xs text-[color:var(--text-muted)]">{t('calendar.agendaRange')}</span>
         <button type="button" onClick={() => todayAnchor.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
-          className="shrink-0 whitespace-nowrap rounded-lg border border-[#E6E7EB] px-2.5 py-1 text-xs font-medium text-[color:var(--accent)] transition-all hover:border-[color:var(--accent)] active:scale-[0.97] dark:border-[#26272C] dark:text-[color:var(--accent)]">{t('calendar.today')}</button>
+          className="shrink-0 whitespace-nowrap rounded-lg border border-[#E6E7EB] px-2.5 py-1 text-xs font-medium text-[color:var(--accent)] transition-[border-color,transform] hover:border-[color:var(--accent)] active:scale-[0.97] dark:border-[#26272C] dark:text-[color:var(--accent)]">{t('calendar.today')}</button>
       </div>
       <div className="calendar-event-grid min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {days.map(({ day, rows, chip, inPlaceCount }) => (

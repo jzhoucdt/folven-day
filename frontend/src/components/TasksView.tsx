@@ -629,7 +629,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         <button type='button' aria-label={t('tasks.addNote')} aria-pressed={showNote} onClick={() => setShowNote((open) => !open)}
           className={`grid size-10 shrink-0 place-items-center rounded-xl active:bg-[color:var(--surface-hover)] ${showNote || quickNote.trim() ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}><FileText className='w-[calc(18*var(--u))] h-[calc(18*var(--u))]' /></button>
         <button type='submit' aria-label={t('tasks.createTask')} disabled={!quickTitle.trim() || quickBusy}
-          className='ml-auto grid size-10 shrink-0 place-items-center rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] shadow-sm disabled:opacity-40 active:scale-95 transition-all'><ArrowUp className='w-5 h-5' /></button>
+          className='ml-auto grid size-10 shrink-0 place-items-center rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] shadow-sm disabled:opacity-40 active:scale-95 transition-[opacity,transform]'><ArrowUp className='w-5 h-5' /></button>
       </div>
     </form>
   );
@@ -666,7 +666,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
             setQuickPriority(next ?? 'none');
           }}
           title={t('tasks.changePriority')}
-          className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+          className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[background-color,transform] whitespace-nowrap shrink-0"
           style={{ color: PRIORITY_CONFIG[quickPriority].color }}
         >
           <Flag className="w-3.5 h-3.5" />
@@ -677,7 +677,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
           type="button"
           onClick={() => setShowDatePicker(true)}
           title={t('tasks.selectDateTime')}
-          className="px-2 py-1 rounded-lg text-xs text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+          className="px-2 py-1 rounded-lg text-xs text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[background-color,transform] whitespace-nowrap shrink-0"
         >
           {formatTaskRange(schedule, t('tasks.date'))}
         </button>
@@ -690,7 +690,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
             aria-expanded={tagPickerOpen}
             onClick={() => setTagPickerOpen((open) => !open)}
             title={t('tasks.addTag')}
-            className={`grid size-7 place-items-center rounded-lg fv-focus-ring hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all ${pickedTags.length > 0 ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}
+            className={`grid size-7 place-items-center rounded-lg fv-focus-ring hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[color,background-color,transform] ${pickedTags.length > 0 ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}
           >
             <Tag className="w-3.5 h-3.5" />
           </button>
@@ -718,7 +718,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
           aria-pressed={showNote}
           onClick={() => setShowNote((open) => !open)}
           title={t('tasks.addNote')}
-          className={`grid size-7 shrink-0 place-items-center rounded-lg fv-focus-ring hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all ${showNote || quickNote.trim() ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}
+          className={`grid size-7 shrink-0 place-items-center rounded-lg fv-focus-ring hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[color,background-color,transform] ${showNote || quickNote.trim() ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}
         >
           <FileText className="w-3.5 h-3.5" />
         </button>
@@ -901,7 +901,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 </button>
               ) : <span className="text-xs font-medium text-[color:var(--priority-high)]">{t('tasks.overdueCount', { count: overdueTasks.length })}</span>}
               {onRescheduleTask && <button type="button" disabled={rolloverBusy} onClick={() => void rollOverdue()}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] disabled:opacity-40 transition-all">
+                className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] disabled:opacity-40 transition-[background-color,opacity,transform]">
                 {t('tasks.rollover')}
               </button>}
             </header>
@@ -957,7 +957,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                   <button key={habit.id} type="button" onClick={() => onToggleHabit?.(habit.id)} aria-pressed={habit.completedToday}
                     aria-label={t('tasks.checkInHabit', { name: habit.name })}
                     className="w-full px-4 py-2.5 flex items-center gap-3.5 text-left hover:bg-[#F5F6F8] dark:hover:bg-[#272623] transition-colors">
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-all ${habit.completedToday ? '' : 'border border-[#DCD8CE] dark:border-[#33353B]'}`}
+                    <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${habit.completedToday ? '' : 'border border-[#DCD8CE] dark:border-[#33353B]'}`}
                       style={habit.completedToday ? { backgroundColor: habit.color } : undefined}>
                       {habit.completedToday && <Check className="w-3 h-3 text-white stroke-[2.5]" />}
                     </span>

@@ -31,7 +31,7 @@ export function NavigationSection({ notify }: { notify: SettingsResult }) {
     }
   }
 
-  const stepButton = `${iconButton} active:scale-[0.97] transition-all`;
+  const stepButton = `${iconButton} active:scale-[0.97] transition-[color,background-color,transform]`;
   return (
     <>
       <SettingsCard id='nav-home-heading' title={t('settings.navigation.home')} icon={LayoutList}>
@@ -50,7 +50,7 @@ export function NavigationSection({ notify }: { notify: SettingsResult }) {
             return <li key={id} className='flex items-center gap-1.5 rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] px-2.5 py-1.5'>
               <span className='min-w-0 flex-1 truncate text-13 font-medium text-[color:var(--text-primary)]'>{navLabels[id]}</span>
               <button type='button' aria-pressed={pinned} disabled={busy || locked}
-                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all active:scale-[0.97] disabled:opacity-40 ${pinned ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)] hover:bg-[color:var(--surface)]'}`}
+                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-[color,background-color,opacity,transform] active:scale-[0.97] disabled:opacity-40 ${pinned ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)] hover:bg-[color:var(--surface)]'}`}
                 onClick={() => void save({ ...prefs, pinned: togglePinned(prefs.pinned, prefs.order, id) })}>{pinned ? t('settings.navigation.pinned') : t('settings.navigation.pin')}</button>
               <button type='button' className={stepButton} aria-label={t('settings.navigation.moveUp', { name: navLabels[id] })} disabled={busy || index === 0}
                 onClick={() => void save({ ...prefs, order: moveNav(prefs.order, id, -1) })}><ChevronUp size={16 * iconScale} aria-hidden /></button>

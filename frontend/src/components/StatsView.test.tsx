@@ -85,8 +85,8 @@ describe('StatsView sync mode and chart interactions', () => {
     const { container } = render(<BarWidget widget={bar} ctx={focusContext()} />);
     const bars = container.querySelectorAll<HTMLElement>('[data-bar-value]');
     expect(bars).toHaveLength(2);
-    expect(bars[0]!.style.height).toBe('4%');
-    expect(bars[1]!.style.height).toBe('100%');
+    expect(bars[0]!.style.transform).toBe('scaleY(0.04)');
+    expect(bars[1]!.style.transform).toBe('scaleY(1)');
 
     const buttons = screen.getAllByRole('button', { pressed: false });
     expect(buttons).toHaveLength(7);

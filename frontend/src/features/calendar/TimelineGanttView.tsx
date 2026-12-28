@@ -73,9 +73,9 @@ export function TimelineGanttView({ anchorOffset, byDay, now, isDark, isMobile, 
       <div className="calendar-week-header flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2">
         <span className="min-w-0 truncate text-xs text-[color:var(--text-muted)]">{t('calendar.ganttRange')}</span>
         <div className="inline-flex shrink-0 items-center gap-1">
-          <button type="button" aria-label={t('calendar.backWeek')} onClick={() => onShift(-7)} className="rounded-lg border border-[color:var(--border-hairline)] p-1.5 text-[color:var(--text-secondary)] transition-all hover:bg-[color:var(--surface-hover)] active:scale-[0.97]"><ChevronLeft className="h-3.5 w-3.5" /></button>
-          <button type="button" onClick={onToday} className="whitespace-nowrap rounded-lg border border-[#E6E7EB] px-2.5 py-1 text-xs font-medium text-[color:var(--accent)] transition-all hover:border-[color:var(--accent)] active:scale-[0.97] dark:border-[#26272C] dark:text-[color:var(--accent)]">{t('calendar.today')}</button>
-          <button type="button" aria-label={t('calendar.forwardWeek')} onClick={() => onShift(7)} className="rounded-lg border border-[color:var(--border-hairline)] p-1.5 text-[color:var(--text-secondary)] transition-all hover:bg-[color:var(--surface-hover)] active:scale-[0.97]"><ChevronRight className="h-3.5 w-3.5" /></button>
+          <button type="button" aria-label={t('calendar.backWeek')} onClick={() => onShift(-7)} className="rounded-lg border border-[color:var(--border-hairline)] p-1.5 text-[color:var(--text-secondary)] transition-[background-color,transform] hover:bg-[color:var(--surface-hover)] active:scale-[0.97]"><ChevronLeft className="h-3.5 w-3.5" /></button>
+          <button type="button" onClick={onToday} className="whitespace-nowrap rounded-lg border border-[#E6E7EB] px-2.5 py-1 text-xs font-medium text-[color:var(--accent)] transition-[border-color,transform] hover:border-[color:var(--accent)] active:scale-[0.97] dark:border-[#26272C] dark:text-[color:var(--accent)]">{t('calendar.today')}</button>
+          <button type="button" aria-label={t('calendar.forwardWeek')} onClick={() => onShift(7)} className="rounded-lg border border-[color:var(--border-hairline)] p-1.5 text-[color:var(--text-secondary)] transition-[background-color,transform] hover:bg-[color:var(--surface-hover)] active:scale-[0.97]"><ChevronRight className="h-3.5 w-3.5" /></button>
         </div>
       </div>
       <div className="calendar-event-grid min-h-0 flex-1 overflow-auto">

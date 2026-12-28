@@ -151,10 +151,14 @@ export function BarWidget({ widget, ctx, onNavigate }: BarProps) {
               const label = t('views.stats.heatTooltip', { date: formatDay(date), value, unit });
               return (
                 <button key={key} type="button" {...dayProps(key, label)}
-                  className="fv-focus-ring focus-visible:relative focus-visible:z-10 flex-1 h-full flex items-end cursor-pointer rounded-t-lg aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]">
+                  className="fv-focus-ring focus-visible:relative focus-visible:z-10 flex-1 h-full flex items-end cursor-pointer rounded-t-lg overflow-hidden aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]">
                   {value > 0 && (
-                    <span data-bar-value={value} className="w-full rounded-t-lg transition-all duration-300"
-                      style={{ height: `${Math.max(4, Math.round((value / max) * 100))}%`, backgroundColor: widget.color, opacity: activeIndex === index || index === values.length - 1 ? 1 : 0.4 }} />
+                    <span data-bar-value={value} className="w-full h-full rounded-t-lg origin-bottom transition-[transform,opacity] duration-300"
+                      style={{
+                        transform: `scaleY(${Math.max(0.04, Math.round((value / max) * 100) / 100)})`,
+                        backgroundColor: widget.color,
+                        opacity: activeIndex === index || index === values.length - 1 ? 1 : 0.4,
+                      }} />
                   )}
                 </button>
               );

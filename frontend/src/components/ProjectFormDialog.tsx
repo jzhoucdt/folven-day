@@ -83,7 +83,7 @@ function ProjectForm({ title, initial, folders, onSave, onClose }: Omit<Props, '
       {error && <p role='alert' className='text-xs text-[color:var(--priority-high)]'>{error}</p>}
       <div className='flex justify-end gap-2'>
         <button type='button' onClick={onClose} className='px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors'>{t('tasks.close')}</button>
-        <button type='submit' disabled={!name.trim() || busy} className='px-3.5 py-1.5 rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 disabled:opacity-40 fv-focus-ring active:scale-[0.97] transition-all'>{t('tasks.save')}</button>
+        <button type='submit' disabled={!name.trim() || busy} className='px-3.5 py-1.5 rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 disabled:opacity-40 fv-focus-ring active:scale-[0.97] transition-[opacity,transform]'>{t('tasks.save')}</button>
       </div>
     </form>
   );

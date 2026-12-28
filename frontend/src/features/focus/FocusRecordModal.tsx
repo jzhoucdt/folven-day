@@ -66,7 +66,7 @@ export function FocusRecordModal({ session, target, tasks, habits, busy, onClose
 
         <div className="mt-4 flex items-center justify-end">
           <button type="button" disabled={busy} onClick={() => void onDelete().then((deleted) => { if (deleted) onClose(); })} aria-label={t('views.focus.deleteSession')} title={t('views.focus.deleteSession')}
-            className="p-2 rounded-xl text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_10%,transparent)] disabled:opacity-40 active:scale-[0.95] transition-all"><Trash2 className="w-4 h-4" /></button>
+            className="p-2 rounded-xl text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_10%,transparent)] disabled:opacity-40 active:scale-[0.95] transition-[background-color,opacity,transform]"><Trash2 className="w-4 h-4" /></button>
         </div>
     </ModalDialog>
   );

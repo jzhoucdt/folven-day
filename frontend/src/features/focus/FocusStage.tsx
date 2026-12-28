@@ -75,13 +75,13 @@ export function FocusStage({
         <div className="inline-flex items-center gap-0.5 p-1 rounded-full bg-[color:var(--surface-subtle)] border border-[color:var(--border-hairline)]">
           {([['pomodoro', t('views.focus.pomodoro')], ['stopwatch', t('views.focus.stopwatch')]] as const).map(([value, text]) => (
             <button key={value} type="button" disabled={modeLocked} onClick={() => onChangeMode(value)} aria-pressed={mode === value}
-              className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-all disabled:cursor-not-allowed ${mode === value ? 'bg-[color:var(--surface)] text-[color:var(--text-primary)] shadow-xs' : 'text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]'}`}>
+              className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-[color,background-color,box-shadow] disabled:cursor-not-allowed ${mode === value ? 'bg-[color:var(--surface)] text-[color:var(--text-primary)] shadow-xs' : 'text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]'}`}>
               {text}
             </button>
           ))}
         </div>
         <button type="button" onClick={onAddManual} aria-label={t('views.focus.logSession')} title={t('views.focus.logSession')}
-          className="w-8 h-8 rounded-xl border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:text-[color:var(--accent)] flex items-center justify-center active:scale-[0.95] transition-all">
+          className="w-8 h-8 rounded-xl border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:text-[color:var(--accent)] flex items-center justify-center active:scale-[0.95] transition-[color,transform]">
           <Plus className="w-4 h-4" />
         </button>
       </div>
@@ -89,7 +89,7 @@ export function FocusStage({
       <div className="flex-1 flex flex-col items-center justify-center py-8">
       <div className="relative mb-6">
         <button type="button" disabled={busy} onClick={() => setPicking((open) => !open)} aria-haspopup="dialog" aria-expanded={picking}
-          className="inline-flex items-center gap-0.5 max-w-[240px] rounded-full bg-[color:var(--surface-subtle)] px-3.5 py-1.5 text-13 font-medium text-[color:var(--text-primary)] hover:bg-[#ECE9E2] dark:hover:bg-[#262421] active:scale-[0.97] transition-all disabled:opacity-60">
+          className="inline-flex items-center gap-0.5 max-w-[240px] rounded-full bg-[color:var(--surface-subtle)] px-3.5 py-1.5 text-13 font-medium text-[color:var(--text-primary)] hover:bg-[#ECE9E2] dark:hover:bg-[#262421] active:scale-[0.97] transition-[background-color,opacity,transform] disabled:opacity-60">
           <span className="truncate">{label ?? t('views.nav.focus')}</span><ChevronRight className="w-3.5 h-3.5 shrink-0 text-[color:var(--text-muted)]" />
         </button>
         {picking && <FocusTargetPicker className="absolute left-1/2 -translate-x-1/2 top-full mt-2" tasks={tasks} habits={habits} target={target} onPick={onPickTarget} onClose={() => setPicking(false)} />}
@@ -114,12 +114,12 @@ export function FocusStage({
               <>
                 <motion.button layout={reduced ? false : 'position'} type="button" disabled={busy} onClick={onFinish} title={t('views.focus.finishAndRecord')}
                   initial={reduced ? false : { opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: reduced ? 1 : 0.92 }}
-                  className="h-11 px-5 rounded-full border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] text-[#2DBE60] hover:bg-[#2DBE60]/10 flex items-center gap-1.5 text-sm active:scale-[0.97] transition-all whitespace-nowrap">
+                  className="h-11 px-5 rounded-full border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] text-[#2DBE60] hover:bg-[#2DBE60]/10 flex items-center gap-1.5 text-sm active:scale-[0.97] transition-[background-color,transform] whitespace-nowrap">
                   <CheckCircle2 className="w-4 h-4" />{t('views.focus.finish')}
                 </motion.button>
                 <motion.button layout={reduced ? false : 'position'} type="button" disabled={busy} onClick={handleAbandonClick} title={t('views.focus.abandonSession')}
                   initial={reduced ? false : { opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: reduced ? 1 : 0.92 }}
-                  className={`h-11 px-4 rounded-full border text-sm active:scale-[0.97] transition-all whitespace-nowrap ${confirmingAbandon ? 'border-[color:var(--priority-high)] bg-[color:var(--priority-high)]/10 text-[color:var(--priority-high)]' : 'border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]'}`}>
+                  className={`h-11 px-4 rounded-full border text-sm active:scale-[0.97] transition-[color,background-color,border-color,transform] whitespace-nowrap ${confirmingAbandon ? 'border-[color:var(--priority-high)] bg-[color:var(--priority-high)]/10 text-[color:var(--priority-high)]' : 'border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]'}`}>
                   <X className="w-4 h-4" />
                 </motion.button>
               </>

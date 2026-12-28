@@ -6,7 +6,7 @@ import {
   dateChoices, defaultTaskFilter, isFilterActive, priorityChoices, statusChoices, type TaskFilterState,
 } from '../features/tasks/taskFilters';
 
-const chipBase = 'max-w-full truncate px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap border active:scale-[0.97] transition-all';
+const chipBase = 'max-w-full truncate px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap border active:scale-[0.97] transition-[color,background-color,border-color,transform]';
 const chipOn = 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] text-[color:var(--accent)] border-transparent';
 const chipOff = 'text-[color:var(--text-secondary)] border-[color:var(--border-hairline)] hover:bg-[color:var(--surface-hover)]';
 const SUMMARY_LIMIT = 3;
@@ -73,7 +73,7 @@ export function TaskFilterBar({ filter, onChange, tagLabels, tagColors = {}, lis
         <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-[color:var(--text-secondary)] transition-transform ${collapsed ? '' : 'rotate-180'}`} aria-hidden='true' />
       </button>
       {active && <button type='button' onClick={() => onChange(defaultTaskFilter)}
-        className='shrink-0 rounded-md px-1.5 py-0.5 text-11 font-medium text-[color:var(--accent)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all'>{t('tasks.resetFilters')}</button>}
+        className='shrink-0 rounded-md px-1.5 py-0.5 text-11 font-medium text-[color:var(--accent)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[background-color,transform]'>{t('tasks.resetFilters')}</button>}
     </div>
     {!collapsed && <div className='grid gap-2 border-t border-[color:var(--border-hairline)] px-3 py-2.5'>
       <Row label={t('tasks.date')}>{dateChoices.map(({ id, label }) =>

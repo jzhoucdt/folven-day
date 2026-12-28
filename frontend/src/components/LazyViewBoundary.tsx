@@ -121,7 +121,7 @@ export class LazyViewBoundary extends Component<LazyViewBoundaryProps, LazyViewB
               <button
                 type="button"
                 onClick={this.handleRetry}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[color:var(--accent)] px-4 py-2 text-xs font-medium text-[color:var(--on-accent)] hover:opacity-90 active:scale-[0.97] transition-all"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[color:var(--accent)] px-4 py-2 text-xs font-medium text-[color:var(--on-accent)] hover:opacity-90 active:scale-[0.97] transition-[opacity,transform]"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('app.lazy.retry')}

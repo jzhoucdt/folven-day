@@ -28,7 +28,7 @@ export function VersionHintBanner({ only, serverOnly = false, bottomClass = 'bot
   const openLink = async () => {
     if (notice.linkUrl) setFailedLink(await openDownloadUrl(notice.linkUrl) ? null : notice.id);
   };
-  const action = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] active:scale-[0.97] transition-all';
+  const action = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] active:scale-[0.97] transition-[color,transform]';
 
   return (
     <div role="status" aria-label={t('views.version.notice')} className={`fixed z-[60] left-4 w-[min(26rem,calc(100%-2rem))] rounded-2xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-3.5 shadow-[var(--card-shadow)] animate-fade-in ${bottomClass}`}>

@@ -40,7 +40,7 @@ export function FocusCompletionModal({ title, duration, onStartBreak, onSkipBrea
           <div className="flex items-center gap-2">
             {BREAK_PRESETS.map((minutes) => (
               <button key={minutes} type="button" onClick={() => setSelectedBreak(minutes)} aria-pressed={selectedBreak === minutes}
-                className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-all active:scale-[0.97] ${selectedBreak === minutes ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] text-[color:var(--accent)]' : 'bg-[color:var(--surface-inset)] text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'}`}>
+                className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-[color,background-color,transform] active:scale-[0.97] ${selectedBreak === minutes ? 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] text-[color:var(--accent)]' : 'bg-[color:var(--surface-inset)] text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'}`}>
                 {t('views.focus.minuteCount', { count: minutes })}
               </button>
             ))}
@@ -49,11 +49,11 @@ export function FocusCompletionModal({ title, duration, onStartBreak, onSkipBrea
 
         <div className="flex flex-col gap-2">
           <button type="button" onClick={() => onStartBreak(selectedBreak)}
-            className="w-full h-10 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium shadow-sm hover:opacity-95 active:scale-[0.97] transition-all flex items-center justify-center gap-2">
+            className="w-full h-10 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium shadow-sm hover:opacity-95 active:scale-[0.97] transition-[opacity,transform] flex items-center justify-center gap-2">
             <Coffee className="w-4 h-4" />{t('views.focus.startBreak')}
           </button>
           <button type="button" onClick={onSkipBreak}
-            className="w-full h-10 rounded-xl bg-[color:var(--surface-inset)] text-[color:var(--text-secondary)] text-sm font-medium hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all">
+            className="w-full h-10 rounded-xl bg-[color:var(--surface-inset)] text-[color:var(--text-secondary)] text-sm font-medium hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[background-color,transform]">
             {t('views.focus.skipBreak')}
           </button>
         </div>

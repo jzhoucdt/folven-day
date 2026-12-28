@@ -89,7 +89,7 @@ export function ManualLogModal({ tasks, habits, initialTarget, busy, onClose, on
         </div>
         <textarea aria-label={t('views.focus.note')} value={note} onChange={(event) => setNote(event.target.value)} rows={3} placeholder={t('views.focus.notePlaceholder')} className={`${field} resize-none`} />
         {error && <p role="alert" className="text-xs text-[color:var(--priority-high)]">{error}</p>}
-        <button type="button" disabled={busy} onClick={() => void submit()} className="w-full h-10 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium disabled:opacity-40 hover:opacity-95 active:scale-[0.97] transition-all">{t('views.focus.saveSession')}</button>
+        <button type="button" disabled={busy} onClick={() => void submit()} className="w-full h-10 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium disabled:opacity-40 hover:opacity-95 active:scale-[0.97] transition-[opacity,transform]">{t('views.focus.saveSession')}</button>
     </ModalDialog>
   );
 }

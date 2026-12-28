@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n';
-import { animate, AnimatePresence, motion, useIsPresent, useMotionValue, useReducedMotion, useTransform } from 'motion/react';
+import { animate, AnimatePresence, motion, useIsPresent, useMotionValue, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useSheetFocus } from './sheetFocus';
@@ -31,7 +31,7 @@ interface Drag {
   lastY: number;
   time: number;
   velocity: number;
-  extra: number;
+  startSheetY: number;
   viewport: number;
 }
 
@@ -69,19 +69,19 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
   const drag = useRef<Drag | null>(null);
   const closing = useRef(false);
   const skipClick = useRef(false);
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
   const animation = useRef<{ stop: () => void } | null>(null);
-  const extra = useMotionValue(0);
   const vhUnit = viewportHeightUnit();
-  const height = useTransform(extra, (delta) => `calc(52${vhUnit} + ${Math.max(0, delta)}px)`);
-  const bottom = useTransform(extra, (delta) => Math.min(0, delta));
+  const sheetY = useMotionValue(compact ? (reduced ? viewportHeight() * .4 : viewportHeight() * .92) : 0);
   const bottomPlacement = compact || placement === 'bottom';
 
   function settle(nextExpanded: boolean) {
     setExpanded(nextExpanded);
     animation.current?.stop();
-    const nextHeight = nextExpanded ? viewportHeight() * .4 : 0;
-    if (reduced) extra.set(nextHeight);
-    else animation.current = animate(extra, nextHeight, spring);
+    const targetY = compact ? (nextExpanded ? 0 : viewportHeight() * .4) : 0;
+    if (reduced) sheetY.set(targetY);
+    else animation.current = animate(sheetY, targetY, spring);
   }
 
   async function dismiss() {
@@ -101,7 +101,8 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
   function begin(id: number, y: number, time: number, handle = false) {
     if (!compact || !present || closing.current || drag.current || (!handle && (scroll.current?.scrollTop ?? 0) > 0)) return false;
     animation.current?.stop();
-    drag.current = { id, startY: y, lastY: y, time, velocity: 0, extra: extra.get(), viewport: viewportHeight() };
+    const viewport = viewportHeight();
+    drag.current = { id, startY: y, lastY: y, time, velocity: 0, startSheetY: Math.min(sheetY.get(), viewport * .4), viewport };
     return true;
   }
 
@@ -115,9 +116,8 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
     }
     current.lastY = y;
     current.time = time;
-    const limit = current.viewport * .4;
-    const desired = current.extra - (y - current.startY);
-    extra.set(Math.max(-current.viewport * .52, desired > limit ? limit + (desired - limit) * .18 : desired));
+    const desiredY = current.startSheetY + (y - current.startY);
+    sheetY.set(Math.max(0, Math.min(current.viewport * .92, desiredY)));
   }
 
   function finish(id: number, time: number, cancel = false) {
@@ -126,13 +126,14 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
     drag.current = null;
     const distance = current.lastY - current.startY;
     const velocity = time - current.time > 90 ? 0 : current.velocity;
+    const visibleHeight = Math.max(current.viewport * .52, current.viewport * .92 - current.startSheetY);
     if (!cancel && (scroll.current?.scrollTop ?? 0) <= 0 &&
-        ((distance > 40 && velocity > 600) || distance > .35 * (current.viewport * .52 + current.extra))) {
+        ((distance > 40 && velocity > 600) || distance > .35 * visibleHeight)) {
       void dismiss();
       return;
     }
     settle(!cancel && Math.abs(distance) > 12
-      ? velocity < -300 || (velocity <= 300 && extra.get() > current.viewport * .2)
+      ? velocity < -300 || (velocity <= 300 && sheetY.get() < current.viewport * .2)
       : expanded);
   }
 
@@ -149,10 +150,21 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
   }, []);
 
   useEffect(() => {
+    animation.current?.stop();
+    if (!compact) {
+      sheetY.set(0);
+      return;
+    }
+    const targetY = expandedRef.current ? 0 : viewportHeight() * .4;
+    if (reduced) sheetY.set(targetY);
+    else animation.current = animate(sheetY, targetY, spring);
+  }, [compact, reduced, sheetY]);
+
+  useEffect(() => {
     const resize = () => {
       if (drag.current) return;
       animation.current?.stop();
-      extra.set(compact && expanded ? viewportHeight() * .4 : 0);
+      sheetY.set(compact ? (expanded ? 0 : viewportHeight() * .4) : 0);
     };
     window.addEventListener('resize', resize);
     window.visualViewport?.addEventListener('resize', resize);
@@ -160,7 +172,7 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
       window.removeEventListener('resize', resize);
       window.visualViewport?.removeEventListener('resize', resize);
     };
-  }, [compact, expanded, extra]);
+  }, [compact, expanded, sheetY]);
 
   useEffect(() => () => animation.current?.stop(), []);
 
@@ -246,9 +258,9 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
         : bottomPlacement
         ? 'inset-x-0 bottom-0 mx-auto w-full max-h-[92dvh] max-w-[640px] rounded-t-2xl border-b-0'
         : 'inset-y-0 right-0 w-[min(30rem,calc(100vw-3rem))] rounded-tl-2xl'} ${className ?? ''}`}
-      initial={reduced ? false : offscreen} animate={{ x: 0, y: 0, opacity: 1, scale: 1 }} exit={reduced ? { opacity: 0 } : offscreen}
+      initial={reduced || compact ? false : offscreen} animate={compact ? { x: 0, opacity: 1, scale: 1 } : { x: 0, y: 0, opacity: 1, scale: 1 }} exit={reduced ? { opacity: 0 } : offscreen}
       transition={reduced ? { duration: 0 } : spring}
-      style={compact ? { height, bottom } : centered ? undefined : bottomPlacement ? { height: `min(82${vhUnit}, 740px)` } : undefined}>
+      style={compact ? { height: `92${vhUnit}`, y: sheetY } : centered ? undefined : bottomPlacement ? { height: `min(82${vhUnit}, 740px)` } : undefined}>
       {compact && <button type="button" className="grid min-h-7 w-full shrink-0 touch-none place-items-center active:scale-[0.97]"
         aria-label={expanded ? t('tasks.collapseDetails') : t('tasks.expandDetails')} aria-expanded={expanded}
         onClick={(event) => { if (!skipClick.current || event.detail === 0) settle(!expanded); }}
@@ -261,7 +273,9 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
         <span className="h-1 w-9 rounded-full bg-[#A9ADB6] dark:bg-[color:var(--text-muted)]" />
       </button>}
       {error && <p role="alert" className="px-4 py-1.5 text-xs text-[color:var(--priority-high)]">{t('tasks.saveFailed')}</p>}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [scrollbar-width:none] pb-[env(safe-area-inset-bottom)]" ref={scroll}>{children}</div>
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [scrollbar-width:none] pb-[env(safe-area-inset-bottom)]"
+        style={compact && !expanded ? { paddingBottom: `calc(40${vhUnit} + env(safe-area-inset-bottom))` } : undefined}
+        ref={scroll}>{children}</div>
     </motion.section>
   </div>;
 }

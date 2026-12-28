@@ -470,40 +470,54 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   const renderDragOverlay = () => {
     if (!flight && !dragPreview) return null;
     return createPortal(<>
-      {flight && flightColors && (
-        <motion.div
-          key={flight.id}
-          initial={false}
-          animate={{ x: flight.bounds.x, y: flight.bounds.y, width: flight.bounds.width, height: flight.bounds.height }}
-          transition={flight.phase === 'drag' ? { duration: 0 } : { type: 'spring', stiffness: 430, damping: 25 }}
-          className="calendar-event-surface fixed left-0 top-0 z-50 pointer-events-none overflow-hidden px-2 py-1 shadow-lg text-11 font-semibold"
-          style={calendarEventStyle(flightColors)}
-          aria-hidden="true"
-        >
-          <div className="calendar-event-title">{flight.item.task.title}</div>
-        </motion.div>
-      )}
-      {dragPreview && (
-        <div
-          className="fixed z-[51] pointer-events-none rounded-xl bg-[color:var(--text-primary)] text-[color:var(--canvas)] px-3 py-2 shadow-[var(--fv-shadow-md)] space-y-0.5 min-w-[164px]"
-          style={{
-            left: Math.max(8, Math.min(window.innerWidth - 180, dragPreview.point.x + 18)),
-            top: Math.max(8, Math.min(window.innerHeight - 80, dragPreview.point.y - 26)),
-          }}
-        >
-          <div className="flex items-center gap-1.5 text-11 opacity-80">
-            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: flight ? dragPreview.color : 'var(--canvas)' }} />
-            <span className="truncate max-w-[140px] font-medium">{dragPreview.title}</span>
+      {flight && flightColors && (() => {
+        const baseWidth = flight.originBounds.width;
+        const baseHeight = flight.originBounds.height;
+        const scaleX = baseWidth > 0 ? flight.bounds.width / baseWidth : 1;
+        const scaleY = baseHeight > 0 ? flight.bounds.height / baseHeight : 1;
+        return (
+          <motion.div
+            key={flight.id}
+            initial={false}
+            animate={{ x: flight.bounds.x, y: flight.bounds.y, scaleX, scaleY }}
+            transition={flight.phase === 'drag' ? { duration: 0 } : { type: 'spring', stiffness: 430, damping: 25 }}
+            className="calendar-event-surface fixed left-0 top-0 z-50 pointer-events-none overflow-hidden px-2 py-1 shadow-lg text-11 font-semibold origin-top-left"
+            style={{
+              ...calendarEventStyle(flightColors),
+              width: baseWidth,
+              height: baseHeight,
+              transformOrigin: 'top left',
+            }}
+            aria-hidden="true"
+          >
+            <div className="calendar-event-title">{flight.item.task.title}</div>
+          </motion.div>
+        );
+      })()}
+      {dragPreview && (() => {
+        const previewX = Math.max(8, Math.min(window.innerWidth - 180, dragPreview.point.x + 18));
+        const previewY = Math.max(8, Math.min(window.innerHeight - 80, dragPreview.point.y - 26));
+        return (
+          <div
+            className="fixed left-0 top-0 z-[51] pointer-events-none rounded-xl bg-[color:var(--text-primary)] text-[color:var(--canvas)] px-3 py-2 shadow-[var(--fv-shadow-md)] space-y-0.5 min-w-[164px]"
+            style={{
+              transform: `translate3d(${previewX}px, ${previewY}px, 0)`,
+            }}
+          >
+            <div className="flex items-center gap-1.5 text-11 opacity-80">
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: flight ? dragPreview.color : 'var(--canvas)' }} />
+              <span className="truncate max-w-[140px] font-medium">{dragPreview.title}</span>
+            </div>
+            <div className="text-13 font-semibold font-mono-num tracking-tight">
+              {visibleDays[dragPreview.range.day]?.weekday}{' '}
+              {clockTime(dragPreview.range.start)} - {dragPreview.range.endDay !== undefined && dragPreview.range.endDay !== dragPreview.range.day ? `${visibleDays[dragPreview.range.endDay]?.weekday ?? ''} ` : ''}{clockTime(dragPreview.range.end)}
+            </div>
+            <div className="text-10-5 opacity-75">
+              {t('calendar.snapDuration', { minutes: snapStep(tier), duration: formatDuration((((dragPreview.range.endDay ?? dragPreview.range.day) - dragPreview.range.day) * 1440 + dragPreview.range.end - dragPreview.range.start) / 60) })}
+            </div>
           </div>
-          <div className="text-13 font-semibold font-mono-num tracking-tight">
-            {visibleDays[dragPreview.range.day]?.weekday}{' '}
-            {clockTime(dragPreview.range.start)} - {dragPreview.range.endDay !== undefined && dragPreview.range.endDay !== dragPreview.range.day ? `${visibleDays[dragPreview.range.endDay]?.weekday ?? ''} ` : ''}{clockTime(dragPreview.range.end)}
-          </div>
-          <div className="text-10-5 opacity-75">
-            {t('calendar.snapDuration', { minutes: snapStep(tier), duration: formatDuration((((dragPreview.range.endDay ?? dragPreview.range.day) - dragPreview.range.day) * 1440 + dragPreview.range.end - dragPreview.range.start) / 60) })}
-          </div>
-        </div>
-      )}
+        );
+      })()}
     </>, document.body);
   };
 
@@ -608,7 +622,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                   setViewMenuOpen(false);
                 }
               }}
-              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs active:scale-[0.97] transition-all ${
+              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs active:scale-[0.97] transition-[color,background-color,border-color,transform] ${
                 active
                   ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent)] font-semibold'
                   : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'
@@ -720,7 +734,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 }}
                 title={t('calendar.changeView')}
                 aria-label={t('calendar.changeView')}
-                className={`w-[calc(35*var(--u))] h-[calc(35*var(--u))] rounded-lg flex items-center justify-center active:scale-[0.97] transition-all ${
+                className={`w-[calc(35*var(--u))] h-[calc(35*var(--u))] rounded-lg flex items-center justify-center active:scale-[0.97] transition-[color,background-color,border-color,transform] ${
                   viewMenuOpen
                     ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent)]'
                     : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'
@@ -739,7 +753,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               }}
               title={t('calendar.colorOpacityZoom')}
               aria-label={t('calendar.colorOpacityZoom')}
-              className={`w-[calc(35*var(--u))] h-[calc(35*var(--u))] rounded-lg flex items-center justify-center active:scale-[0.97] transition-all ${
+              className={`w-[calc(35*var(--u))] h-[calc(35*var(--u))] rounded-lg flex items-center justify-center active:scale-[0.97] transition-[color,background-color,border-color,transform] ${
                 showStylePanel
                   ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent)]'
                   : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'
@@ -753,7 +767,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               onClick={jumpToToday}
               title={t('calendar.goToday')}
               aria-label={t('calendar.goToday')}
-              className="w-[calc(35*var(--u))] h-[calc(35*var(--u))] rounded-lg flex items-center justify-center text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
+              className="w-[calc(35*var(--u))] h-[calc(35*var(--u))] rounded-lg flex items-center justify-center text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[background-color,transform]"
             >
               <CalendarCheck className="w-[calc(20*var(--u))] h-[calc(20*var(--u))]" />
             </button>
@@ -782,14 +796,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     type="button"
                     onClick={() => paginateWindow(-1)}
                     aria-label={t('calendar.pageBack')}
-                    className="p-[calc(7*var(--u))] rounded-lg border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
+                    className="p-[calc(7*var(--u))] rounded-lg border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[background-color,transform]"
                   >
                     <ChevronLeft className="w-[calc(15*var(--u))] h-[calc(15*var(--u))]" />
                   </button>
                   <button
                     type="button"
                     onClick={jumpToToday}
-                    className="px-[calc(11*var(--u))] py-[calc(5*var(--u))] rounded-lg border border-[color:var(--border-hairline)] text-13 font-medium text-[color:var(--text-primary)] hover:border-[color:var(--accent)] active:scale-[0.97] transition-all whitespace-nowrap"
+                    className="px-[calc(11*var(--u))] py-[calc(5*var(--u))] rounded-lg border border-[color:var(--border-hairline)] text-13 font-medium text-[color:var(--text-primary)] hover:border-[color:var(--accent)] active:scale-[0.97] transition-[border-color,transform] whitespace-nowrap"
                   >
                     {t('calendar.today')}
                   </button>
@@ -797,7 +811,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     type="button"
                     onClick={() => paginateWindow(1)}
                     aria-label={t('calendar.pageForward')}
-                    className="p-[calc(7*var(--u))] rounded-lg border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
+                    className="p-[calc(7*var(--u))] rounded-lg border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[background-color,transform]"
                   >
                     <ChevronRight className="w-[calc(15*var(--u))] h-[calc(15*var(--u))]" />
                   </button>
@@ -810,7 +824,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               <button
                 type="button"
                 onClick={() => setShowStylePanel((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-[calc(13*var(--u))] py-[calc(7*var(--u))] rounded-xl text-13 font-medium border active:scale-[0.97] transition-all whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-[calc(13*var(--u))] py-[calc(7*var(--u))] rounded-xl text-13 font-medium border active:scale-[0.97] transition-[color,background-color,border-color,transform] whitespace-nowrap shrink-0 ${
                   showStylePanel
                     ? 'bg-[color:var(--accent)] text-[color:var(--on-accent)] border-transparent shadow-xs'
                     : 'bg-[color:var(--surface)] border-[color:var(--border-hairline)] text-[color:var(--text-primary)] hover:border-[color:var(--accent)]'
@@ -828,7 +842,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 aria-haspopup="menu"
                   aria-expanded={viewMenuOpen}
                   onClick={() => setViewMenuOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-[calc(13*var(--u))] py-[calc(7*var(--u))] rounded-xl text-13 font-medium bg-[color:var(--surface-subtle)] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] hover:border-[color:var(--accent)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-[calc(13*var(--u))] py-[calc(7*var(--u))] rounded-xl text-13 font-medium bg-[color:var(--surface-subtle)] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] hover:border-[color:var(--accent)] active:scale-[0.97] transition-[border-color,transform] whitespace-nowrap shrink-0"
                 >
                   <span>{currentViewLabel}</span>
                   <ChevronDown
@@ -920,7 +934,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     onClick={toggleFit}
                     aria-pressed={fitMode}
                     title={t('calendar.fitWindowDescription')}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-11-5 font-medium whitespace-nowrap active:scale-[0.97] transition-all ${
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-11-5 font-medium whitespace-nowrap active:scale-[0.97] transition-[color,background-color,border-color,transform] ${
                       fitMode
                         ? 'bg-[color:var(--accent-soft)] border-[color:var(--accent)] text-[color:var(--accent)]'
                         : 'bg-[color:var(--sidebar)] border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:border-[color:var(--accent)]'
@@ -1058,7 +1072,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     onClick={() => {
                       palette.forEach(([tag, color]) => onUpdateTagColor(tag, color));
                     }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-11-5 font-medium border transition-all ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-11-5 font-medium border transition-colors ${
                       isActive
                         ? 'bg-[color:var(--surface)] border-[color:var(--accent)] text-[color:var(--text-primary)] shadow-xs'
                         : 'bg-[color:var(--canvas)] border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:border-[color:var(--border-strong)]'

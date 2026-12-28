@@ -19,7 +19,7 @@ interface Props {
 }
 
 const card = 'rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)]';
-const action = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all';
+const action = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-[background-color,transform]';
 
 export function HabitDetailPane({ habit, checkins, now, onToggleDate, onToggleArchive, onEdit, onDelete, onClose }: Props) {
   const { t } = useI18n();
@@ -87,7 +87,7 @@ export function HabitDetailPane({ habit, checkins, now, onToggleDate, onToggleAr
             const future = key > today;
             return (
               <button key={key} type="button" disabled={future} onClick={() => onToggleDate(habit.id, key)} aria-pressed={done} aria-label={t('views.habits.checkinDate', { date: formatDate(new Date(`${key}T00:00:00`), { month: 'short', day: 'numeric' }) })}
-                className={`mx-auto w-8 h-8 grid place-items-center rounded-full text-xs tabular-nums transition-all ${done ? 'text-white font-medium' : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'} ${future ? 'opacity-30' : 'active:scale-[0.92]'} ${key === today && !done ? 'ring-1 ring-[color:var(--accent)]' : ''}`}
+                className={`mx-auto w-8 h-8 grid place-items-center rounded-full text-xs tabular-nums transition-[color,background-color,opacity,box-shadow,transform] ${done ? 'text-white font-medium' : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'} ${future ? 'opacity-30' : 'active:scale-[0.92]'} ${key === today && !done ? 'ring-1 ring-[color:var(--accent)]' : ''}`}
                 style={done ? { backgroundColor: habit.color } : undefined}>
                 <span className="habit-day-number">{day}</span>
               </button>
