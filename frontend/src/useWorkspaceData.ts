@@ -1,5 +1,6 @@
 import { t, useI18nStore } from './i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { downloadBlob } from './lib/downloadBlob';
 import { apiClient, describeError, getDb, getSyncEngine, useEntities, useTaskEntities, useUserId } from './runtime';
 import { currentDate, logTaskStatusActivity, nextSortOrder, tagLabel, taskDraft } from './features/tasks/taskData';
 import { emptyTaskRange, rescheduleTaskDay, timingPatch } from './features/tasks/taskTiming';
@@ -241,12 +242,7 @@ export function useWorkspaceData(now: Date) {
     const attachment = attachments.find(({ id }) => id === attachmentId);
     if (!attachment || workspace !== apiClient.getWorkspaceKey()) return;
     const blob = await apiClient.requestBlob(`/files/${encodeURIComponent(attachment.id)}`);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = attachment.filename;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    await downloadBlob(blob, attachment.filename, attachment.mimeType || blob.type || undefined);
   }
 
   async function upsertTag(name: string, colorHex: string | null, tagId?: string) {
