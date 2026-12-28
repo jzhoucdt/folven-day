@@ -70,4 +70,28 @@ describe('HabitsView adaptive empty states', () => {
     expect(container.querySelector('.max-w-\\[460px\\]')).not.toBeNull();
     expect(screen.getAllByText('Read 20 minutes').length).toBeGreaterThanOrEqual(2);
   });
+
+  it('displays saved reminderTime in both list card and detail header and selects requestedHabitId', () => {
+    const onConsume = vi.fn();
+    render(
+      <HabitsView
+        habits={[
+          makeHabit({ id: 'habit-1', name: 'Read 20 minutes', reminderTime: '21:00' }),
+          makeHabit({ id: 'habit-2', name: 'Plan the day', reminderTime: '09:00:00' }),
+        ]}
+        days={DAYS}
+        checkins={[]}
+        now={NOW}
+        requestedHabitId="habit-2"
+        onConsumeRequestedHabit={onConsume}
+        onToggleDate={vi.fn()}
+        onSaveHabit={vi.fn()}
+        onSetArchived={vi.fn()}
+        onDeleteHabit={vi.fn()}
+      />,
+    );
+    expect(onConsume).toHaveBeenCalledOnce();
+    expect(screen.getAllByText('09:00').length).toBe(2);
+    expect(screen.getByText('21:00')).toBeTruthy();
+  });
 });

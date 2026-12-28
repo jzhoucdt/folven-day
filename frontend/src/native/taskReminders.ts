@@ -1,8 +1,9 @@
 import { t } from '../i18n';
-import type { Task } from '../types/domain';
+import type { Habit, HabitCheckin, Task } from '../types/domain';
+import { formatSchedule, isScheduledOn, parseSchedule, toDateKey } from '../features/habits/habitSchedule';
 import { splitReminderOffsets } from '../features/tasks/reminderMeta';
 import { cancelTaskNotification, scheduleTaskNotification } from './androidBridge';
-import { pushReminderCard } from './reminderBus';
+import { pushReminderCard, type ReminderEntityType } from './reminderBus';
 import {
   showDesktopReminderCard, showDesktopTaskReminder,
 } from './tauriBridge';
@@ -11,13 +12,39 @@ import { setReminderDiagnostic } from './reminderDiagnostics';
 import { reminderDisplayTime, reminderNotificationBody, taskReminderTiming, type ReminderTiming } from './reminderTiming';
 import { deliverWebTaskReminder } from './webNotifications';
 
-type Reminder = { id: string; taskId: string; title: string; body: string; at: number; version: number; persistent: boolean; timing: ReminderTiming };
+export interface Reminder {
+  id: string;
+  entityType: ReminderEntityType;
+  entityId: string;
+  taskId: string;
+  title: string;
+  body: string;
+  at: number;
+  version: number;
+  checkinCount?: number;
+  targetCount?: number;
+  persistent: boolean;
+  timing: ReminderTiming;
+}
 const reminderKey = 'dailyos-android-reminders';
 const maxDelay = 2_147_483_647;
+const REMINDER_TIME = /^(\d{2}):(\d{2})(?::(\d{2}))?$/;
 let androidReconciliation: Promise<void> = Promise.resolve();
 
 function reasonFrom(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function parseReminderClock(value: string | null | undefined): { hours: number; minutes: number } | null {
+  if (!value) return null;
+  const match = REMINDER_TIME.exec(value.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+    return null;
+  }
+  return { hours, minutes };
 }
 
 export function taskReminders(tasks: Task[], now = Date.now()): Reminder[] {
@@ -30,9 +57,72 @@ export function taskReminders(tasks: Task[], now = Date.now()): Reminder[] {
     const slots = offsets.map((offset) => ({ id: `${task.id}:${offset}`, at: anchor - offset * 60_000 }));
     if (atEnd) slots.push({ id: `${task.id}:end`, at: Date.parse(timing.endAt ?? timing.startAt) });
     return slots.flatMap(({ id, at }) => Number.isFinite(at) && at > now ? [{
-      id, taskId: task.id, title: task.title,
+      id, entityType: 'task' as const, entityId: task.id, taskId: task.id, title: task.title,
       body: task.content ?? '', at, version: task.version, persistent, timing,
     }] : []);
+  });
+}
+
+export function habitReminders(
+  habits: Habit[],
+  checkins: HabitCheckin[],
+  now = Date.now(),
+  windowDays = 1,
+): Reminder[] {
+  const days = Math.max(1, Math.floor(windowDays));
+  const nowDate = new Date(now);
+  const checkinMap = new Map<string, HabitCheckin>();
+  for (const checkin of checkins) {
+    if (checkin.deletedAt) continue;
+    checkinMap.set(`${checkin.habitId}:${checkin.checkinDate}`, checkin);
+  }
+  return habits.flatMap((habit) => {
+    if (habit.deletedAt || habit.archivedAt) return [];
+    const clock = parseReminderClock(habit.reminderTime);
+    if (!clock) return [];
+    const schedule = parseSchedule(habit.frequency);
+    const target = Math.max(1, habit.targetCount);
+    const body = formatSchedule(schedule, target);
+    const slots: Reminder[] = [];
+    for (let offset = 0; offset < days; offset += 1) {
+      const date = new Date(
+        nowDate.getFullYear(),
+        nowDate.getMonth(),
+        nowDate.getDate() + offset,
+        clock.hours,
+        clock.minutes,
+        0,
+        0,
+      );
+      if (!isScheduledOn(schedule, date)) continue;
+      const dateKey = toDateKey(date);
+      const existing = checkinMap.get(`${habit.id}:${dateKey}`);
+      const currentCount = existing?.count ?? 0;
+      if (currentCount >= target) continue;
+      const at = date.getTime();
+      if (!Number.isFinite(at) || at <= now) continue;
+      const timing: ReminderTiming = {
+        startAt: date.toISOString(),
+        endAt: null,
+        isAllDay: false,
+        timezone: null,
+      };
+      slots.push({
+        id: `habit:${habit.id}:${dateKey}`,
+        entityType: 'habit',
+        entityId: habit.id,
+        taskId: habit.id,
+        title: habit.name,
+        body,
+        at,
+        version: existing?.version ?? 0,
+        checkinCount: currentCount,
+        targetCount: target,
+        persistent: false,
+        timing,
+      });
+    }
+    return slots;
   });
 }
 
@@ -76,7 +166,7 @@ async function updateAndroidReminders(reminders: Reminder[]): Promise<void> {
 
 /** Retry the desktop card once and allow the native toast fallback on that attempt. */
 export async function deliverReminder(reminder: Reminder, desktop: boolean, style: ReminderStyle): Promise<void> {
-  const { id, taskId, title, body, at, persistent, timing } = reminder;
+  const { id, entityType, entityId, taskId, title, body, at, persistent, timing } = reminder;
   const key = `${id}:${at}`;
   const documentVisible = typeof document !== 'undefined' && document.visibilityState === 'visible';
   const channel = decideReminderChannel({ desktop, style, state: undefined, documentVisible });
@@ -86,16 +176,16 @@ export async function deliverReminder(reminder: Reminder, desktop: boolean, styl
     return;
   }
   if (channel === 'system-toast') {
-    await showDesktopTaskReminder(taskId, title, reminderNotificationBody(timing, body));
+    await showDesktopTaskReminder(taskId, title, reminderNotificationBody(timing, body), entityType, entityId);
     return;
   }
   if (channel === 'app-card') {
-    pushReminderCard({ key, taskId, title, body, at, persistent, timing });
+    pushReminderCard({ key, entityType, entityId, taskId, title, body, at, persistent, timing });
     return;
   }
 
   const attempt = (fallbackBody?: string) => showDesktopReminderCard(
-    { id: key, taskId, title, body, dueAt: new Date(at).toISOString(), timing }, fallbackBody,
+    { id: key, entityType, entityId, taskId, title, body, dueAt: new Date(at).toISOString(), timing }, fallbackBody,
   )
     .catch((error: unknown) => ({ fallback: true as const, reason: reasonFrom(error) }));
 

@@ -6,9 +6,11 @@ import { apiClient } from './lib/apiClient';
 import { clampUserError, formatNetworkOrUserError, formatUserError } from './lib/formatUserError';
 import { isAndroidCapacitor, syncWidgetData } from './native/androidBridge';
 import { isTauri, notifyDesktopWidget, onDesktopTaskReminderAction, showDesktopTaskReminder } from './native/tauriBridge';
-import { reconcileAndroidReminders, scheduleForegroundReminders, taskReminders } from './native/taskReminders';
+import { habitReminders, reconcileAndroidReminders, scheduleForegroundReminders, taskReminders } from './native/taskReminders';
 import type { ReminderStyle } from './native/reminderChannel';
 import { reminderNotificationBody, taskReminderTiming } from './native/reminderTiming';
+import { formatSchedule, parseSchedule, toDateKey } from './features/habits/habitSchedule';
+import { habitCheckin } from './utils/viewData';
 import { getDb } from './storage/db';
 import { LOCAL_USER_ID } from './storage/localWorkspace';
 import { getSyncEngine } from './storage/syncEngine';
@@ -75,37 +77,78 @@ export function startNativeWorkspace(userId: string): () => void {
   let work: Promise<void> = Promise.resolve();
   const snoozed = new Map<string, ReturnType<typeof setTimeout>>();
   const handleReminderError = (error: unknown) => console.error('DailyOS reminder action failed', error);
-  const unlisten = desktop && userId ? onDesktopTaskReminderAction(({ taskId, action, minutes: snoozeMinutes }) => {
-    clearTimeout(snoozed.get(taskId));
-    snoozed.delete(taskId);
+  const unlisten = desktop && userId ? onDesktopTaskReminderAction(({ taskId, entityType = 'task', entityId, action, minutes: snoozeMinutes }) => {
+    const targetId = entityId ?? taskId;
+    const snoozeKey = `${entityType}:${targetId}`;
+    clearTimeout(snoozed.get(snoozeKey));
+    snoozed.delete(snoozeKey);
+    if (entityType === 'habit') {
+      const readActiveHabit = async () => {
+        const habit = await database.habits.get(targetId);
+        if (!active || workspace !== apiClient.getWorkspaceKey() || habit?.userId !== userId || habit.deletedAt || habit.archivedAt) {
+          return undefined;
+        }
+        const today = toDateKey(new Date());
+        const checkins = await database.habitCheckins.where('userId').equals(userId).toArray();
+        const existing = checkins.find((entry) => !entry.deletedAt && entry.habitId === targetId && entry.checkinDate === today);
+        const target = Math.max(1, habit.targetCount);
+        return (existing?.count ?? 0) < target ? { habit, today, existing, target } : undefined;
+      };
+      if (action === 'complete') {
+        void readActiveHabit().then(async (state) => {
+          if (!state) return;
+          const row = await habitCheckin(state.habit, state.today, state.existing);
+          const count = (state.existing?.count ?? 0) + 1;
+          await upsertEntity('habitCheckin', row.id, { ...row, count });
+        }).catch(handleReminderError);
+      } else if (action === 'snooze') {
+        const minutes = typeof snoozeMinutes === 'number' && Number.isFinite(snoozeMinutes) && snoozeMinutes > 0
+          ? Math.min(24 * 60, Math.floor(snoozeMinutes))
+          : 15;
+        snoozed.set(snoozeKey, setTimeout(() => {
+          snoozed.delete(snoozeKey);
+          void readActiveHabit().then(async (state) => {
+            if (!state) return;
+            const body = formatSchedule(parseSchedule(state.habit.frequency), state.target);
+            const timing = { startAt: new Date().toISOString(), endAt: null, isAllDay: false, timezone: null };
+            await showDesktopTaskReminder(targetId, state.habit.name, reminderNotificationBody(timing, body), 'habit', targetId);
+          }).catch(handleReminderError);
+        }, minutes * 60_000));
+      }
+      return;
+    }
     const readTask = async () => {
-      const task = await database.tasks.get(taskId);
+      const task = await database.tasks.get(targetId);
       return active && workspace === apiClient.getWorkspaceKey() && task?.userId === userId && !task.deletedAt && task.status === 'todo' ? task : undefined;
     };
     if (action === 'complete') {
       void readTask().then(async (task) => {
-        if (task) await upsertEntity('task', taskId, { status: 'completed', completedAt: new Date().toISOString() });
+        if (task) await upsertEntity('task', targetId, { status: 'completed', completedAt: new Date().toISOString() });
       }).catch(handleReminderError);
     } else if (action === 'snooze') {
       const minutes = Number.isFinite(snoozeMinutes) && (snoozeMinutes ?? 0) > 0
         ? Math.min(24 * 60, Math.floor(snoozeMinutes!))
         : 15;
-      snoozed.set(taskId, setTimeout(() => {
-        snoozed.delete(taskId);
+      snoozed.set(snoozeKey, setTimeout(() => {
+        snoozed.delete(snoozeKey);
         void readTask().then(async (task) => {
-          if (task) await showDesktopTaskReminder(taskId, task.title, reminderNotificationBody(taskReminderTiming(task), task.content ?? ''));
+          if (task) await showDesktopTaskReminder(targetId, task.title, reminderNotificationBody(taskReminderTiming(task), task.content ?? ''));
         }).catch(handleReminderError);
       }, minutes * 60_000));
     }
   }).catch((error: unknown) => { handleReminderError(error); return () => undefined; }) : undefined;
   const refresh = () => work = work.then(async () => {
     if (!active || workspace !== apiClient.getWorkspaceKey()) return;
-    const [rows, sessions] = userId ? await Promise.all([
+    const [rows, sessions, habitRows, checkinRows] = userId ? await Promise.all([
       database.tasks.where('userId').equals(userId).toArray(),
       database.focusSessions.where('userId').equals(userId).toArray(),
-    ]) : [[], []];
+      database.habits.toArray(),
+      database.habitCheckins.toArray(),
+    ]) : [[], [], [], []];
     if (!active || workspace !== apiClient.getWorkspaceKey()) return;
     const tasks = rows.filter((task) => !task.deletedAt);
+    const habits = habitRows.filter((habit) => habit.userId === userId && !habit.deletedAt);
+    const checkins = checkinRows.filter((checkin) => checkin.userId === userId && !checkin.deletedAt);
     if (android || desktop) {
       const focus = sessions.filter((session) => !session.deletedAt && ['running', 'paused'].includes(session.status))
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
@@ -126,7 +169,11 @@ export function startNativeWorkspace(userId: string): () => void {
       }
     }
     if (!active || workspace !== apiClient.getWorkspaceKey()) return;
-    const reminders = taskReminders(tasks, android ? Number.NEGATIVE_INFINITY : Date.now());
+    const nowMs = Date.now();
+    const reminders = [
+      ...taskReminders(tasks, android ? Number.NEGATIVE_INFINITY : nowMs),
+      ...habitReminders(habits, checkins, nowMs, android ? 7 : 1),
+    ];
     const savedPrefs = userId ? await database.userPreferences.get(userId) : undefined;
     if (!active || workspace !== apiClient.getWorkspaceKey()) return;
     const style: ReminderStyle = savedPrefs?.reminderStyle === 'toast' ? 'toast' : 'card';
@@ -144,6 +191,8 @@ export function startNativeWorkspace(userId: string): () => void {
   const subscription = liveQuery(async () => userId ? Promise.all([
     database.tasks.where('userId').equals(userId).toArray(),
     database.focusSessions.where('userId').equals(userId).toArray(),
+    database.habits.toArray(),
+    database.habitCheckins.toArray(),
   ]) : []).subscribe({
     next: () => { void refresh(); },
     error: (error: unknown) => console.error('DailyOS native data subscription failed', error),

@@ -25,8 +25,12 @@ export interface AndroidReminder {
   displayAt: number;
   isAllDay: boolean;
   displayTimezone?: string;
+  entityType?: 'task' | 'habit';
+  entityId?: string;
   taskId?: string;
   version?: number;
+  checkinCount?: number;
+  targetCount?: number;
   persistent?: boolean;
 }
 

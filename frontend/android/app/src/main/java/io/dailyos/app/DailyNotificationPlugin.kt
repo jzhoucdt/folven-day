@@ -162,11 +162,16 @@ class DailyNotificationPlugin : Plugin() {
         val at = call.getLong("at") ?: run { call.reject("at is required"); return }
         val displayAt = call.getLong("displayAt") ?: run { call.reject("displayAt is required"); return }
         val taskId = call.getString("taskId") ?: id
+        val entityType = call.getString("entityType") ?: "task"
+        val entityId = call.getString("entityId") ?: taskId
         val reminder = org.json.JSONObject().put("id", id).put("title", title).put("body", body)
-            .put("taskId", taskId).put("version", call.getInt("version") ?: 0).put("at", at)
+            .put("taskId", taskId).put("entityType", entityType).put("entityId", entityId)
+            .put("version", call.getInt("version") ?: 0).put("at", at)
             .put("displayAt", displayAt)
             .put("isAllDay", call.getBoolean("isAllDay") ?: false)
             .put("persistent", call.getBoolean("persistent") ?: false)
+        call.getInt("checkinCount")?.let { reminder.put("checkinCount", it) }
+        call.getInt("targetCount")?.let { reminder.put("targetCount", it) }
         call.getString("displayTimezone")?.let { reminder.put("displayTimezone", it) }
         call.getString("note")?.let { reminder.put("note", it) }
         try {

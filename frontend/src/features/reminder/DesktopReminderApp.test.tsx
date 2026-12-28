@@ -202,3 +202,22 @@ it('gives a reminder added while the stack is hovered its full timeout after lea
   act(() => vi.advanceTimersByTime(1));
   expect(dismissDesktopReminderCard).toHaveBeenLastCalledWith(secondCard.id);
 });
+
+it('forwards entityType and entityId for desktop habit reminder cards', async () => {
+  const habitCard: ReminderCardPayload = {
+    id: 'habit:h1:2026-12-25',
+    taskId: 'h1',
+    entityType: 'habit',
+    entityId: 'h1',
+    title: 'Plan the day',
+    body: 'Daily',
+    dueAt: null,
+  };
+  vi.mocked(listDesktopReminderCards).mockResolvedValue([habitCard]);
+  render(<DesktopReminderApp />);
+  const region = await screen.findByRole('region', { name: 'Habit reminder: Plan the day' });
+  fireEvent.click(within(region).getByRole('button', { name: 'Check in' }));
+  expect(reminderCardAction).toHaveBeenCalledWith(habitCard.id, habitCard.taskId, 'complete', undefined, 'habit', 'h1');
+  fireEvent.click(within(region).getByRole('button', { name: 'Open habit' }));
+  expect(reminderCardAction).toHaveBeenCalledWith(habitCard.id, habitCard.taskId, 'open', undefined, 'habit', 'h1');
+});

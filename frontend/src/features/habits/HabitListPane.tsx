@@ -1,6 +1,6 @@
 import { formatDate, useI18n } from '../../i18n';
 import { useRef, useState } from 'react';
-import { Archive, Check, ChevronDown, Plus, Sparkles } from 'lucide-react';
+import { Archive, Bell, Check, ChevronDown, Plus, Sparkles } from 'lucide-react';
 import { ActionMenu } from '../../components/ActionMenu';
 import type { Habit } from '../../types';
 import type { HabitCheckin } from '../../types/domain';
@@ -150,6 +150,7 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
       ) : habits.map((habit) => {
         const total = checkinDates(checkins, habit.id).size;
         const selected = habit.id === selectedId;
+        const reminderTime = habit.reminderTime?.slice(0, 5) || null;
         return (
           <div key={habit.id} onClick={() => onSelect(habit.id)}
             className={`rounded-2xl border px-3 py-3 space-y-2.5 cursor-pointer transition-colors ${selected ? 'bg-[color:color-mix(in_srgb,var(--accent)_6%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] dark:border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : 'bg-[color:var(--surface)] border-[color:var(--border-hairline)] hover:border-[#DEE0E3] dark:hover:border-[#423F39]'}`}>
@@ -157,7 +158,18 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
               <span className="w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-semibold shrink-0" style={{ backgroundColor: habit.color }}>{habit.name.slice(0, 1)}</span>
               <span className="min-w-0">
                 <span className="block text-14 font-semibold text-[color:var(--text-primary)] truncate">{habit.name}</span>
-                <span className="block text-11 text-[color:var(--text-muted)] tabular-nums">{t('views.habits.streakSummary', { total, streak: habit.streak })}</span>
+                <span className="flex flex-wrap items-center gap-1 text-11 text-[color:var(--text-muted)] tabular-nums">
+                  <span>{t('views.habits.streakSummary', { total, streak: habit.streak })}</span>
+                  {reminderTime && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-0.5 shrink-0">
+                        <Bell className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>{reminderTime}</span>
+                      </span>
+                    </>
+                  )}
+                </span>
               </span>
             </button>
             <div className="grid grid-cols-7 gap-1">

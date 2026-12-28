@@ -149,6 +149,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [requestedHabitId, setRequestedHabitId] = useState<string | null>(null);
+  const clearRequestedHabit = useCallback(() => setRequestedHabitId(null), []);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const [quickAdd, setQuickAdd] = useState<{ request: number; schedule?: DateTimeRangeValue }>({ request: 0 });
   const clearQuickAdd = useCallback(() => setQuickAdd({ request: 0 }), []);
@@ -230,10 +232,15 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
-    const unlisten = onDesktopTaskReminderOpen((taskId) => {
+    const unlisten = onDesktopTaskReminderOpen((taskId, meta) => {
       if (!active) return;
+      if (meta?.entityType === 'habit') {
+        window.location.hash = '/habits';
+        setRequestedHabitId(meta.entityId ?? taskId);
+        return;
+      }
       window.location.hash = '/tasks';
-      setSelectedTaskId(taskId);
+      setSelectedTaskId(meta?.entityId ?? taskId);
     }).catch((error: unknown) => console.error('DailyOS reminder navigation listener failed', error));
     return () => {
       active = false;
@@ -573,6 +580,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       </LazyViewBoundary>}
       {activeTab === 'habits' && <LazyViewBoundary resetKey={activeTab} onRetry={HabitsView.reset}>
         <HabitsView habits={data.allHabits} days={data.habitDays} checkins={data.checkins} now={now}
+          requestedHabitId={requestedHabitId} onConsumeRequestedHabit={clearRequestedHabit}
           onToggleDate={(id, date) => { void data.toggleHabitDate(id, date).catch(report); }}
           onSaveHabit={async (input) => { await data.saveHabit(input); }}
           onSetArchived={(id, archived) => { void data.setHabitArchived(id, archived).catch(report); }}
@@ -1215,6 +1223,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       {!isTauri() && <ReminderLayer onFocus={(taskId) => {
         startFocus(taskId);
         if (!focus.active) focus.start('pomodoro', preferences.defaultPomodoroMin, taskId);
+      }} onOpenHabit={(habitId) => {
+        window.location.hash = '/habits';
+        setRequestedHabitId(habitId);
       }} />}
     </div>
   );

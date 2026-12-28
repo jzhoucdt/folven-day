@@ -53,6 +53,10 @@ class ReminderReceiver : BroadcastReceiver() {
                 .setData(Uri.parse("dailyos://reminder/${Uri.encode(id)}/open")),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val entityType = reminder.optString("entityType").ifBlank { "task" }
+        val completeLabel = context.getString(
+            if (entityType == "habit") R.string.reminder_action_checkin else R.string.reminder_action_complete,
+        )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_dailyos_notification)
             .setContentTitle(reminder.optString("title", context.getString(R.string.reminder_default_title)))
@@ -65,7 +69,7 @@ class ReminderReceiver : BroadcastReceiver() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
             .addAction(
-                0, context.getString(R.string.reminder_action_complete),
+                0, completeLabel,
                 action(context, reminder, NotificationActionReceiver.COMPLETE),
             )
             .addAction(
@@ -87,13 +91,20 @@ class ReminderReceiver : BroadcastReceiver() {
     private fun action(context: Context, reminder: JSONObject, action: String): PendingIntent {
         val id = reminder.getString("id")
         val generation = reminder.optString("generation")
+        val taskId = reminder.optString("taskId", id)
+        val entityType = reminder.optString("entityType").ifBlank { "task" }
+        val entityId = reminder.optString("entityId").ifBlank { taskId }
         val intent = Intent(context, NotificationActionReceiver::class.java)
             .setData(Uri.parse("dailyos://reminder/${Uri.encode(id)}/$action/$generation"))
             .putExtra("action", action)
             .putExtra("id", id)
             .putExtra("generation", generation)
-            .putExtra("taskId", reminder.optString("taskId", id))
+            .putExtra("taskId", taskId)
+            .putExtra("entityType", entityType)
+            .putExtra("entityId", entityId)
             .putExtra("version", reminder.optInt("version"))
+            .putExtra("checkinCount", reminder.optInt("checkinCount"))
+            .putExtra("targetCount", reminder.optInt("targetCount", 1))
             .putExtra("title", reminder.optString("title").takeUnless { reminder.isNull("title") })
             .putExtra("body", reminder.optString("body"))
             .putExtra("note", reminder.optString("note"))

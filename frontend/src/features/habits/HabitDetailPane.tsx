@@ -1,6 +1,6 @@
 import { formatDate, useI18n } from '../../i18n';
 import { useState } from 'react';
-import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Pencil, Trash2, X } from 'lucide-react';
+import { Archive, ArchiveRestore, Bell, ChevronLeft, ChevronRight, Pencil, Trash2, X } from 'lucide-react';
 import type { Habit } from '../../types';
 import type { HabitCheckin } from '../../types/domain';
 import { dayKey } from '../../utils/viewData';
@@ -40,13 +40,26 @@ export function HabitDetailPane({ habit, checkins, now, onToggleDate, onToggleAr
     [t('views.habits.monthRate'), `${stats.rate}%`], [t('views.habits.currentStreak'), formatHabitDays(habit.streak)],
   ];
 
+  const reminderTime = habit.reminderTime?.slice(0, 5) || null;
+
   return (
     <div className="flex flex-col gap-4 p-5">
       <div className="flex items-center gap-3">
         <span className="w-11 h-11 rounded-full flex items-center justify-center text-white text-base font-semibold shrink-0" style={{ backgroundColor: habit.color }}>{habit.name.slice(0, 1)}</span>
         <div className="min-w-0 flex-1">
           <h2 className="text-17 font-semibold text-[color:var(--text-primary)] truncate">{habit.name}</h2>
-          <p className="text-xs text-[color:var(--text-secondary)] truncate">{habit.targetLabel}</p>
+          <p className="text-xs text-[color:var(--text-secondary)] flex items-center gap-1.5 min-w-0">
+            <span className="truncate">{habit.targetLabel}</span>
+            {reminderTime && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 shrink-0 tabular-nums text-[color:var(--text-muted)]">
+                  <Bell className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{reminderTime}</span>
+                </span>
+              </>
+            )}
+          </p>
         </div>
         {onClose && <button type="button" onClick={onClose} aria-label={t('views.habits.closeDetails')} className="p-1.5 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"><X className="w-4 h-4" /></button>}
       </div>
