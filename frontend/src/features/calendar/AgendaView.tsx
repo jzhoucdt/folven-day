@@ -1,6 +1,6 @@
 import { t, useI18n } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, Check, ChevronDown } from 'lucide-react';
+import { Ban, Check, ChevronDown, Plus } from 'lucide-react';
 import { calendarDay, calendarOffset, compareCalendarBlocks, type CalendarBlock } from './calendarData';
 import { TaskPinIndicator } from '../../components/TaskPin';
 import { clockTime } from './timeline';
@@ -18,6 +18,7 @@ interface Props {
   opacityFor: (opacity: number) => number;
   onOpenTask: (id: string) => void;
   onRestoreTask: (id: string) => void;
+  onScheduleTask?: () => void;
 }
 
 type AgendaRow = { block: CalendarBlock; ghost: boolean };
@@ -25,7 +26,7 @@ type AgendaRow = { block: CalendarBlock; ghost: boolean };
 const timeLabel = (block: CalendarBlock) => (block.allDay ? t('calendar.allDay') : `${clockTime(block.range.start)}–${clockTime(block.range.end)}`);
 
 /** Chronological agenda: the past 7 days through the next 30, grouped by date with a timeline rail. */
-export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opacityFor, onOpenTask, onRestoreTask }: Props) {
+export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opacityFor, onOpenTask, onRestoreTask, onScheduleTask }: Props) {
   const { t, locale } = useI18n();
   const todayOffset = calendarOffset(now);
   const todayAnchor = useRef<HTMLElement>(null);
@@ -90,7 +91,19 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
             </div>
             <div className="min-w-0 flex-1 space-y-1.5 pb-5 pt-1">
               {rows.length === 0 && chip.length === 0 ? (
-                <p className="py-1.5 text-xs text-[color:var(--text-muted)]">{t('calendar.agendaEmpty')}</p>
+                <div className="flex flex-wrap items-center gap-2.5 py-1.5">
+                  <p className="text-xs text-[color:var(--text-muted)]">{t('calendar.agendaEmpty')}</p>
+                  {onScheduleTask && (
+                    <button
+                      type="button"
+                      onClick={onScheduleTask}
+                      className="inline-flex items-center gap-1 rounded-full bg-[color:var(--accent)] px-3 py-1 text-xs font-medium text-[color:var(--on-accent)] transition-all hover:opacity-90 active:scale-[0.97]"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{t('calendar.scheduleTask')}</span>
+                    </button>
+                  )}
+                </div>
               ) : rows.map(({ block, ghost }) => {
                 if (ghost) return renderGhost(block);
                 const colors = getBlockTextColors(block.color, opacityFor(block.opacity), isDark);

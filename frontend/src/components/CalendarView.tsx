@@ -74,6 +74,30 @@ const getViewItems = (t: ReturnType<typeof useI18n>['t']): { id: CalendarViewMod
   { id: 'timeline', label: t('calendar.timeline'), shortLabel: t('calendar.timeline') },
 ];
 
+const PRIMARY_VIEW_IDS: readonly CalendarViewMode[] = ['day', 'week', 'month', 'agenda'];
+const MORE_VIEW_IDS: readonly CalendarViewMode[] = ['multiDay', 'multiWeek', 'timeline', 'year'];
+
+export function nextWholeHourRange(day: { dateObj: Date; dateStr: string }, now: Date): DateTimeRangeValue {
+  const startHour = Math.min(23, now.getHours() + 1);
+  const endHour = startHour + 1;
+  let endDate: string | undefined;
+  let endTime = clockTime(endHour * 60);
+  if (endHour === 24) {
+    const nextDay = new Date(day.dateObj);
+    nextDay.setDate(nextDay.getDate() + 1);
+    endDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(nextDay);
+    endTime = '00:00';
+  }
+  return {
+    date: day.dateStr,
+    startTime: clockTime(startHour * 60),
+    endTime,
+    endDate,
+    reminderOffsets: [],
+    rrule: null,
+  };
+}
+
 const SLIDE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 type CompletionUndoState = CompletionUndo & { undo: () => Promise<void> };
@@ -118,9 +142,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   const { byDay, abandonedByDay, tags, preferences } = useCalendarData();
   const [now, setNow] = useState(() => new Date());
   const todayOffset = calendarOffset(now);
-  const [viewMode, setViewMode] = useState<CalendarViewMode>('week');
-  const [multiDayCount, setMultiDayCount] = useState(isMobile ? 4 : 3);
-  const [multiDayDraft, setMultiDayDraft] = useState(isMobile ? '4' : '3');
+  const [viewMode, setViewMode] = useState<CalendarViewMode>(() => (isMobile ? 'multiDay' : 'week'));
+  const [multiDayCount, setMultiDayCount] = useState(3);
+  const [multiDayDraft, setMultiDayDraft] = useState('3');
   const [multiWeekCount, setMultiWeekCount] = useState<2 | 3>(2);
   const [anchorOffset, setAnchorOffset] = useState(() => calendarOffset(new Date()));
   const [selectedMonthDate, setSelectedMonthDate] = useState(() => calendarDay(calendarOffset(new Date()), new Date()).dateStr);
@@ -143,6 +167,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   const [blockOpacity, setBlockOpacity] = useState(Math.round(preferences.weekViewOpacity * 100));
   const colorMode = preferences.weekColorMode;
   const viewMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const newTagInputRef = useRef<HTMLInputElement>(null);
   const ghostPopRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const opacityTimerRef = useRef<number | null>(null);
@@ -389,10 +414,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
     setNewTagInput('');
   };
 
+  const triggerCreateTask = onAddTask ? setQuickCreate : onCreateTask;
+  const openQuickCreateForDay = (day = anchorDay) => {
+    triggerCreateTask(nextWholeHourRange(day, now));
+  };
+
   const {
     hours, folds, setFold, height, yFor, tasks, nowMinute, hourHeight, zoomHeight, defaultHeight, setHourHeight,
     timelineScrollRef, columnsContainerRef, handlers, handleTaskClick, flight, creation, tier, fitMode, toggleFit,
-  } = useCalendarTimeline({ enabled: isTimelineView, isMobile, days: visibleDays, byDay, now, onCreateTask: onAddTask ? setQuickCreate : onCreateTask, onOpenTask, onPage: paginateWindow, onError: setNotice, onSwipeMove: (dx) => dragSlide(timelineSlideRef.current, dx), onSwipeRelease: (paged) => settleSlide(timelineSlideRef.current, paged) });
+  } = useCalendarTimeline({ enabled: isTimelineView, isMobile, days: visibleDays, byDay, now, onCreateTask: triggerCreateTask, onOpenTask, onPage: paginateWindow, onError: setNotice, onSwipeMove: (dx) => dragSlide(timelineSlideRef.current, dx), onSwipeRelease: (paged) => settleSlide(timelineSlideRef.current, paged) });
   const zoomPercent = Math.round(zoomHeight / defaultHeight * 100);
   const approxVisibleHours = Math.max(3, Math.min(24, Math.round(520 / hourHeight)));
   const currentBlockOpacity = (opacity: number) => opacity * blockOpacity / 100 / (preferences.weekViewOpacity || 1);
@@ -583,92 +613,108 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   );
 
   // Reusable Sleek Custom View Switcher Popover (Replaces retro native <select>)
-  const renderViewMenuPopover = () => (
-    <ActionMenu
-      open={viewMenuOpen}
-      onClose={() => setViewMenuOpen(false)}
-      triggerRef={viewMenuTriggerRef}
-      ariaLabel={t('calendar.switchView')}
-      className="absolute right-0 top-10 z-50 w-56 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-1.5 space-y-0.5 animate-fade-in"
-    >
-      <div className="px-2.5 py-1 text-10-5 font-medium text-[color:var(--text-muted)]">
-        {t('calendar.switchView')}
-      </div>
-      {viewItems.map((item) => {
-        const active = viewMode === item.id;
-        return (
-          <div key={item.id}>
-            <button
-              type="button"
-              role="menuitemradio"
-              aria-checked={active}
-              onClick={() => {
-                setViewMode(item.id);
-                if (item.id !== 'multiDay' && item.id !== 'multiWeek') {
-                  setViewMenuOpen(false);
-                }
-              }}
-              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs active:scale-[0.97] transition-all ${
-                active
-                  ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent)] font-semibold'
-                  : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                {item.id === 'agenda' ? (
-                  <List className="w-3.5 h-3.5 opacity-75" />
-                ) : item.id === 'week' || item.id === 'multiDay' ? (
-                  <Columns3 className="w-3.5 h-3.5 opacity-75" />
-                ) : (
-                  <CalendarIcon className="w-3.5 h-3.5 opacity-75" />
-                )}
-                <span>{item.label}</span>
-              </span>
-              {active && <Check className="w-3.5 h-3.5" />}
-            </button>
-
-            {/* Inline Custom Multi-Day Stepper inside Menu when Multi-Day is active */}
-            {item.id === 'multiDay' && active && (
-              <div className="px-2.5 py-2 mt-0.5 mb-1 rounded-xl bg-[color:var(--surface-subtle)] flex items-center justify-between gap-2">
-                <span className="text-11 text-[color:var(--text-secondary)]">
-                  {t('calendar.daysShown')}
-                </span>
-                {renderMultiDayStepper(true)}
-              </div>
+  const renderViewMenuItem = (item: (typeof viewItems)[number]) => {
+    const active = viewMode === item.id;
+    return (
+      <div key={item.id}>
+        <button
+          type="button"
+          role="menuitemradio"
+          aria-checked={active}
+          onClick={() => {
+            setViewMode(item.id);
+            if (item.id !== 'multiDay' && item.id !== 'multiWeek') {
+              setViewMenuOpen(false);
+            }
+          }}
+          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs active:scale-[0.97] transition-all ${
+            active
+              ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent)] font-semibold'
+              : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {item.id === 'agenda' ? (
+              <List className="w-3.5 h-3.5 opacity-75" />
+            ) : item.id === 'week' || item.id === 'multiDay' ? (
+              <Columns3 className="w-3.5 h-3.5 opacity-75" />
+            ) : (
+              <CalendarIcon className="w-3.5 h-3.5 opacity-75" />
             )}
+            <span>{item.label}</span>
+          </span>
+          {active && <Check className="w-3.5 h-3.5" />}
+        </button>
 
-            {/* Inline 2周 / 3周 switcher when Multi-Week is active */}
-            {item.id === 'multiWeek' && active && (
-              <div className="px-2.5 py-1.5 mt-0.5 mb-1 rounded-xl bg-[color:var(--surface-subtle)] flex items-center justify-between">
-                <span className="text-11 text-[color:var(--text-secondary)]">
-                  {t('calendar.weeks')}
-                </span>
-                <div className="inline-flex gap-1">
-                  {([2, 3] as const).map((wk) => (
-                    <button
-                      key={wk}
-                      type="button"
-                      onClick={() => {
-                        setMultiWeekCount(wk);
-                        setViewMenuOpen(false);
-                      }}
-                      className={`px-2 py-0.5 rounded-md text-11 font-medium ${
-                        multiWeekCount === wk
-                          ? 'bg-[color:var(--accent)] text-[color:var(--on-accent)]'
-                          : 'text-[color:var(--text-secondary)]'
-                      }`}
-                    >
-                      {wk}{t('calendar.week')}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+        {/* Inline Custom Multi-Day Stepper inside Menu when Multi-Day is active */}
+        {item.id === 'multiDay' && active && (
+          <div className="px-2.5 py-2 mt-0.5 mb-1 rounded-xl bg-[color:var(--surface-subtle)] flex items-center justify-between gap-2">
+            <span className="text-11 text-[color:var(--text-secondary)]">
+              {t('calendar.daysShown')}
+            </span>
+            {renderMultiDayStepper(true)}
           </div>
-        );
-      })}
-    </ActionMenu>
-  );
+        )}
+
+        {/* Inline 2周 / 3周 switcher when Multi-Week is active */}
+        {item.id === 'multiWeek' && active && (
+          <div className="px-2.5 py-1.5 mt-0.5 mb-1 rounded-xl bg-[color:var(--surface-subtle)] flex items-center justify-between">
+            <span className="text-11 text-[color:var(--text-secondary)]">
+              {t('calendar.weeks')}
+            </span>
+            <div className="inline-flex gap-1">
+              {([2, 3] as const).map((wk) => (
+                <button
+                  key={wk}
+                  type="button"
+                  onClick={() => {
+                    setMultiWeekCount(wk);
+                    setViewMenuOpen(false);
+                  }}
+                  className={`px-2 py-0.5 rounded-md text-11 font-medium ${
+                    multiWeekCount === wk
+                      ? 'bg-[color:var(--accent)] text-[color:var(--on-accent)]'
+                      : 'text-[color:var(--text-secondary)]'
+                  }`}
+                >
+                  {wk}{t('calendar.week')}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderViewMenuPopover = () => {
+    const byId = new Map(viewItems.map((item) => [item.id, item]));
+    const primaryItems = PRIMARY_VIEW_IDS.map((id) => byId.get(id)!);
+    const moreItems = MORE_VIEW_IDS.map((id) => byId.get(id)!);
+    return (
+      <ActionMenu
+        open={viewMenuOpen}
+        onClose={() => setViewMenuOpen(false)}
+        triggerRef={viewMenuTriggerRef}
+        ariaLabel={t('calendar.switchView')}
+        className="absolute right-0 top-10 z-50 w-56 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-1.5 space-y-1 animate-fade-in"
+      >
+        <div role="group" aria-label={t('calendar.primaryViews')} className="space-y-0.5">
+          <div className="px-2.5 py-1 text-10-5 font-medium text-[color:var(--text-muted)]">
+            {t('calendar.primaryViews')}
+          </div>
+          {primaryItems.map(renderViewMenuItem)}
+        </div>
+        <div className="my-1 border-t border-[color:var(--border-hairline)]" />
+        <div role="group" aria-label={t('calendar.moreViews')} className="space-y-0.5">
+          <div className="px-2.5 py-1 text-10-5 font-medium text-[color:var(--text-muted)]">
+            {t('calendar.moreViews')}
+          </div>
+          {moreItems.map(renderViewMenuItem)}
+        </div>
+      </ActionMenu>
+    );
+  };
 
   return (
     <div
@@ -806,6 +852,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {/* Primary Desktop Quick-Create Button */}
+              <button
+                type="button"
+                onClick={() => openQuickCreateForDay()}
+                className="inline-flex items-center gap-1.5 px-[calc(14*var(--u))] py-[calc(7*var(--u))] rounded-full text-13 font-medium bg-[color:var(--accent)] text-[color:var(--on-accent)] shadow-xs hover:opacity-90 active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-[calc(15*var(--u))] h-[calc(15*var(--u))]" aria-hidden="true" />
+                <span>{t('calendar.newEvent')}</span>
+              </button>
+
               {/* Palette & Tag Colors Button */}
               <button
                 type="button"
@@ -1039,45 +1095,59 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
           )}
 
           {/* One-Click Curated Palette Themes */}
-          <div className="pt-2.5 border-t border-[color:var(--border-hairline)] flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-[color:var(--text-secondary)] whitespace-nowrap">
-              {t('calendar.recommendedColors')}
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {CALENDAR_COLOR_THEMES.map((theme) => {
-                const palette = tagList.map((tag, index) => [tag, theme.tagColors[tag] ?? theme.preview[index % theme.preview.length]!] as const);
-                const isActive = palette.length
-                  ? palette.every(([tag, color]) => tagColors[tag]?.toLowerCase() === color.toLowerCase())
-                  : theme.id === 'morandi';
-                return (
-                  <button
-                    key={theme.id}
-                    type="button"
-                    aria-pressed={isActive}
-                    disabled={palette.length === 0}
-                    onClick={() => {
-                      palette.forEach(([tag, color]) => onUpdateTagColor(tag, color));
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-11-5 font-medium border transition-all ${
-                      isActive
-                        ? 'bg-[color:var(--surface)] border-[color:var(--accent)] text-[color:var(--text-primary)] shadow-xs'
-                        : 'bg-[color:var(--canvas)] border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:border-[color:var(--border-strong)]'
-                    }`}
-                  >
-                    <span className="flex items-center -space-x-1">
-                      {theme.preview.slice(0, 4).map((c) => (
-                        <span
-                          key={c}
-                          className="w-2.5 h-2.5 rounded-full ring-1 ring-[color:var(--surface)]"
-                          style={{ backgroundColor: swatchColor(c) }}
-                        />
-                      ))}
-                    </span>
-                    <span>{theme.name}</span>
-                  </button>
-                );
-              })}
+          <div className="pt-2.5 border-t border-[color:var(--border-hairline)] space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-[color:var(--text-secondary)] whitespace-nowrap">
+                {t('calendar.recommendedColors')}
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {CALENDAR_COLOR_THEMES.map((theme) => {
+                  const palette = tagList.map((tag, index) => [tag, theme.tagColors[tag] ?? theme.preview[index % theme.preview.length]!] as const);
+                  const isActive = palette.length
+                    ? palette.every(([tag, color]) => tagColors[tag]?.toLowerCase() === color.toLowerCase())
+                    : theme.id === 'morandi';
+                  return (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      disabled={palette.length === 0}
+                      onClick={() => {
+                        palette.forEach(([tag, color]) => onUpdateTagColor(tag, color));
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-11-5 font-medium border transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+                        isActive
+                          ? 'bg-[color:var(--surface)] border-[color:var(--accent)] text-[color:var(--text-primary)] shadow-xs'
+                          : 'bg-[color:var(--canvas)] border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:border-[color:var(--border-strong)]'
+                      }`}
+                    >
+                      <span className="flex items-center -space-x-1">
+                        {theme.preview.slice(0, 4).map((c) => (
+                          <span
+                            key={c}
+                            className="w-2.5 h-2.5 rounded-full ring-1 ring-[color:var(--surface)]"
+                            style={{ backgroundColor: swatchColor(c) }}
+                          />
+                        ))}
+                      </span>
+                      <span>{theme.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+            {tagList.length === 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-11-5 text-[color:var(--text-muted)]">
+                <span>{t('calendar.createTagToUnlockThemes')}</span>
+                <button
+                  type="button"
+                  onClick={() => newTagInputRef.current?.focus()}
+                  className="inline-flex items-center rounded-lg border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-2 py-0.5 text-11-5 font-medium text-[color:var(--accent)] transition-colors hover:border-[color:var(--accent)] active:scale-[0.97]"
+                >
+                  {t('calendar.createTag')}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Tag-to-Color Rules */}
@@ -1133,6 +1203,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 <FormField label={newTagLabel} srOnly>
                   {(fieldId) => (
                     <input
+                      ref={newTagInputRef}
                       id={fieldId}
                       type="text"
                       value={newTagInput}
@@ -1372,10 +1443,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
       {/* ==================== 3. AGENDA & TIMELINE (GANTT) VIEWS ==================== */}
       {viewMode === 'agenda' && (
-        <AgendaView byDay={byDay} abandonedByDay={abandonedByDay} now={now} isDark={isDark} isMobile={isMobile} opacityFor={currentBlockOpacity} onOpenTask={onOpenTask} onRestoreTask={restoreTask} />
+        <AgendaView byDay={byDay} abandonedByDay={abandonedByDay} now={now} isDark={isDark} isMobile={isMobile} opacityFor={currentBlockOpacity} onOpenTask={onOpenTask} onRestoreTask={restoreTask} onScheduleTask={() => openQuickCreateForDay(calendarDay(todayOffset, now))} />
       )}
       {viewMode === 'timeline' && (
-        <TimelineGanttView anchorOffset={anchorOffset} byDay={byDay} now={now} isDark={isDark} isMobile={isMobile} opacityFor={currentBlockOpacity} onOpenTask={onOpenTask} onShift={(days) => setAnchorOffset((current) => current + days)} onToday={jumpToToday} />
+        <TimelineGanttView anchorOffset={anchorOffset} byDay={byDay} now={now} isDark={isDark} isMobile={isMobile} opacityFor={currentBlockOpacity} onOpenTask={onOpenTask} onShift={(days) => setAnchorOffset((current) => current + days)} onToday={jumpToToday} onScheduleTask={() => openQuickCreateForDay(anchorDay)} />
       )}
 
       {/* ==================== 4. TIMELINE VIEWS (EDGE-TO-EDGE ON MOBILE, FULL FIT ALL 7 DAYS!) ==================== */}
