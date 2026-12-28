@@ -457,3 +457,46 @@ it.each([
     localStorage.removeItem(avatarKey);
   }
 });
+
+describe('desktop icon rail scrollability and stacking', () => {
+  it('makes main navigation scrollable, pins the footer, keeps SuiteSwitcher outside nav, and raises rail to z-[45]', async () => {
+    await renderWorkspace('tasks', 768, 'en-US');
+
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(nav.classList.contains('min-h-0')).toBe(true);
+    expect(nav.classList.contains('flex-1')).toBe(true);
+    expect(nav.classList.contains('overflow-y-auto')).toBe(true);
+    expect(nav.classList.contains('overflow-x-hidden')).toBe(true);
+    expect(within(nav).getByRole('button', { name: 'Settings' })).toBeTruthy();
+
+    const navWrapper = nav.parentElement!;
+    expect(navWrapper.classList.contains('min-h-0')).toBe(true);
+    expect(navWrapper.classList.contains('flex-1')).toBe(true);
+
+    const rail = navWrapper.parentElement!;
+    expect(rail.tagName).toBe('ASIDE');
+    expect(rail.classList.contains('z-[45]')).toBe(true);
+    expect(rail.classList.contains('z-30')).toBe(false);
+    expect(rail.classList.contains('overflow-hidden')).toBe(false);
+    expect(rail.classList.contains('overflow-x-hidden')).toBe(false);
+    expect(rail.classList.contains('w-[62px]')).toBe(true);
+
+    const suiteSwitcher = navWrapper.querySelector('.suite-switcher');
+    expect(suiteSwitcher).not.toBeNull();
+    expect(nav.contains(suiteSwitcher)).toBe(false);
+
+    const profileButton = screen.getByRole('button', { name: 'Open profile settings' });
+    const collapseButton = screen.getByRole('button', { name: 'Collapse lists' });
+    const footer = collapseButton.parentElement!;
+    expect(footer.parentElement).toBe(rail);
+    expect(footer.classList.contains('shrink-0')).toBe(true);
+    expect(footer.contains(profileButton)).toBe(true);
+
+    fireEvent.click(profileButton);
+    const popoverBackdrop = footer.querySelector('.fixed.inset-0.z-40');
+    const popoverPanel = footer.querySelector('.absolute.bottom-0.left-\\[52px\\].z-50');
+    expect(popoverBackdrop).not.toBeNull();
+    expect(popoverPanel).not.toBeNull();
+  });
+});
+
