@@ -108,6 +108,26 @@ async def test_exclusions_are_byte_for_byte_unchanged(options):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path,extra", [
+    ("/api/v1/calendar/feed/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.ics", [(b"cache-control", b"no-cache")]),
+    ("/api/v1/calendar/export.ics", [(b"cache-control", b"no-store")]),
+    ("/prefix/api/v1/calendar/export.ics", [(b"cache-control", b"no-store")]),
+])
+async def test_calendar_ics_routes_compress_while_preserving_cache_control(path, extra):
+    root_path = "/prefix" if path.startswith("/prefix/") else ""
+    headers, encoded, _ = await _response(
+        path=path,
+        root_path=root_path,
+        media=b"text/calendar; charset=utf-8",
+        extra=extra,
+    )
+    assert gzip.decompress(encoded) == BODY
+    assert (b"content-encoding", b"gzip") in headers
+    assert (b"vary", b"Accept-Encoding") in headers
+    assert extra[0] in headers
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["websocket", "lifespan"])
 async def test_non_http_passthrough(kind):
     scope = {"type": kind}

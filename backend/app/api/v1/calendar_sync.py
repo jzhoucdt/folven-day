@@ -2,17 +2,22 @@ import asyncio
 import logging
 import re
 import secrets
+from collections import deque
 from dataclasses import asdict
 from datetime import UTC, datetime
+from email.utils import format_datetime, parsedate_to_datetime
 from hashlib import sha256
 from itertools import batched
+from math import ceil
+from time import monotonic
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
-from sqlalchemy import or_, select, update
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.security import as_utc
 from app.db.models import CalendarFeedToken, Task, User
 from app.db.session import get_session
 from app.services.ical_service import parse_vcalendar, tasks_to_vcalendar
@@ -22,6 +27,127 @@ router = APIRouter(prefix="/calendar", tags=["calendar"])
 MAX_ICS_BYTES = 5 * 1024 * 1024
 FEED_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 FEED_PATH_PREFIX = "/api/v1/calendar/feed/"
+FEED_TOKEN_RATE_LIMIT = 30
+FEED_INVALID_IP_RATE_LIMIT = 20
+FEED_RATE_WINDOW_SECONDS = 60
+_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+class CalendarFeedRateLimiter:
+    """In-process sliding-window rate limiter keyed by hashed token or client IP."""
+
+    def __init__(
+        self,
+        *,
+        token_limit: int = FEED_TOKEN_RATE_LIMIT,
+        invalid_ip_limit: int = FEED_INVALID_IP_RATE_LIMIT,
+        window_seconds: int = FEED_RATE_WINDOW_SECONDS,
+    ) -> None:
+        self._token_limit = token_limit
+        self._invalid_ip_limit = invalid_ip_limit
+        self._window_seconds = window_seconds
+        self._buckets: dict[tuple[str, str], deque[float]] = {}
+        self._next_cleanup = 0.0
+
+    def _discard_expired(self, bucket: deque[float], now: float) -> None:
+        while bucket and bucket[0] + self._window_seconds <= now:
+            bucket.popleft()
+
+    def _cleanup(self, now: float) -> None:
+        if now < self._next_cleanup:
+            return
+        for key, bucket in list(self._buckets.items()):
+            self._discard_expired(bucket, now)
+            if not bucket:
+                del self._buckets[key]
+        self._next_cleanup = now + 60
+
+    def _raise_if_limited(self, bucket: deque[float], limit: int, now: float) -> None:
+        self._discard_expired(bucket, now)
+        if len(bucket) >= limit:
+            retry = max(1, ceil(bucket[0] + self._window_seconds - now))
+            raise HTTPException(
+                429,
+                "Too many calendar feed requests",
+                headers={"Retry-After": str(retry)},
+            )
+
+    def check_token(self, token_hash: str) -> None:
+        now = monotonic()
+        self._cleanup(now)
+        bucket = self._buckets.get(("token", token_hash))
+        if bucket is not None:
+            self._raise_if_limited(bucket, self._token_limit, now)
+
+    def consume_token(self, token_hash: str) -> None:
+        self._consume(("token", token_hash), self._token_limit)
+
+    def consume_invalid_ip(self, ip: str) -> None:
+        self._consume(("invalid_ip", ip), self._invalid_ip_limit)
+
+    def _consume(self, key: tuple[str, str], limit: int) -> None:
+        now = monotonic()
+        self._cleanup(now)
+        bucket = self._buckets.get(key)
+        if bucket is None:
+            bucket = deque()
+            self._buckets[key] = bucket
+        self._raise_if_limited(bucket, limit, now)
+        bucket.append(now)
+
+
+def _get_feed_limiter(request: Request) -> CalendarFeedRateLimiter:
+    limiter = getattr(request.app.state, "calendar_feed_limiter", None)
+    if limiter is None:
+        limiter = CalendarFeedRateLimiter()
+        request.app.state.calendar_feed_limiter = limiter
+    return limiter
+
+
+def _normalize_etag(tag: str) -> str:
+    cleaned = tag.strip()
+    if cleaned == "*":
+        return cleaned
+    if cleaned.startswith("W/"):
+        cleaned = cleaned[2:].strip()
+    if len(cleaned) >= 2 and cleaned.startswith('"') and cleaned.endswith('"'):
+        inner = cleaned[1:-1]
+        for suffix in ("--gzip", "-gzip"):
+            if inner.endswith(suffix):
+                inner = inner[: -len(suffix)]
+                break
+        return f'"{inner}"'
+    return cleaned
+
+
+def _if_none_match_matches(header_value: str, etag: str) -> bool:
+    for raw_tag in header_value.split(","):
+        if not raw_tag.strip():
+            continue
+        normalized = _normalize_etag(raw_tag)
+        if normalized == "*" or normalized == etag:
+            return True
+    return False
+
+
+def _parse_http_datetime(value: str) -> datetime | None:
+    try:
+        parsed = parsedate_to_datetime(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if parsed is None:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+async def _calendar_last_modified(db: AsyncSession, user_id: UUID) -> datetime:
+    max_updated, max_deleted = (await db.execute(
+        select(func.max(Task.updated_at), func.max(Task.deleted_at))
+        .where(Task.user_id == user_id)
+    )).one()
+    candidates = [as_utc(ts) for ts in (max_updated, max_deleted) if ts is not None]
+    latest = max(candidates) if candidates else _EPOCH_UTC
+    return latest.replace(microsecond=0)
 
 
 def _redact_feed_access_log(record: logging.LogRecord) -> bool:
@@ -116,20 +242,54 @@ async def import_ics(
     return {"created": created, "updated": updated, "skipped": result.skipped, "warnings": result.warnings}
 
 
-async def _calendar_response(db: AsyncSession, user_id: UUID, headers: dict[str, str]) -> Response:
+async def _calendar_response(
+    request: Request, db: AsyncSession, user_id: UUID, headers: dict[str, str],
+) -> Response:
     tasks = (await db.scalars(
         select(Task).where(Task.user_id == user_id, Task.deleted_at.is_(None))
         .order_by(Task.created_at, Task.id)
     )).all()
+    last_modified = await _calendar_last_modified(db, user_id)
     calendar = await asyncio.to_thread(tasks_to_vcalendar, tasks)
-    return Response(calendar, media_type="text/calendar; charset=utf-8", headers=headers)
+    etag = f'"{sha256(calendar).hexdigest()}"'
+    last_modified_header = format_datetime(last_modified, usegmt=True)
+
+    response_headers = {
+        **headers,
+        "ETag": etag,
+        "Last-Modified": last_modified_header,
+        "Vary": "Accept-Encoding",
+    }
+
+    if_none_match = request.headers.get("if-none-match")
+    not_modified = False
+    if if_none_match is not None and if_none_match.strip():
+        not_modified = _if_none_match_matches(if_none_match, etag)
+    elif (if_modified_since := request.headers.get("if-modified-since")):
+        parsed_ims = _parse_http_datetime(if_modified_since)
+        if parsed_ims is not None and last_modified <= parsed_ims:
+            not_modified = True
+
+    if not_modified:
+        not_modified_headers = {
+            "ETag": etag,
+            "Last-Modified": last_modified_header,
+            "Vary": "Accept-Encoding",
+        }
+        if "Cache-Control" in headers:
+            not_modified_headers["Cache-Control"] = headers["Cache-Control"]
+        return Response(status_code=304, headers=not_modified_headers)
+
+    return Response(calendar, media_type="text/calendar; charset=utf-8", headers=response_headers)
 
 
 @router.get("/export.ics")
 async def export_ics(
-    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_session),
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
 ):
-    return await _calendar_response(db, user.id, {
+    return await _calendar_response(request, db, user.id, {
         "Content-Disposition": 'attachment; filename="dailyos.ics"',
         "Cache-Control": "no-store",
     })
@@ -145,11 +305,14 @@ def _token_timestamp(value: datetime | None) -> str | None:
 
 @router.get("/feed-token")
 async def get_feed_token_status(
-    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_session),
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
 ):
     created_at = await db.scalar(select(CalendarFeedToken.created_at).where(
         CalendarFeedToken.user_id == user.id, CalendarFeedToken.revoked_at.is_(None),
     ))
+    response.headers["Cache-Control"] = "no-store"
     return {"active": created_at is not None, "created_at": _token_timestamp(created_at)}
 
 
@@ -188,18 +351,25 @@ async def revoke_feed_token(
 
 
 @router.get("/feed/{token}.ics")
-async def read_feed(token: str, db: AsyncSession = Depends(get_session)):
+async def read_feed(token: str, request: Request, db: AsyncSession = Depends(get_session)):
+    limiter = _get_feed_limiter(request)
+    client_ip = request.client.host if request.client else ""
     if FEED_TOKEN_PATTERN.fullmatch(token) is None:
+        limiter.consume_invalid_ip(client_ip)
         raise HTTPException(404, "Calendar feed not found")
+    token_hash = _hash_token(token)
+    limiter.check_token(token_hash)
     user_id = await db.scalar(
         select(CalendarFeedToken.user_id)
         .join(User, CalendarFeedToken.user_id == User.id)
         .where(
-            CalendarFeedToken.token_hash == _hash_token(token),
+            CalendarFeedToken.token_hash == token_hash,
             CalendarFeedToken.revoked_at.is_(None),
             User.is_active.is_(True),
         )
     )
     if user_id is None:
+        limiter.consume_invalid_ip(client_ip)
         raise HTTPException(404, "Calendar feed not found")
-    return await _calendar_response(db, user_id, {"Cache-Control": "no-cache"})
+    limiter.consume_token(token_hash)
+    return await _calendar_response(request, db, user_id, {"Cache-Control": "no-cache"})

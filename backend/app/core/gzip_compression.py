@@ -7,8 +7,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 _MINIMUM_SIZE = 500
 _SENSITIVE_PREFIXES = (
     "/api/v1/auth", "/api/v1/oauth", "/oauth", "/mcp/oauth",
-    "/api/v1/admin", "/api/v1/calendar/feed",
+    "/api/v1/admin", "/api/v1/calendar/feed-token",
 )
+_NO_STORE_COMPRESSIBLE_PATHS = ("/api/v1/calendar/export.ics",)
 _EXCLUDED_HEADERS = {
     b"content-encoding", b"content-range", b"transfer-encoding", b"set-cookie",
     b"authorization", b"www-authenticate",
@@ -36,11 +37,12 @@ def _accepts_gzip(scope: Scope) -> bool:
     return accepted
 
 
-def _eligible(start: Message) -> bool:
+def _eligible(start: Message, *, allow_no_store: bool = False) -> bool:
     if start["status"] < 200 or start["status"] in (204, 205, 206, 304):
         return False
     media_type = b""
     fixed_length = False
+    blocked_cache = (b"private", b"no-transform") if allow_no_store else (b"private", b"no-store", b"no-transform")
     for name, value in start.get("headers", ()):
         name = name.lower()
         if name in _EXCLUDED_HEADERS:
@@ -50,7 +52,7 @@ def _eligible(start: Message) -> bool:
         if name == b"x-accel-buffering" and value.strip().lower() == b"no":
             return False
         if name == b"cache-control" and any(
-            directive.partition(b"=")[0].strip().lower() in (b"private", b"no-store", b"no-transform")
+            directive.partition(b"=")[0].strip().lower() in blocked_cache
             for directive in value.split(b",")
         ):
             return False
@@ -92,8 +94,9 @@ class SelectiveGZipMiddleware:
     Skip non-HTTP, HEAD, 1xx/204/205/206/304, ranges, SSE, missing Content-Length,
     Transfer-Encoding, X-Accel-Buffering: no and any existing Content-Encoding.
     Only hold the start event until the first body; never queue streaming chunks.
-    Exclude auth, OAuth, admin and calendar feed routes, and responses with
-    Set-Cookie, Authorization, WWW-Authenticate or private/no-store/no-transform.
+    Exclude auth, OAuth, admin and calendar feed-token routes, and responses with
+    Set-Cookie, Authorization, WWW-Authenticate or private/no-store/no-transform
+    (except /api/v1/calendar/export.ics which keeps Cache-Control: no-store).
     Request Authorization alone is fine: task and sync responses remain eligible.
     """
 
@@ -106,15 +109,17 @@ class SelectiveGZipMiddleware:
             return
         path = scope["path"]
         root = scope.get("root_path", "")
-        if path.startswith(_SENSITIVE_PREFIXES) or path.removeprefix(root).startswith(_SENSITIVE_PREFIXES):
+        rel_path = path.removeprefix(root)
+        if path.startswith(_SENSITIVE_PREFIXES) or rel_path.startswith(_SENSITIVE_PREFIXES):
             await self.app(scope, receive, send)
             return
+        allow_no_store = path in _NO_STORE_COMPRESSIBLE_PATHS or rel_path in _NO_STORE_COMPRESSIBLE_PATHS
 
         pending: Message | None = None
 
         async def send_response(message: Message) -> None:
             nonlocal pending
-            if message["type"] == "http.response.start" and _eligible(message):
+            if message["type"] == "http.response.start" and _eligible(message, allow_no_store=allow_no_store):
                 pending = message
                 return
             if pending is not None:
