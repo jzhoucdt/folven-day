@@ -1,4 +1,5 @@
 import './polyfills';
+import './lib/focusModality';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MotionConfig } from 'motion/react';

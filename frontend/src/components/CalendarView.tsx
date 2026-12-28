@@ -38,6 +38,7 @@ import {
 import { describeError, updatePreferences, upsertEntity } from '../runtime';
 import type { WeekColorMode } from '../types/domain';
 import type { CustomList, Task } from '../types';
+import { ActionMenu } from './ActionMenu';
 import { CalendarQuickCreate } from './CalendarQuickCreate';
 import { FormField } from './ui/FormField';
 import { TaskPinIndicator } from './TaskPin';
@@ -141,7 +142,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   const [newTagHex, setNewTagHex] = useState<string>(morandiColors.slateTeal);
   const [blockOpacity, setBlockOpacity] = useState(Math.round(preferences.weekViewOpacity * 100));
   const colorMode = preferences.weekColorMode;
-  const viewMenuRef = useRef<HTMLDivElement | null>(null);
+  const viewMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const ghostPopRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const opacityTimerRef = useRef<number | null>(null);
@@ -199,22 +200,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   useEffect(() => {
     setBlockOpacity(Math.round(preferences.weekViewOpacity * 100));
   }, [preferences.weekViewOpacity]);
-
-  useEffect(() => {
-    if (!viewMenuOpen) return;
-    const handleOutside = (event: PointerEvent) => {
-      if (!viewMenuRef.current?.contains(event.target as Node)) setViewMenuOpen(false);
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setViewMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', handleOutside);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('pointerdown', handleOutside);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [viewMenuOpen]);
 
   useEffect(() => { setGhostPop(null); }, [viewMode, anchorOffset]);
 
@@ -573,7 +558,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                 commitMultiDayCount(multiDayCount - 1);
               }
             }}
-            className="w-6 text-center bg-transparent text-xs font-mono-num font-semibold text-[color:var(--text-primary)] focus:outline-none"
+            className="w-6 text-center bg-transparent text-xs font-mono-num font-semibold text-[color:var(--text-primary)] fv-focus-ring rounded"
           />
           <span className="text-11 text-[color:var(--text-secondary)] pr-0.5">
             {t('calendar.days')}
@@ -599,9 +584,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
   // Reusable Sleek Custom View Switcher Popover (Replaces retro native <select>)
   const renderViewMenuPopover = () => (
-    <div
+    <ActionMenu
+      open={viewMenuOpen}
+      onClose={() => setViewMenuOpen(false)}
+      triggerRef={viewMenuTriggerRef}
+      ariaLabel={t('calendar.switchView')}
       className="absolute right-0 top-10 z-50 w-56 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-1.5 space-y-0.5 animate-fade-in"
-      role="menu"
     >
       <div className="px-2.5 py-1 text-10-5 font-medium text-[color:var(--text-muted)]">
         {t('calendar.switchView')}
@@ -612,7 +600,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
           <div key={item.id}>
             <button
               type="button"
-              role="menuitem"
+              role="menuitemradio"
+              aria-checked={active}
               onClick={() => {
                 setViewMode(item.id);
                 if (item.id !== 'multiDay' && item.id !== 'multiWeek') {
@@ -678,7 +667,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
           </div>
         );
       })}
-    </div>
+    </ActionMenu>
   );
 
   return (
@@ -719,9 +708,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               </div>
             )}
 
-            <div className="relative" ref={viewMenuRef}>
+            <div className="relative">
               <button
                 type="button"
+                ref={viewMenuTriggerRef}
+                aria-haspopup="menu"
+                aria-expanded={viewMenuOpen}
                 onClick={() => {
                   setViewMenuOpen((v) => !v);
                   setShowStylePanel(false);
@@ -829,9 +821,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
               </button>
 
               {/* Desktop Sleek Custom Dropdown Menu */}
-              <div className="relative" ref={viewMenuRef}>
+              <div className="relative">
                 <button
                   type="button"
+                  ref={viewMenuTriggerRef}
+                aria-haspopup="menu"
+                  aria-expanded={viewMenuOpen}
                   onClick={() => setViewMenuOpen((v) => !v)}
                   className="inline-flex items-center gap-1.5 px-[calc(13*var(--u))] py-[calc(7*var(--u))] rounded-xl text-13 font-medium bg-[color:var(--surface-subtle)] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] hover:border-[color:var(--accent)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
                 >
@@ -1143,7 +1138,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                       value={newTagInput}
                       onChange={(e) => setNewTagInput(e.target.value)}
                       placeholder={newTagLabel}
-                      className="w-18 bg-transparent text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none"
+                      className="w-18 bg-transparent text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded"
                     />
                   )}
                 </FormField>
@@ -1623,7 +1618,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                 }}
                                 onPointerDown={(event) => event.stopPropagation()}
                                 onClick={() => onOpenTask(tb.task.id)}
-                                className={`group absolute z-10 overflow-hidden select-none cursor-pointer opacity-70 hover:opacity-95 focus-visible:opacity-100 transition-opacity border border-dashed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] ${
+                                className={`group absolute z-10 overflow-hidden select-none cursor-pointer opacity-70 hover:opacity-95 focus-visible:opacity-100 transition-opacity border border-dashed fv-focus-ring ${
                                   isDenseCol
                                     ? 'rounded-[calc(6*var(--u))] px-1 py-0.5'
                                     : hasOverlap
@@ -1713,7 +1708,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                                     onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
                                     onKeyUp={(event) => event.stopPropagation()}
                                     onClick={(event) => { event.stopPropagation(); void toggleCardTask(tb.task.id, !completed); }}
-                                    className="calendar-event-complete cursor-pointer before:absolute before:-inset-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)]"
+                                    className="calendar-event-complete cursor-pointer before:absolute before:-inset-1 before:content-[''] fv-focus-ring"
                                   >
                                     {completed && <Check className="size-2.5" strokeWidth={3.2} aria-hidden="true" />}
                                   </button>
@@ -1772,7 +1767,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
                     data-fold-control
                     aria-expanded={!band.folded}
                     onClick={() => setFold(band)}
-                    className="fv-target-24 absolute inset-x-0 z-[9] flex items-center justify-center gap-1.5 leading-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)]"
+                    className="fv-target-24 absolute inset-x-0 z-[9] flex items-center justify-center gap-1.5 leading-none fv-focus-ring fv-focus-ring-inset"
                     data-hit-align={band.top === 0 ? 'start' : height - band.top - foldBarHeight < 3 ? 'end' : undefined}
                     style={{ top: band.top, height: foldBarHeight }}
                   >

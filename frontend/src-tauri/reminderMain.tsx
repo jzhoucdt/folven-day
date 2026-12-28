@@ -1,5 +1,6 @@
 import './nativeFetch';
 import './nativeEvents';
+import '../src/lib/focusModality';
 import '../src/workspace.css';
 import { createRoot } from 'react-dom/client';
 import { DesktopReminderApp } from '../src/features/reminder/DesktopReminderApp';

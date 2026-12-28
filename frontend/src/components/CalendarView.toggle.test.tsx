@@ -80,7 +80,7 @@ describe('CalendarView timeline cards', () => {
       const menu = [...container.querySelectorAll('button')].find((item) => item.textContent?.trim() === 'Week view');
       expect(menu).toBeTruthy();
       await act(async () => { menu!.click(); });
-      const option = [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      const option = [...container.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
         .find((item) => item.textContent?.trim() === layout);
       expect(option).toBeTruthy();
       await act(async () => { option!.click(); });

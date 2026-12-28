@@ -1,8 +1,9 @@
-﻿import { t, useI18n, type MessageKey } from './i18n';
+import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
 import { ArrowDown, ArrowUp, Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
+import { ActionMenu } from './components/ActionMenu';
 import { AddTagDialog } from './components/AddTagDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HalfSheet } from './components/HalfSheet';
@@ -162,9 +163,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const [deletingTag, setDeletingTag] = useState<{ id: string; label: string; count: number } | null>(null);
   const [projectDialog, setProjectDialog] = useState<{ id?: string } | null>(null);
   const [projectMenu, setProjectMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const projectMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const tagMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const profileBackdrop = useBackdropDismiss(profileMenuOpen, () => setProfileMenuOpen(false));
-  const projectBackdrop = useBackdropDismiss(Boolean(projectMenu), () => setProjectMenu(null));
-  const tagBackdrop = useBackdropDismiss(Boolean(tagMenu), () => setTagMenu(null));
   const [deletingProject, setDeletingProject] = useState<{ id: string; name: string; count: number } | null>(null);
   const [drag, setDrag] = useState<{ kind: 'project' | 'tag'; id: string; live?: string[] } | null>(null);
   const data = useWorkspaceData(now);
@@ -678,7 +679,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       onClick={() => setActiveTab(item.id)}
                       title={t(item.labelKey)}
                       aria-label={t(item.labelKey)}
-                      aria-current={active ? 'page' : undefined} className={`relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)] active:scale-[0.97] transition-all ${
+                      aria-current={active ? 'page' : undefined} className={`relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center fv-focus-ring fv-focus-ring-inset active:scale-[0.97] transition-all ${
                         active
                           ? 'bg-[color:var(--surface)] text-[color:var(--accent)] shadow-xs'
                           : 'text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[#F5F6F8]/60 dark:hover:bg-[#17181B]/60'
@@ -780,7 +781,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                                 onChange={(e) => setDraftUserName(e.target.value)}
                                 maxLength={12}
                                 placeholder={t('app.profile.namePlaceholder')}
-                                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-xs text-[color:var(--text-primary)] focus:outline-none focus:border-[color:var(--accent)]"
+                                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-xs text-[color:var(--text-primary)] fv-focus-ring focus:border-[color:var(--accent)]"
                               />
                               <IconButton
                                 type="submit"
@@ -805,7 +806,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                 onClick={() => setSidebarOpen((v) => !v)}
                 title={sidebarOpen ? t('app.sidebar.collapse') : t('app.sidebar.expand')}
                 aria-label={sidebarOpen ? t('app.sidebar.collapse') : t('app.sidebar.expand')}
-                className="relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] before:absolute before:inset-[3px] before:rounded-[10px] before:transition-colors hover:before:bg-[#F5F6F8]/60 dark:hover:before:bg-[#17181B]/60 [&>svg]:relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--accent)] active:scale-[0.97] transition-all"
+                className="relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] before:absolute before:inset-[3px] before:rounded-[10px] before:transition-colors hover:before:bg-[#F5F6F8]/60 dark:hover:before:bg-[#17181B]/60 [&>svg]:relative fv-focus-ring fv-focus-ring-inset active:scale-[0.97] transition-all"
               >
                 {sidebarOpen ? (
                   <PanelLeftClose className="w-[20px] h-[20px]" />
@@ -907,7 +908,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                           setActiveList(item.id);
                           setActiveTab('tasks');
                         }}
-                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors ${
+                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 fv-focus-ring transition-colors ${
                           active
                             ? 'bg-[color:var(--surface)] text-[color:var(--text-primary)] font-medium shadow-xs'
                             : 'text-[#585C66] dark:text-[#B4B0A8] hover:bg-[#ECEEF1]/70 dark:hover:bg-[#242320]'
@@ -952,14 +953,14 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                     return (
                       <div key={list.id} ref={sidebarFlip.ref(`p:${list.id}`)} className={`group relative rounded-xl transition-[opacity,scale,box-shadow,background-color] duration-150 ${dropHighlight('project', list.id)}`}
                         {...dragProps('project', list.id, baseProjectIds, commitProjectOrder)}
-                        onContextMenu={(event) => { event.preventDefault(); setProjectMenu({ id: list.id, x: event.clientX, y: event.clientY }); }}>
+                        onContextMenu={(event) => { event.preventDefault(); projectMenuTriggerRef.current = (event.target instanceof Element ? event.target.closest('button') : null) ?? event.currentTarget.querySelector('button'); setProjectMenu({ id: list.id, x: event.clientX, y: event.clientY }); }}>
                       <button
                         type="button"
                         onClick={() => {
                           setActiveList(list.id);
                           setActiveTab('tasks');
                         }}
-                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors ${
+                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 fv-focus-ring transition-colors ${
                           active
                             ? 'bg-[color:var(--surface)] text-[color:var(--text-primary)] font-medium shadow-xs'
                             : 'text-[#585C66] dark:text-[#B4B0A8] hover:bg-[#ECEEF1]/70 dark:hover:bg-[#242320]'
@@ -976,9 +977,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                           {count}
                         </span>
                       </button>
-                      <button type="button" aria-label={t('app.lists.manage', { name: list.name })} aria-haspopup="menu"
-                        onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); setProjectMenu({ id: list.id, x: rect.left, y: rect.bottom + 4 }); }}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-all">
+                      <button type="button" aria-label={t('app.lists.manage', { name: list.name })} aria-haspopup="menu" aria-expanded={projectMenu?.id === list.id}
+                        onClick={(event) => { event.stopPropagation(); projectMenuTriggerRef.current = event.currentTarget; const rect = event.currentTarget.getBoundingClientRect(); setProjectMenu({ id: list.id, x: rect.left, y: rect.bottom + 4 }); }}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-focus-ring transition-all">
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
                       </div>
@@ -1000,11 +1001,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                     return (
                       <div key={tag.id} ref={sidebarFlip.ref(`t:${tag.id}`)} className={`group relative rounded-xl transition-[opacity,scale,box-shadow,background-color] duration-150 ${dropHighlight('tag', tag.id)}`}
                         {...dragProps('tag', tag.id, baseTagIds, commitTagOrder)}
-                        onContextMenu={(event) => { event.preventDefault(); setTagMenu({ id: tag.id, x: event.clientX, y: event.clientY }); }}>
+                        onContextMenu={(event) => { event.preventDefault(); tagMenuTriggerRef.current = (event.target instanceof Element ? event.target.closest('button') : null) ?? event.currentTarget.querySelector('button'); setTagMenu({ id: tag.id, x: event.clientX, y: event.clientY }); }}>
                       <button
                         type="button"
                         onClick={() => { setActiveList(`tag:${tag.label}`); setActiveTab('tasks'); }}
-                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors ${
+                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-13-5 fv-focus-ring transition-colors ${
                           active
                             ? 'bg-[color:var(--surface)] text-[color:var(--text-primary)] font-medium shadow-xs'
                             : 'text-[#585C66] dark:text-[#B4B0A8] hover:bg-[#ECEEF1]/70 dark:hover:bg-[#242320]'
@@ -1016,9 +1017,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                         </span>
                         <span className="text-xs text-[color:var(--text-muted)] tabular-nums ml-2 shrink-0 group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity">{tag.count}</span>
                       </button>
-                      <button type="button" aria-label={t('app.tags.manage', { name: tag.label.replace(/^#/, '') })} aria-haspopup="menu"
-                        onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); setTagMenu({ id: tag.id, x: rect.left, y: rect.bottom + 4 }); }}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-all">
+                      <button type="button" aria-label={t('app.tags.manage', { name: tag.label.replace(/^#/, '') })} aria-haspopup="menu" aria-expanded={tagMenu?.id === tag.id}
+                        onClick={(event) => { event.stopPropagation(); tagMenuTriggerRef.current = event.currentTarget; const rect = event.currentTarget.getBoundingClientRect(); setTagMenu({ id: tag.id, x: rect.left, y: rect.bottom + 4 }); }}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-focus-ring transition-all">
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
                       </div>
@@ -1097,37 +1098,46 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           const id = await data.upsertProject(name, color, editingProject?.id, placement);
           if (!editingProject) { setActiveList(id); setActiveTab('tasks'); }
         }} />
-      {projectMenu && <>
-        <div className="fixed inset-0 z-[60]" aria-hidden="true" {...projectBackdrop} onContextMenu={(event) => { event.preventDefault(); setProjectMenu(null); }} />
-        <div role="menu" className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
-          style={{ left: Math.max(8, Math.min(projectMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 168)) }}>
+      <ActionMenu
+        open={Boolean(projectMenu)}
+        triggerRef={projectMenuTriggerRef}
+        ariaLabel={t('app.nav.taskLists')}
+        onClose={() => setProjectMenu(null)}
+        backdrop={{
+          className: 'fixed inset-0 z-[60]',
+          onContextMenu: (event) => { event.preventDefault(); setProjectMenu(null); },
+        }}
+        className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
+        style={projectMenu ? { left: Math.max(8, Math.min(projectMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 168)) } : undefined}
+      >
+        {projectMenu && <>
           <button type="button" role="menuitem" disabled={projectMenuIndex <= 0}
             onClick={() => { moveSidebarItem(baseProjectIds, projectMenu.id, -1, commitProjectOrder); setProjectMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent fv-focus-ring transition-colors">
             <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />{t('app.lists.moveUp')}
           </button>
           <button type="button" role="menuitem" disabled={projectMenuIndex < 0 || projectMenuIndex >= baseProjectIds.length - 1}
             onClick={() => { moveSidebarItem(baseProjectIds, projectMenu.id, 1, commitProjectOrder); setProjectMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent fv-focus-ring transition-colors">
             <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />{t('app.lists.moveDown')}
           </button>
           <button type="button" role="menuitem" onClick={() => { setProjectDialog({ id: projectMenu.id }); setProjectMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
             <Pencil className="w-3.5 h-3.5" />{t('app.lists.edit')}
           </button>
           <button type="button" role="menuitem" onClick={() => { requestDeleteProject(projectMenu.id); setProjectMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
             <Trash2 className="w-3.5 h-3.5" />{t('app.lists.delete')}
           </button>
-        </div>
-      </>}
+        </>}
+      </ActionMenu>
       <HalfSheet open={deletingProject !== null} onDismiss={() => setDeletingProject(null)} title={t('app.lists.delete')} placement="bottom">
         {deletingProject && <div className="px-5 pt-2 pb-5 space-y-4">
           <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">{t('app.lists.delete')}</h2>
           <p className="text-13 leading-relaxed text-[#585C66] dark:text-[#B4B0A8]">{t('app.lists.deleteDescription', { name: deletingProject.name, count: deletingProject.count })}</p>
           <div className="flex justify-end gap-2">
             <button type="button" data-sheet-autofocus onClick={() => setDeletingProject(null)}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">{t('app.cancel')}</button>
+              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">{t('app.cancel')}</button>
             <button type="button"
               onClick={() => {
                 const target = deletingProject;
@@ -1136,41 +1146,50 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   setDeletingProject(null);
                 }).catch(report);
               }}
-              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--priority-high)_40%,transparent)] active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
+              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 fv-focus-ring active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
           </div>
         </div>}
       </HalfSheet>
-      {tagMenu && <>
-        <div className="fixed inset-0 z-[60]" aria-hidden="true" {...tagBackdrop} onContextMenu={(event) => { event.preventDefault(); setTagMenu(null); }} />
-        <div role="menu" className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
-          style={{ left: Math.max(8, Math.min(tagMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(tagMenu.y, window.innerHeight - 168)) }}>
+      <ActionMenu
+        open={Boolean(tagMenu)}
+        triggerRef={tagMenuTriggerRef}
+        ariaLabel={t('app.tags.title')}
+        onClose={() => setTagMenu(null)}
+        backdrop={{
+          className: 'fixed inset-0 z-[60]',
+          onContextMenu: (event) => { event.preventDefault(); setTagMenu(null); },
+        }}
+        className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
+        style={tagMenu ? { left: Math.max(8, Math.min(tagMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(tagMenu.y, window.innerHeight - 168)) } : undefined}
+      >
+        {tagMenu && <>
           <button type="button" role="menuitem" disabled={tagMenuIndex <= 0}
             onClick={() => { moveSidebarItem(baseTagIds, tagMenu.id, -1, commitTagOrder); setTagMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent fv-focus-ring transition-colors">
             <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />{t('app.tags.moveUp')}
           </button>
           <button type="button" role="menuitem" disabled={tagMenuIndex < 0 || tagMenuIndex >= baseTagIds.length - 1}
             onClick={() => { moveSidebarItem(baseTagIds, tagMenu.id, 1, commitTagOrder); setTagMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent fv-focus-ring transition-colors">
             <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />{t('app.tags.moveDown')}
           </button>
           <button type="button" role="menuitem" onClick={() => { setEditingTagId(tagMenu.id); setTagMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
             <Pencil className="w-3.5 h-3.5" />{t('app.tags.edit')}
           </button>
           <button type="button" role="menuitem" onClick={() => { requestDeleteTag(tagMenu.id); setTagMenu(null); }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
             <Trash2 className="w-3.5 h-3.5" />{t('app.tags.delete')}
           </button>
-        </div>
-      </>}
+        </>}
+      </ActionMenu>
       <HalfSheet open={deletingTag !== null} onDismiss={() => setDeletingTag(null)} title={t('app.tags.delete')} placement="bottom">
         {deletingTag && <div className="px-5 pt-2 pb-5 space-y-4">
           <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">{t('app.tags.delete')}</h2>
           <p className="text-13 leading-relaxed text-[#585C66] dark:text-[#B4B0A8]">{t('app.tags.deleteDescription', { name: deletingTag.label.replace(/^#+/, ''), count: deletingTag.count })}</p>
           <div className="flex justify-end gap-2">
             <button type="button" data-sheet-autofocus onClick={() => setDeletingTag(null)}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors">{t('app.cancel')}</button>
+              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">{t('app.cancel')}</button>
             <button type="button"
               onClick={() => {
                 const target = deletingTag;
@@ -1179,7 +1198,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   setDeletingTag(null);
                 }).catch(report);
               }}
-              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--priority-high)_40%,transparent)] active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
+              className="px-3.5 py-1.5 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 fv-focus-ring active:scale-[0.97] transition-all">{t('app.confirmDelete')}</button>
           </div>
         </div>}
       </HalfSheet>

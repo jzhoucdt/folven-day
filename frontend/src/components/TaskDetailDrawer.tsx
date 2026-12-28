@@ -33,6 +33,8 @@ import { useHashTagAutocomplete } from '../features/tasks/HashTagAutocomplete';
 import { resolveTagColor } from '../utils/colorUtils';
 import { DateTimeRangeSheet, type DateTimeRangeValue } from './DateTimeRangeSheet';
 import { HalfSheet } from './HalfSheet';
+import { ModalDialog } from './ModalDialog';
+import { getTopSheetDialog } from './sheetFocus';
 import { PRIORITY_CONFIG } from './taskPresentation';
 import { TaskCheckbox } from './TaskCheckbox';
 import { FormField } from './ui/FormField';
@@ -259,7 +261,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   useEffect(() => {
     if (!docked) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || overlayOpen) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || overlayOpen || getTopSheetDialog()) return;
       const target = event.target as HTMLElement | null;
       if (target?.matches?.('input, textarea')) target.blur();
       onClose();
@@ -419,7 +421,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                   }}
                   rows={2}
                   placeholder={fieldPlaceholders.title}
-                  className={`w-full resize-none bg-transparent text-17 font-semibold leading-snug focus:outline-none placeholder:text-[color:var(--text-muted)] ${
+                  className={`w-full resize-none bg-transparent text-17 font-semibold leading-snug fv-focus-ring rounded-md placeholder:text-[color:var(--text-muted)] ${
                     task.completed || isAbandoned ? 'line-through text-[color:var(--text-muted)]' : ''
                   }`}
                 />
@@ -441,7 +443,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                     }}
                     rows={3}
                     placeholder={fieldPlaceholders.description}
-                    className="w-full resize-none bg-[color:var(--surface-inset)] rounded-xl px-3.5 py-2.5 text-13-5 leading-relaxed text-[color:var(--text-primary)] dark:text-[#E2E0D8] placeholder:text-[color:var(--text-muted)] border border-transparent focus:border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] focus:outline-none transition-colors"
+                    className="w-full resize-none bg-[color:var(--surface-inset)] rounded-xl px-3.5 py-2.5 text-13-5 leading-relaxed text-[color:var(--text-primary)] dark:text-[#E2E0D8] placeholder:text-[color:var(--text-muted)] border border-transparent focus:border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] fv-focus-ring transition-colors"
                   />
                 )}
               </FormField>
@@ -590,7 +592,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                               disabled={index === 0}
                               onClick={() => moveTagBy(index, -1)}
                               aria-label={t('tasks.moveTagLeft', { name: label })}
-                              className="p-0.5 rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] transition-colors"
+                              className="p-0.5 rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] disabled:opacity-30 disabled:cursor-not-allowed fv-focus-ring transition-colors"
                             >
                               <ChevronLeft className="w-3 h-3" aria-hidden="true" />
                             </button>
@@ -599,7 +601,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                               disabled={index === shownTags.length - 1}
                               onClick={() => moveTagBy(index, 1)}
                               aria-label={t('tasks.moveTagRight', { name: label })}
-                              className="p-0.5 rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] transition-colors"
+                              className="p-0.5 rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] disabled:opacity-30 disabled:cursor-not-allowed fv-focus-ring transition-colors"
                             >
                               <ChevronRight className="w-3 h-3" aria-hidden="true" />
                             </button>
@@ -609,7 +611,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                           type="button"
                           onClick={() => toggleTag(label)}
                           aria-label={t('tasks.removeTag', { name: label })}
-                          className="fv-target-24 relative p-0.5 rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] active:[&>svg]:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] transition-colors"
+                          className="fv-target-24 relative p-0.5 rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] active:[&>svg]:scale-[0.97] fv-focus-ring transition-colors"
                         >
                           <X className="w-3 h-3" aria-hidden="true" />
                         </button>
@@ -661,7 +663,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                           value={newTag}
                           onChange={(e) => setNewTag(e.target.value)}
                           placeholder={fieldPlaceholders.tag}
-                          className="w-full bg-transparent px-2.5 py-1.5 text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none"
+                          className="w-full bg-transparent px-2.5 py-1.5 text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md"
                         />
                       )}
                     </FormField>
@@ -730,7 +732,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                     type="button"
                     onClick={() => handleDeleteSubtask(sub.id)}
                     aria-label={t('tasks.deleteSubtask')}
-                    className="opacity-0 group-hover:opacity-100 p-1 text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] transition-opacity"
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 fv-focus-ring rounded p-1 text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] transition-opacity"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -748,7 +750,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                     value={newSubtask}
                     onChange={(e) => setNewSubtask(e.target.value)}
                     placeholder={fieldPlaceholders.subtask}
-                    className="flex-1 bg-transparent text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none py-1"
+                    className="flex-1 bg-transparent text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md py-1"
                   />
                 )}
               </FormField>
@@ -810,7 +812,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                           <button
                             type="button"
                             onClick={() => setPreviewImage(att.url || null)}
-                            className="absolute right-2.5 top-2.5 p-1.5 rounded-lg bg-[color:color-mix(in_srgb,var(--text-primary)_65%,transparent)] text-white opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm"
+                            className="absolute right-2.5 top-2.5 p-1.5 rounded-lg bg-[color:color-mix(in_srgb,var(--text-primary)_65%,transparent)] text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 fv-focus-ring transition-opacity backdrop-blur-sm"
                             aria-label={t('tasks.zoomPreview')}
                           >
                             <Maximize2 className="w-3.5 h-3.5" />
@@ -916,7 +918,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                 value={newComment}
                 onChange={(e) => setNewComment(e.target.value)}
                 placeholder={fieldPlaceholders.comment}
-                className="min-w-0 flex-1 bg-[color:var(--surface)] border border-[color:var(--border-hairline)] rounded-xl px-3.5 py-2 text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors"
+                className="min-w-0 flex-1 bg-[color:var(--surface)] border border-[color:var(--border-hairline)] rounded-xl px-3.5 py-2 text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors"
               />
             )}
           </FormField>
@@ -939,29 +941,28 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
 
       {/* Image Lightbox Modal */}
       {previewImage && (
-        <div
-          onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-6"
+        <ModalDialog
+          onClose={() => setPreviewImage(null)}
+          label={t('tasks.attachmentPreview')}
+          layer={60}
+          portal
+          overlayClassName="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-6"
+          panelClassName="relative max-w-2xl w-full rounded-2xl overflow-hidden bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-2xl"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative max-w-2xl w-full rounded-2xl overflow-hidden bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-2xl"
-          >
-            <img
-              src={previewImage}
-              alt={t('tasks.attachmentPreview')}
-              referrerPolicy="no-referrer"
-              className="w-full h-auto max-h-[75vh] object-contain"
-            />
-            <IconButton
-              onClick={() => setPreviewImage(null)}
-              label={t('tasks.close')}
-              icon={<X className="w-4 h-4" />}
-              showTooltip={false}
-              className="absolute top-3 right-3 p-2 rounded-full bg-[color:color-mix(in_srgb,var(--text-primary)_70%,transparent)] text-white hover:bg-[color:var(--text-primary)] transition-colors"
-            />
-          </div>
-        </div>
+          <img
+            src={previewImage}
+            alt={t('tasks.attachmentPreview')}
+            referrerPolicy="no-referrer"
+            className="w-full h-auto max-h-[75vh] object-contain"
+          />
+          <IconButton
+            onClick={() => setPreviewImage(null)}
+            label={t('tasks.close')}
+            icon={<X className="w-4 h-4" />}
+            showTooltip={false}
+            className="absolute top-3 right-3 p-2 rounded-full bg-[color:color-mix(in_srgb,var(--text-primary)_70%,transparent)] text-white hover:bg-[color:var(--text-primary)] transition-colors"
+          />
+        </ModalDialog>
       )}
     </>
   );

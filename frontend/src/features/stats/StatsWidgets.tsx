@@ -92,7 +92,7 @@ export function BarWidget({ widget, ctx, onNavigate }: BarProps) {
             type="button"
             onClick={() => setShowTable((prev) => !prev)}
             aria-pressed={showTable}
-            className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-11 text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] transition-colors"
+            className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-11 text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors"
           >
             {showTable ? <BarChart3 className="w-3 h-3" aria-hidden="true" /> : <Table2 className="w-3 h-3" aria-hidden="true" />}
             <span>{showTable ? t('views.stats.viewChart') : t('views.stats.viewTable')}</span>
@@ -131,7 +131,7 @@ export function BarWidget({ widget, ctx, onNavigate }: BarProps) {
               return (
                 <button key={key} type="button" {...dayProps(key)}
                   aria-label={t('views.stats.heatTooltip', { date: formatDay(date), value, unit })}
-                  className="flex-1 h-full flex items-end cursor-pointer rounded-t-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]">
+                  className="flex-1 h-full flex items-end cursor-pointer rounded-t-lg fv-focus-ring aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]">
                   {value > 0 && (
                     <span data-bar-value={value} className="w-full rounded-t-lg transition-all duration-300"
                       style={{ height: `${Math.max(4, Math.round((value / max) * 100))}%`, backgroundColor: widget.color, opacity: activeIndex === index || index === values.length - 1 ? 1 : 0.4 }} />
@@ -250,7 +250,7 @@ export function HeatmapWidget({ widget, ctx }: Props) {
             type="button"
             onClick={() => setShowTable((prev) => !prev)}
             aria-pressed={showTable}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-11 text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] transition-colors"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-11 text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors"
           >
             {showTable ? <BarChart3 className="w-3 h-3" aria-hidden="true" /> : <Table2 className="w-3 h-3" aria-hidden="true" />}
             <span>{showTable ? t('views.stats.viewChart') : t('views.stats.viewTable')}</span>
@@ -298,7 +298,7 @@ export function HeatmapWidget({ widget, ctx }: Props) {
                     const target = event.currentTarget.parentElement?.children[index + offset];
                     if (target instanceof HTMLButtonElement) target.focus();
                   }}
-                  className="rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]"
+                  className="rounded cursor-pointer fv-focus-ring aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]"
                   style={{ width: HEAT_CELL, height: HEAT_CELL }}>
                   <span className={`block h-full w-full rounded transition-transform hover:scale-105 ${level === 0 ? 'bg-[#F0EEE8] dark:bg-[#2A2926]' : ''}`}
                     style={level ? { backgroundColor: widget.color, opacity: opacities[level - 1] } : undefined} />

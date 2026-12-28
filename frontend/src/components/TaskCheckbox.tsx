@@ -38,7 +38,7 @@ export const TaskCheckbox: React.FC<TaskCheckboxProps> = ({
       aria-pressed={checked}
       whileTap={reduced ? undefined : 'pressed'}
       animate={checked && !reduced ? 'checked' : 'idle'}
-      className={`fv-target-24 group relative flex items-center justify-center rounded-full shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--surface)] ${dim}`}
+      className={`fv-target-24 group relative flex items-center justify-center rounded-full shrink-0 fv-focus-ring ${dim}`}
     >
       <motion.span
         aria-hidden="true"
