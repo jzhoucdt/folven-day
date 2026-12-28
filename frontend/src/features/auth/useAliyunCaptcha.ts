@@ -230,7 +230,7 @@ export function useAliyunCaptcha(
       window.clearTimeout(openTimer);
       window.clearTimeout(resultTimer);
       observer?.disconnect();
-      window.removeEventListener('keydown', escape, true);
+      window.removeEventListener('keydown', handleEscape, true);
       if (attemptRef.current === attempt) attemptRef.current = undefined;
       teardownInstance(attempt.instance);
       restoreDialog?.();
@@ -246,7 +246,7 @@ export function useAliyunCaptcha(
         finish();
       }
     };
-    const escape = (event: KeyboardEvent) => {
+    const handleEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -300,7 +300,7 @@ export function useAliyunCaptcha(
         attributes: true,
         attributeFilter: ['style', 'class', 'hidden'],
       });
-      window.addEventListener('keydown', escape, true);
+      window.addEventListener('keydown', handleEscape, true);
       openTimer = window.setTimeout(() => {
         if (settled || wasVisible) return;
         reportFailureOnce();
