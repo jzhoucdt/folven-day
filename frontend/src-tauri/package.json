@@ -1,6 +1,8 @@
 {
   "name": "dailyos-desktop",
   "private": true,
+  "license": "AGPL-3.0-only",
+  "author": "Zheyue (Nanjing) Technology Co., Ltd.",
   "type": "module",
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

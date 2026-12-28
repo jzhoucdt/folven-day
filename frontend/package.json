@@ -2,6 +2,8 @@
   "name": "dailyos-frontend",
   "version": "1.0.3",
   "private": true,
+  "license": "AGPL-3.0-only",
+  "author": "Zheyue (Nanjing) Technology Co., Ltd.",
   "type": "module",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

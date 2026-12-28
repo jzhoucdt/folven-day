@@ -2,7 +2,8 @@
 name = "dailyos"
 version = "1.0.3"
 description = "DailyOS Windows desktop"
-authors = ["DailyOS"]
+authors = ["Zheyue (Nanjing) Technology Co., Ltd."]
+license = "AGPL-3.0-only"
 edition = "2021"
 rust-version = "1.77.2"
 

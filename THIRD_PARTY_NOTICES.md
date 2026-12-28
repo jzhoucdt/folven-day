@@ -4,7 +4,7 @@ This document lists the direct dependencies, selected runtime extras and assets 
 
 ## Project License Notice / 项目许可证说明
 
-Folven Day is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE), including §13 on offering corresponding source to users who interact with a modified version over a network.
+Folven Day is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0-only)**. See [LICENSE](LICENSE), including §13 on offering corresponding source to users who interact with a modified version over a network.
 
 Versions marked `locked` come from the npm or Cargo lockfile for the direct dependency. Python versions are manifest constraints; Android versions are Gradle declarations or defaults.
 
@@ -51,7 +51,7 @@ Python ≥ 3.12. `backend/requirements.txt` installs `-e .[dev]` for development
 | `tzdata` | Runtime — IANA time zone database (direct on Windows) | `>=2024.1; platform_system == "Windows"` | Apache-2.0 | [github.com/python/tzdata](https://github.com/python/tzdata) |
 | `pytest` | Dev (optional) — test runner | `>=8,<10` | MIT | [github.com/pytest-dev/pytest](https://github.com/pytest-dev/pytest) |
 | `pytest-asyncio` | Dev (optional) — async test support | `>=0.24,<2` | Apache-2.0 | [github.com/pytest-dev/pytest-asyncio](https://github.com/pytest-dev/pytest-asyncio) |
-| `setuptools` | Build backend (PEP 517) | `>=69` | MIT | [github.com/pypa/setuptools](https://github.com/pypa/setuptools) |
+| `setuptools` | Build backend (PEP 517) | `>=77` | MIT | [github.com/pypa/setuptools](https://github.com/pypa/setuptools) |
 
 **Image libraries.** PIL © 1997–2011 Secret Labs AB and © 1995–2011 Fredrik Lundh and contributors; Pillow © 2010 Jeffrey 'Alex' Clark and contributors. For `pillow-avif-plugin` 1.6.0, the [package metadata](https://pypi.org/project/pillow-avif-plugin/1.6.0/) says MIT, but the wheel and [upstream LICENSE](https://github.com/fdintino/pillow-avif-plugin/blob/v1.6.0/LICENSE) contain BSD-2-Clause terms (© 2021 Frankie Dintino). Retain the applicable wheel notices, including those for bundled codecs such as libavif.
 
@@ -166,7 +166,7 @@ Apache Cordova © 2015–2020 The Apache Software Foundation. This product inclu
 
 ## License Compatibility & Attribution Notes / 许可证兼容性与致谢说明
 
-**Upstream licenses.** Folven Day’s AGPL-3.0 license does not replace third-party licenses. When redistributing a build, retain the applicable copyright, license and NOTICE files for its components, including bundled libraries.
+**Upstream licenses.** Folven Day’s AGPL-3.0-only license does not replace third-party licenses. When redistributing a build, retain the applicable copyright, license and NOTICE files for its components, including bundled libraries.
 
 <details>
 <summary>pillow-avif-plugin — BSD-2-Clause</summary>

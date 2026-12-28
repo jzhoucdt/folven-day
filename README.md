@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/jzhoucdt/folven-day/stargazers"><img src="https://img.shields.io/github/stars/jzhoucdt/folven-day?style=flat-square&amp;logo=github&amp;color=18181B" alt="GitHub stars"></a>
   <a href="https://github.com/jzhoucdt/folven-day/releases/latest"><img src="https://img.shields.io/github/v/release/jzhoucdt/folven-day?style=flat-square&amp;color=18181B" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3F3F46?style=flat-square" alt="AGPL-3.0 license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-3F3F46?style=flat-square" alt="AGPL-3.0-only license"></a>
   <a href="#native-mcp-tools"><img src="https://img.shields.io/badge/MCP-42%20tools-48665D?style=flat-square" alt="42 native MCP tools"></a>
   <a href="#download-and-quick-start"><img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Android%20%7C%20Web-3F3F46?style=flat-square" alt="Windows, Android, and Web"></a>
 </p>
@@ -214,7 +214,7 @@ Thank you to the LINUX DO community for trying Folven Day and taking the time to
 
 ## License
 
-Folven Day is open source under [GNU AGPL-3.0](LICENSE).
+Folven Day is open source under [GNU AGPL-3.0-only](LICENSE).
 
 [Contributing](CONTRIBUTING.md) · [CLA](CLA.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Acknowledgements](ACKNOWLEDGEMENTS.md) · [Trademarks](TRADEMARKS.md)
 

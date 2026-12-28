@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/jzhoucdt/folven-day/stargazers"><img src="https://img.shields.io/github/stars/jzhoucdt/folven-day?style=flat-square&amp;logo=github&amp;color=18181B" alt="GitHub 星标"></a>
   <a href="https://github.com/jzhoucdt/folven-day/releases/latest"><img src="https://img.shields.io/github/v/release/jzhoucdt/folven-day?style=flat-square&amp;color=18181B" alt="最新版本"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3F3F46?style=flat-square" alt="AGPL-3.0 许可证"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-3F3F46?style=flat-square" alt="AGPL-3.0-only 许可证"></a>
   <a href="#原生-mcp-工具"><img src="https://img.shields.io/badge/MCP-42%20tools-48665D?style=flat-square" alt="42 个原生 MCP 工具"></a>
   <a href="#下载与快速开始"><img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Android%20%7C%20Web-3F3F46?style=flat-square" alt="支持 Windows、Android 与 Web"></a>
 </p>
@@ -210,7 +210,7 @@ docker compose exec api python -m app.cli create-user --username admin --admin
 
 ## 许可证
 
-行板 · Folven Day 按 [GNU AGPL-3.0](LICENSE) 开源。
+行板 · Folven Day 按 [GNU AGPL-3.0-only](LICENSE) 开源。
 
 [贡献指南](CONTRIBUTING.md) · [贡献者许可协议](CLA.md) · [安全披露](SECURITY.md) · [更新日志](CHANGELOG.md) · [第三方声明](THIRD_PARTY_NOTICES.md) · [开源致谢](ACKNOWLEDGEMENTS.md) · [商标声明](TRADEMARKS.md)
 

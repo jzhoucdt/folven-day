@@ -50,6 +50,10 @@
   },
   "bundle": {
     "active": true,
+    "license": "AGPL-3.0-only",
+    "licenseFile": "../../LICENSE",
+    "copyright": "Copyright (c) Zheyue (Nanjing) Technology Co., Ltd.",
+    "publisher": "Zheyue (Nanjing) Technology Co., Ltd.",
     "targets": [
       "nsis"
     ],
