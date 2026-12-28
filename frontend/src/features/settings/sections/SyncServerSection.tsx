@@ -1,6 +1,7 @@
 import { Check, Cloud, Laptop, Server } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
+import { openCompatDialog } from '../../../lib/domCompat';
 import { apiClient, getSyncEngine } from '../../../runtime';
 import { disconnectForServerSwitch, getPendingSyncCounts } from '../../../sessionLifecycle';
 import { exportWorkspaceBackup, importLocalWorkspaceBackup, importWorkspaceBackupForAccount, type BackupFormat } from '../../../storage/workspaceBackup';
@@ -189,14 +190,16 @@ function CrossServerSwitchDialog({ target, counts, onBackup, onContinue, onCance
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
+  const onCancelRef = useRef(onCancel);
+  useLayoutEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (typeof element.showModal === 'function') {
-      element.showModal();
-      return () => { if (element.open) element.close(); };
-    }
-    element.open = true;
+    return openCompatDialog(element, {
+      onEscape: () => onCancelRef.current(),
+    });
   }, []);
   return <dialog ref={dialog} className="cross-server-dialog" aria-modal="true" aria-labelledby="cross-server-title"
     onCancel={(event) => { event.preventDefault(); onCancel(); }}

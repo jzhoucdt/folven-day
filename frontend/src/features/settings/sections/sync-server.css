@@ -63,6 +63,25 @@ dialog.cross-server-dialog[open] {
 }
 
 .cross-server-dialog::backdrop { background: rgba(15, 16, 18, 0.42); }
+
+.cross-server-dialog.compat-dialog-fallback {
+  z-index: 60;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 16, 18, 0.42);
+}
+
+.cross-server-dialog.compat-dialog-fallback > .cross-server-modal {
+  max-width: 528px;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+}
+
 .cross-server-modal {
   width: 100%;
   padding: 24px;

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { COMPAT_DIALOG_FALLBACK_CLASS } from '../../../lib/domCompat';
 
 const mocks = vi.hoisted(() => ({
   mode: 'cloud' as 'cloud' | 'self-hosted' | 'local',
@@ -120,5 +121,47 @@ describe('SyncServerSection cross-server switch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'settings.sync.exportJson' }));
     await waitFor(() => expect(mocks.notify).toHaveBeenCalledWith('settings.sync.exportMayBeStale'));
     expect(URL.createObjectURL).toHaveBeenCalled();
+  });
+
+  it('applies compat-dialog-fallback styling, dismisses on Escape, and cleans up on unmount when showModal is unavailable', async () => {
+    const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      value: undefined,
+      configurable: true,
+    });
+    try {
+      const { unmount } = renderSection();
+      fireEvent.click(screen.getByRole('button', { name: /^settings\.sync\.useMode/ }));
+      fireEvent.change(screen.getByPlaceholderText('https://day.example.com'), { target: { value: 'https://server-b.example.test' } });
+      fireEvent.click(screen.getByRole('button', { name: 'settings.sync.saveAndSignIn' }));
+
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.hasAttribute('open')).toBe(true);
+      expect(dialog.classList.contains(COMPAT_DIALOG_FALLBACK_CLASS)).toBe(true);
+
+      const escapeEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+      document.dispatchEvent(escapeEvent);
+      expect(escapeEvent.defaultPrevented).toBe(true);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(dialog.hasAttribute('open')).toBe(false);
+      expect(dialog.classList.contains(COMPAT_DIALOG_FALLBACK_CLASS)).toBe(false);
+      expect(mocks.disconnect).not.toHaveBeenCalled();
+
+      // Re-open and verify unmount cleanup removes fallback state and keydown listener.
+      fireEvent.click(screen.getByRole('button', { name: 'settings.sync.saveAndSignIn' }));
+      const reopened = await screen.findByRole('dialog');
+      expect(reopened.hasAttribute('open')).toBe(true);
+      expect(reopened.classList.contains(COMPAT_DIALOG_FALLBACK_CLASS)).toBe(true);
+
+      unmount();
+      expect(reopened.hasAttribute('open')).toBe(false);
+      expect(reopened.classList.contains(COMPAT_DIALOG_FALLBACK_CLASS)).toBe(false);
+    } finally {
+      if (originalShowModal) {
+        Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+      } else {
+        delete (HTMLDialogElement.prototype as { showModal?: unknown }).showModal;
+      }
+    }
   });
 });
