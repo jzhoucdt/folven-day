@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.crud_helpers import owned
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_ws_hub
 from app.core.config import Settings
 from app.core.security import as_utc
 from app.db.models import Attachment, SyncChangelog, User, UserPreference
@@ -16,7 +16,7 @@ from app.schemas.preferences import UserPreferencesResponse, UserProfileResponse
 from app.services.object_storage import remote_avatar_url
 from app.services.sync_engine import acquire_user_sync_lock, commit_changes
 from app.services.time_preferences import validate_time_preferences
-from app.ws.hub import hub
+from app.ws.hub import WebSocketHub
 
 router = APIRouter(tags=["profile"])
 
@@ -68,7 +68,13 @@ def profile_payload(user: User, avatar_url: str | None = None) -> dict[str, Any]
     return payload
 
 
-async def commit_profile(db: AsyncSession, user: User, avatar_url: str | None = None) -> dict[str, Any]:
+async def commit_profile(
+    db: AsyncSession,
+    user: User,
+    avatar_url: str | None = None,
+    *,
+    ws_hub: WebSocketHub | None = None,
+) -> dict[str, Any]:
     await db.flush()
     await db.refresh(user)
     payload = profile_payload(user, avatar_url)
@@ -77,8 +83,9 @@ async def commit_profile(db: AsyncSession, user: User, avatar_url: str | None = 
         op="upsert", version=user.version, payload_json=payload,
     )
     db.add(change)
-    await commit_changes(db, [change])
-    await hub.broadcast(user.id, "preferences_updated", {"profile": payload})
+    await commit_changes(db, [change], ws_hub=ws_hub)
+    if ws_hub is not None:
+        await ws_hub.broadcast(user.id, "preferences_updated", {"profile": payload})
     return payload
 
 
@@ -90,7 +97,11 @@ async def get_me(request: Request, user=Depends(get_current_user), db: AsyncSess
 
 @router.patch("/me", response_model=UserProfileResponse, response_model_exclude_unset=True)
 async def patch_me(
-    data: dict[str, Any], request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session),
+    data: dict[str, Any],
+    request: Request,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ):
     await acquire_user_sync_lock(db, user.id)
     await db.refresh(user)
@@ -106,7 +117,7 @@ async def patch_me(
             setattr(user, key, value)
     user.version += 1
     avatar_url = await resolve_avatar_url(db, user, getattr(request.app.state, "settings", None))
-    return await commit_profile(db, user, avatar_url=avatar_url)
+    return await commit_profile(db, user, avatar_url=avatar_url, ws_hub=ws_hub)
 
 
 @router.get("/preferences", response_model=UserPreferencesResponse)
@@ -123,7 +134,12 @@ def language_revision(value: Any) -> datetime | None:
 
 
 @router.patch("/preferences", response_model=UserPreferencesResponse)
-async def patch_preferences(data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def patch_preferences(
+    data: dict[str, Any],
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     incoming = data.get("prefs_json", data)
     if not isinstance(incoming, dict):
         raise HTTPException(422, "prefs_json must be an object")
@@ -154,5 +170,5 @@ async def patch_preferences(data: dict[str, Any], user=Depends(get_current_user)
     pref.version += 1
     await db.commit()
     await db.refresh(pref)
-    await hub.broadcast(user.id, "preferences_updated", {"prefs_json": pref.prefs_json, "version": pref.version})
+    await ws_hub.broadcast(user.id, "preferences_updated", {"prefs_json": pref.prefs_json, "version": pref.version})
     return {"prefs_json": pref.prefs_json, "version": pref.version}

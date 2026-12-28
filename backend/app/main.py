@@ -30,7 +30,7 @@ from app.core.gzip_compression import SelectiveGZipMiddleware
 from app.db.session import create_db_engine
 from app.mcp_server.asgi import create_mcp_asgi_app
 from app.services.password_login import PasswordLoginLimiter
-from app.ws.hub import hub
+from app.ws.hub import WebSocketHub, hub
 
 api_v1_router = APIRouter(prefix="/api/v1")
 health_router = APIRouter()
@@ -83,7 +83,11 @@ async def legacy_healthz() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    ws_hub: WebSocketHub | None = None,
+) -> FastAPI:
     install_feed_access_log_filter()
 
     @asynccontextmanager
@@ -91,20 +95,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.settings = settings if settings is not None else Settings()
         application.state.password_login_limiter = PasswordLoginLimiter()
         engine = create_db_engine(application.state.settings.database_url)
+        effective_hub = ws_hub if ws_hub is not None else hub
         try:
             application.state.session_factory = async_sessionmaker(
                 engine, expire_on_commit=False
             )
-            application.state.ws_hub = hub
+            application.state.ws_hub = effective_hub
             mcp_asgi_app = create_mcp_asgi_app(
                 application.state.session_factory,
                 application.state.settings,
+                ws_hub=effective_hub,
             )
             application.state.mcp_asgi_app = mcp_asgi_app
             async with mcp_asgi_app.lifespan():
                 yield
         finally:
-            await hub.shutdown()
+            await effective_hub.shutdown()
             await engine.dispose()
 
     application = FastAPI(title="DailyOS API", version=APP_VERSION, lifespan=lifespan)
@@ -132,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             mcp_app = create_mcp_asgi_app(
                 application.state.session_factory,
                 application.state.settings,
+                ws_hub=getattr(application.state, "ws_hub", None),
             )
             application.state.mcp_asgi_app = mcp_app
         await mcp_app(scope, receive, send)

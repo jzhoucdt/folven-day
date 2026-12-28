@@ -39,7 +39,7 @@ from app.services.sync_engine import (
 from app.services.time_preferences import (
     DEFAULT_TIMEZONE, TIME_PREFERENCE_KEYS, active_hours, time_zone as _time_zone, validate_time_preferences,
 )
-from app.ws.hub import hub
+from app.ws.hub import WebSocketHub
 
 current_principal: ContextVar[McpPrincipal | None] = ContextVar("mcp_principal", default=None)
 
@@ -427,17 +427,20 @@ async def _apply_task_update(session, task: Task, item: BatchUpdateItem) -> bool
     return repeat_task
 
 
-async def _save(
-    session, entity_type: str, entity, op: str = "upsert", *, include_inline_changes: bool = False,
+def register_daily_tools(
+    mcp: FastMCP,
+    session_factory: async_sessionmaker,
+    *,
+    ws_hub: WebSocketHub | None = None,
 ) -> None:
-    await commit_entity(session, entity, op, include_inline_changes=include_inline_changes)
-    if entity_type == "focus_session":
-        await hub.broadcast(entity.user_id, "focus_state_changed", _entity_dict(
-            entity, tuple(column.name for column in entity.__table__.columns)
-        ))
-
-
-def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> None:
+    async def _save(
+        session, entity_type: str, entity, op: str = "upsert", *, include_inline_changes: bool = False,
+    ) -> None:
+        await commit_entity(session, entity, op, include_inline_changes=include_inline_changes, ws_hub=ws_hub)
+        if entity_type == "focus_session" and ws_hub is not None:
+            await ws_hub.broadcast(entity.user_id, "focus_state_changed", _entity_dict(
+                entity, tuple(column.name for column in entity.__table__.columns)
+            ))
     @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_list_tasks(
         status: TaskStatus | None = None, project_id: OptionalUUID | None = None, limit: int = 100,
@@ -560,7 +563,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             task = await _prepare_task(session, principal.user_id, item)
             changes = []
             result = await _insert_task(session, task, item.subtasks, changes)
-            await commit_changes(session, changes)
+            await commit_changes(session, changes, ws_hub=ws_hub)
             return result
 
     @mcp.tool(annotations=_ANNOTATIONS_WRITE_NON_IDEMPOTENT)
@@ -589,7 +592,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
 
             changes = []
             created = [await _insert_task(session, task, subtasks, changes) for task, subtasks in prepared]
-            await commit_changes(session, changes)
+            await commit_changes(session, changes, ws_hub=ws_hub)
             return {"created": created, "failed": []}
 
     @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
@@ -632,7 +635,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
                 is_all_day=is_all_day, is_pinned=is_pinned, rrule_json=rrule_json, timezone=timezone,
             )
             repeat_task = await _apply_task_update(session, task, item)
-            await commit_entity(session, task, repeat_task=repeat_task)
+            await commit_entity(session, task, repeat_task=repeat_task, ws_hub=ws_hub)
             return _entity_dict(task, TASK_DETAIL_FIELDS)
 
     @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
@@ -681,7 +684,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
                 updated.append(_entity_dict(task, TASK_DETAIL_FIELDS))
 
             if changes:
-                await commit_changes(session, changes)
+                await commit_changes(session, changes, ws_hub=ws_hub)
             result = {"updated": updated, "not_found": not_found}
             if failures:
                 result["failures"] = failures
@@ -703,7 +706,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
                 return _entity_dict(task, ("id", "title", "status", "completed_at", "version"))
             task.status = status
             _bump(task)
-            await commit_entity(session, task, repeat_task=status == "completed")
+            await commit_entity(session, task, repeat_task=status == "completed", ws_hub=ws_hub)
             return _entity_dict(task, ("id", "title", "status", "completed_at", "version"))
 
     @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
@@ -844,7 +847,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             comment = TaskComment(user_id=principal.user_id, task_id=task.id, content=content, kind=kind)
             session.add(comment)
             await session.flush()
-            await commit_changes(session, [record_change(session, "task_comment", comment)])
+            await commit_changes(session, [record_change(session, "task_comment", comment)], ws_hub=ws_hub)
             return _entity_dict(comment, COMMENT_FIELDS)
 
     @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
@@ -1063,7 +1066,8 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             row.prefs_json = prefs
             row.version = (row.version or 0) + 1
             await session.commit()
-            await hub.broadcast(principal.user_id, "preferences_updated", {"prefs_json": prefs, "version": row.version})
+            if ws_hub is not None:
+                await ws_hub.broadcast(principal.user_id, "preferences_updated", {"prefs_json": prefs, "version": row.version})
             return view
 
     @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
@@ -1428,7 +1432,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             for _, entity in entities:
                 await session.refresh(entity)
             changes = [record_change(session, entity_type, entity, "delete") for entity_type, entity in entities]
-            await commit_changes(session, changes, include_inline_changes=True)
+            await commit_changes(session, changes, include_inline_changes=True, ws_hub=ws_hub)
             return {"deleted": True, "habit_id": str(habit.id)}
 
     @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)

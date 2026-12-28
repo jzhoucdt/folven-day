@@ -7,11 +7,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.crud_helpers import create_row, dump_model, owned, update_row
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_ws_hub
 from app.db.models import Project, SmartFilter
 from app.db.session import get_session
 from app.schemas.projects import ProjectResponse, SmartFilterResponse
 from app.services.sync_engine import commit_entity
+from app.ws.hub import WebSocketHub
 
 router = APIRouter(tags=["projects"])
 
@@ -23,8 +24,13 @@ async def list_projects(user=Depends(get_current_user), db: AsyncSession = Depen
 
 
 @router.post("/projects", status_code=201, response_model=ProjectResponse)
-async def create_project(data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    return dump_model(await create_row(db, Project, user.id, data))
+async def create_project(
+    data: dict[str, Any],
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
+    return dump_model(await create_row(db, Project, user.id, data, ws_hub=ws_hub))
 
 
 @router.get("/projects/{project_id}", response_model=ProjectResponse)
@@ -33,19 +39,30 @@ async def get_project(project_id: UUID, user=Depends(get_current_user), db: Asyn
 
 
 @router.patch("/projects/{project_id}", response_model=ProjectResponse)
-async def patch_project(project_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def patch_project(
+    project_id: UUID,
+    data: dict[str, Any],
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     row = await owned(db, Project, user.id, project_id, for_write=True)
     update_row(row, data)
-    await commit_entity(db, row)
+    await commit_entity(db, row, ws_hub=ws_hub)
     return dump_model(row)
 
 
 @router.delete("/projects/{project_id}", status_code=204)
-async def delete_project(project_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def delete_project(
+    project_id: UUID,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     row = await owned(db, Project, user.id, project_id, for_write=True)
     row.deleted_at = datetime.now(UTC)
     row.version += 1
-    await commit_entity(db, row, "delete")
+    await commit_entity(db, row, "delete", ws_hub=ws_hub)
 
 
 @router.get("/smart-filters", response_model=list[SmartFilterResponse])
@@ -55,10 +72,15 @@ async def list_smart_filters(user=Depends(get_current_user), db: AsyncSession = 
 
 
 @router.post("/smart-filters", status_code=201, response_model=SmartFilterResponse)
-async def create_smart_filter(data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def create_smart_filter(
+    data: dict[str, Any],
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     if "query_json" not in data:
         raise HTTPException(422, "query_json is required")
-    return dump_model(await create_row(db, SmartFilter, user.id, data))
+    return dump_model(await create_row(db, SmartFilter, user.id, data, ws_hub=ws_hub))
 
 
 @router.get("/smart-filters/{filter_id}", response_model=SmartFilterResponse)
@@ -67,16 +89,27 @@ async def get_smart_filter(filter_id: UUID, user=Depends(get_current_user), db: 
 
 
 @router.patch("/smart-filters/{filter_id}", response_model=SmartFilterResponse)
-async def patch_smart_filter(filter_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def patch_smart_filter(
+    filter_id: UUID,
+    data: dict[str, Any],
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     row = await owned(db, SmartFilter, user.id, filter_id, for_write=True)
     update_row(row, data)
-    await commit_entity(db, row)
+    await commit_entity(db, row, ws_hub=ws_hub)
     return dump_model(row)
 
 
 @router.delete("/smart-filters/{filter_id}", status_code=204)
-async def delete_smart_filter(filter_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def delete_smart_filter(
+    filter_id: UUID,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     row = await owned(db, SmartFilter, user.id, filter_id, for_write=True)
     row.deleted_at = datetime.now(UTC)
     row.version += 1
-    await commit_entity(db, row, "delete")
+    await commit_entity(db, row, "delete", ws_hub=ws_hub)

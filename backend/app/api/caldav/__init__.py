@@ -10,11 +10,13 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_ws_hub
 from app.core.security import verify_pat
 from app.db.models import Task, User
 from app.db.session import get_session
 from app.services.ical_service import parse_vcalendar
 from app.services.sync_engine import acquire_user_sync_lock, commit_entity
+from app.ws.hub import WebSocketHub
 
 from .reports import propfind, report
 from .resources import (
@@ -150,8 +152,15 @@ def preconditions(request: Request, etag: str | None) -> None:
 
 
 async def put_item(
-    body: bytes, db: AsyncSession, user_id: UUID, collection: str, name: str,
-    task: Task | None, exists: bool,
+    body: bytes,
+    db: AsyncSession,
+    user_id: UUID,
+    collection: str,
+    name: str,
+    task: Task | None,
+    exists: bool,
+    *,
+    ws_hub: WebSocketHub | None = None,
 ) -> Response:
     try:
         parsed = await asyncio.to_thread(parse_vcalendar, body)
@@ -189,7 +198,7 @@ async def put_item(
         task.version += 1
         task.updated_at = datetime.now(UTC)
 
-    await commit_entity(db, task, include_inline_changes=True)
+    await commit_entity(db, task, include_inline_changes=True, ws_hub=ws_hub)
     _, etag = representation(task)
     headers = {"ETag": etag}
     if not exists:
@@ -199,8 +208,13 @@ async def put_item(
 
 @router.api_route("/caldav/calendars/{user_id}/{collection}/{filename}.ics", methods=ITEM_METHODS)
 async def calendar_item(
-    request: Request, user_id: UUID, collection: str, filename: str,
-    user: User = Depends(authenticate), db: AsyncSession = Depends(get_session),
+    request: Request,
+    user_id: UUID,
+    collection: str,
+    filename: str,
+    user: User = Depends(authenticate),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ):
     check_owner(user, user_id)
     if collection not in COMPONENTS or not valid_name(filename):
@@ -217,13 +231,13 @@ async def calendar_item(
     if method in {"PUT", "DELETE"}:
         preconditions(request, etag)
     if method == "PUT":
-        return await put_item(upload, db, user_id, collection, filename, task, exists)
+        return await put_item(upload, db, user_id, collection, filename, task, exists, ws_hub=ws_hub)
     if not exists:
         raise HTTPException(404)
     if method == "DELETE":
         task.deleted_at = datetime.now(UTC)
         task.version += 1
-        await commit_entity(db, task, "delete", include_inline_changes=True)
+        await commit_entity(db, task, "delete", include_inline_changes=True, ws_hub=ws_hub)
         return Response(status_code=204)
     if method == "PROPFIND":
         return await propfind(request, db, user, "item", collection, task)

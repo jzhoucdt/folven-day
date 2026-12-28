@@ -9,11 +9,12 @@ from icalendar.prop import vDuration, vRecur
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_ws_hub
 from app.db.models import Project, Subtask, Tag, Task, TaskComment, User
 from app.db.session import get_session
 from app.services.ical_service import normalize_ical_rule
 from app.services.sync_engine import acquire_user_sync_lock, commit_changes, record_change
+from app.ws.hub import WebSocketHub
 
 router = APIRouter(prefix="/import", tags=["import"])
 MAX_TICKTICK_CSV_BYTES = 10 * 1024 * 1024
@@ -155,6 +156,7 @@ async def import_ticktick_csv(
     file: UploadFile = File(...),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ):
     if file.size is not None and file.size > MAX_TICKTICK_CSV_BYTES:
         raise HTTPException(413, "Payload Too Large")
@@ -304,5 +306,5 @@ async def import_ticktick_csv(
         changes.append(record_change(session, "subtask", subtask))
         imported += 1
 
-    await commit_changes(session, changes)
+    await commit_changes(session, changes, ws_hub=ws_hub)
     return {"imported": imported, "skipped": skipped}

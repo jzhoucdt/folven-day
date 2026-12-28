@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import API_VERSION, APP_VERSION
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_ws_hub
 from app.api.v1.announcements import AnnouncementResponse, get_active_announcements
 from app.core.config import SignupMode
 from app.core.security import (
@@ -55,7 +55,7 @@ from app.services.accounts import (
 )
 from app.services.password_login import verify_login_password
 from app.services.sync_engine import acquire_user_sync_lock
-from app.ws.hub import hub
+from app.ws.hub import WebSocketHub
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -243,7 +243,7 @@ async def _new_login_session(
     )
     session.add(device)
     await session.commit()
-    await hub.close_sessions(user.id, revoked_ids)
+    await get_ws_hub(request).close_sessions(user.id, revoked_ids)
     return {
         "access_token": create_access_token(request, user.id, device.id),
         "refresh_token": refresh,
@@ -254,7 +254,13 @@ async def _new_login_session(
     }
 
 
-async def _revoke_session_family(session: AsyncSession, user_id: UUID, family_id: UUID) -> None:
+async def _revoke_session_family(
+    session: AsyncSession,
+    user_id: UUID,
+    family_id: UUID,
+    *,
+    ws_hub: WebSocketHub,
+) -> None:
     revoked_ids = (await session.scalars(
         update(DeviceSession)
         .where(DeviceSession.user_id == user_id, DeviceSession.family_id == family_id)
@@ -262,7 +268,7 @@ async def _revoke_session_family(session: AsyncSession, user_id: UUID, family_id
         .returning(DeviceSession.id)
     )).all()
     await session.commit()
-    await hub.close_sessions(user_id, revoked_ids)
+    await ws_hub.close_sessions(user_id, revoked_ids)
 
 
 async def _needs_setup(session: AsyncSession) -> bool:
@@ -303,6 +309,7 @@ async def change_password(
     request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ) -> dict[str, str | int]:
     if not user.password_hash:
         raise HTTPException(400, "Password login is not enabled for this account")
@@ -328,7 +335,7 @@ async def change_password(
         )
     await session.commit()
     if revoked_ids:
-        await hub.close_sessions(user.id, revoked_ids)
+        await ws_hub.close_sessions(user.id, revoked_ids)
     return {"status": "ok", "revoked_count": revoked_count}
 
 
@@ -653,6 +660,7 @@ async def refresh(
     payload: RefreshRequest,
     request: Request,
     session: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ) -> dict:
     now = datetime.now(UTC)
     token_filter = DeviceSession.refresh_token_hash == refresh_token_hash(payload.refresh_token)
@@ -680,7 +688,7 @@ async def refresh(
                     "expires_in": 900,
                     "session_id": str(successor_id),
                 }
-        await _revoke_session_family(session, device.user_id, device.family_id)
+        await _revoke_session_family(session, device.user_id, device.family_id, ws_hub=ws_hub)
         raise HTTPException(status_code=401, detail="Refresh token reuse detected")
     successor_id = uuid4()
     next_token = make_refresh_token(request, payload.refresh_token, successor_id)
@@ -730,6 +738,7 @@ async def revoke_other_sessions(
     request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ) -> dict[str, int]:
     await acquire_user_sync_lock(session, user.id)
     now = datetime.now(UTC)
@@ -752,7 +761,7 @@ async def revoke_other_sessions(
     ).values(revoked_at=now).returning(DeviceSession.id, DeviceSession.used_at))).all()
     revoked_count = sum(used_at is None for _, used_at in revoked)
     await session.commit()
-    await hub.close_sessions(user.id, [session_id for session_id, _ in revoked])
+    await ws_hub.close_sessions(user.id, [session_id for session_id, _ in revoked])
     return {"revoked_count": revoked_count}
 
 
@@ -761,12 +770,13 @@ async def kick_session(
     session_id: UUID,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ) -> Response:
     await acquire_user_sync_lock(session, user.id)
     device = await session.scalar(select(DeviceSession).where(DeviceSession.id == session_id, DeviceSession.user_id == user.id))
     if device is None:
         raise HTTPException(status_code=404, detail="Session not found")
-    await _revoke_session_family(session, user.id, device.family_id)
+    await _revoke_session_family(session, user.id, device.family_id, ws_hub=ws_hub)
     return Response(status_code=204)
 
 
