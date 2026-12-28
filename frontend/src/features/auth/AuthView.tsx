@@ -6,6 +6,7 @@ import { ApiError } from '../../lib/apiClient';
 import { classifyNetworkError } from '../../lib/networkGuard';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useBackdropDismiss } from '../../lib/useBackdropDismiss';
 import { apiClient } from '../../runtime';
 import { useAliyunCaptcha, type CaptchaConfig } from './useAliyunCaptcha';
 import { openExternalActionUrl } from '../../lib/safeExternalActionUrl';
@@ -205,6 +206,7 @@ interface AuthViewProps {
 export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenticated, onClose }: AuthViewProps) {
   const { isZh, setLanguage, t } = useI18n();
   const modal = onClose !== undefined;
+  const backdropDismiss = useBackdropDismiss(modal, () => onClose?.());
   const native = apiClient.isNative();
   const initialServer = native ? serverUrl?.trim() ?? '' : '';
   const [server, setServer] = useState(initialServer);
@@ -606,9 +608,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   );
 
   return onClose ? (
-    <div className="auth-backdrop" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
-    }}>
+    <div className="auth-backdrop" {...backdropDismiss}>
       <dialog ref={dialog} className="auth-dialog" aria-labelledby="auth-title" aria-modal="true"
         onCancel={(event) => { event.preventDefault(); onClose(); }}>
         {card}

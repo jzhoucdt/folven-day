@@ -1,6 +1,7 @@
 import { act, StrictMode } from 'react';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
+import { fireEvent } from '@testing-library/react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useI18nStore, type MessageKey } from '../../i18n';
@@ -444,5 +445,44 @@ describe('AuthView single sign-on', () => {
     await act(async () => useI18nStore.getState().setLanguage('en-US'));
     expect(container.querySelector('[role=alert]')?.textContent).toBe('You need an invite code to create an account with single sign-on.');
     expect(mocks.setTokens).not.toHaveBeenCalled();
+  });
+
+  it('uses up-event backdrop dismissal with pointer cancellation in modal mode', async () => {
+    const onClose = vi.fn();
+    await act(async () => root.render(<AuthView onClose={onClose} />));
+
+    const backdrop = container.querySelector<HTMLElement>('.auth-backdrop');
+    const dialog = container.querySelector<HTMLElement>('dialog.auth-dialog');
+    expect(backdrop).toBeTruthy();
+    expect(dialog).toBeTruthy();
+    if (!backdrop || !dialog) return;
+
+    // Down-event only must not dismiss
+    await act(async () => {
+      fireEvent.mouseDown(backdrop);
+      fireEvent.pointerDown(backdrop);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Pointer cancel aborts dismissal
+    await act(async () => {
+      fireEvent.pointerCancel(backdrop);
+      fireEvent.click(backdrop);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Dragging from backdrop into dialog aborts dismissal
+    await act(async () => {
+      fireEvent.pointerDown(backdrop);
+      fireEvent.click(dialog);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Full pointerDown + click on backdrop dismisses once
+    await act(async () => {
+      fireEvent.pointerDown(backdrop);
+      fireEvent.click(backdrop);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

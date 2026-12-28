@@ -121,4 +121,35 @@ describe('SyncServerSection cross-server switch', () => {
     await waitFor(() => expect(mocks.notify).toHaveBeenCalledWith('settings.sync.exportMayBeStale'));
     expect(URL.createObjectURL).toHaveBeenCalled();
   });
+
+  it('uses up-event backdrop dismissal with pointer cancellation on CrossServerSwitchDialog', async () => {
+    renderSection();
+    fireEvent.click(screen.getByRole('button', { name: /^settings\.sync\.useMode/ }));
+    fireEvent.change(screen.getByPlaceholderText('https://day.example.com'), { target: { value: 'https://server-b.example.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'settings.sync.saveAndSignIn' }));
+
+    const dialog = await screen.findByRole('dialog');
+    const panel = dialog.querySelector('.cross-server-modal') as HTMLElement;
+
+    // Down-event only must not dismiss
+    fireEvent.mouseDown(dialog);
+    fireEvent.pointerDown(dialog);
+    expect(screen.queryByRole('dialog')).toBeTruthy();
+
+    // Pointer cancel aborts dismissal
+    fireEvent.pointerCancel(dialog);
+    fireEvent.click(dialog);
+    expect(screen.queryByRole('dialog')).toBeTruthy();
+
+    // Dragging from backdrop into dialog panel aborts dismissal
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(panel);
+    expect(screen.queryByRole('dialog')).toBeTruthy();
+
+    // Full pointerDown + click on dialog backdrop dismisses without disconnecting
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mocks.disconnect).not.toHaveBeenCalled();
+  });
 });
