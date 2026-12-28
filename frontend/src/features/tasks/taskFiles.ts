@@ -119,11 +119,28 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
   const workspace = api.getWorkspaceKey();
   let active = false;
   let stopped = false;
+  let disposed = false;
+  const formatErrorMessage = (error: unknown) => (error instanceof ApiError
+    ? formatUserError(error.status, error.body)
+    : error instanceof Error ? error.message : t('tasks.uploadFailed'));
+  const handleRestrictionError = (error: unknown) => {
+    if (stopped) return;
+    if (error instanceof ApiError && [402, 403, 413, 426].includes(error.status)) {
+      stopped = true;
+      globalThis.removeEventListener('online', retry);
+      globalThis.clearInterval(interval);
+      if ([402, 403, 426].includes(error.status) && !isExplicitRevocation(error.status, error.body) &&
+        typeof sync.reportHttpRestriction === 'function') {
+        sync.reportHttpRestriction(error);
+      }
+    }
+  };
   const pump = async () => {
     if (active || stopped || (!isDemoMode() && !navigator.onLine)) return;
     active = true;
     try {
       const entries = await db.taskAttachmentUploads.where('userId').equals(userId).sortBy('createdAt');
+      const uploadedEntries: Array<{ entryId: string; attachmentId: string }> = [];
       for (const entry of entries) {
         if (stopped || (!isDemoMode() && !navigator.onLine)) break;
         const task = await db.tasks.get(entry.taskId);
@@ -131,7 +148,8 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
           await db.taskAttachmentUploads.delete(entry.id);
           continue;
         }
-        if (!task.version || stopped || workspace !== api.getWorkspaceKey()) break;
+        if (stopped || workspace !== api.getWorkspaceKey()) break;
+        if (!task.version) continue;
         try {
           let uploaded = entry.uploaded;
           if (!uploaded) {
@@ -142,27 +160,31 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
             };
             await db.taskAttachmentUploads.update(entry.id, { uploaded });
           }
-          await sync.refreshSnapshot();
-          const existing = await db.attachments.get(uploaded.id);
-          if (!existing) {
-            throw new Error(t('tasks.attachmentSyncFailed'));
-          }
-          await db.taskAttachmentUploads.delete(entry.id);
+          uploadedEntries.push({ entryId: entry.id, attachmentId: uploaded.id });
         } catch (error) {
-          const message = error instanceof ApiError
-            ? formatUserError(error.status, error.body)
-            : error instanceof Error ? error.message : t('tasks.uploadFailed');
-          await db.taskAttachmentUploads.update(entry.id, { error: message });
-          if (error instanceof ApiError && [402, 403, 413, 426].includes(error.status)) {
-            stopped = true;
-            globalThis.removeEventListener('online', retry);
-            globalThis.clearInterval(interval);
-            if ([402, 403, 426].includes(error.status) && !isExplicitRevocation(error.status, error.body) &&
-              typeof sync.reportHttpRestriction === 'function') {
-              sync.reportHttpRestriction(error);
+          await db.taskAttachmentUploads.update(entry.id, { error: formatErrorMessage(error) });
+          handleRestrictionError(error);
+          break;
+        }
+      }
+      if (uploadedEntries.length > 0 && !disposed && workspace === api.getWorkspaceKey() && (isDemoMode() || navigator.onLine)) {
+        try {
+          await sync.pullDelta();
+          if (workspace !== api.getWorkspaceKey()) return;
+          for (const { entryId, attachmentId } of uploadedEntries) {
+            const existing = await db.attachments.get(attachmentId);
+            if (existing) {
+              await db.taskAttachmentUploads.delete(entryId);
+            } else {
+              await db.taskAttachmentUploads.update(entryId, { error: t('tasks.attachmentSyncFailed') });
             }
           }
-          break;
+        } catch (error) {
+          const message = formatErrorMessage(error);
+          for (const { entryId } of uploadedEntries) {
+            await db.taskAttachmentUploads.update(entryId, { error: message });
+          }
+          handleRestrictionError(error);
         }
       }
     } catch {
@@ -176,6 +198,7 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
   const interval = globalThis.setInterval(retry, 15_000);
   retry();
   return () => {
+    disposed = true;
     stopped = true;
     globalThis.removeEventListener('online', retry);
     globalThis.clearInterval(interval);

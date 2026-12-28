@@ -234,7 +234,10 @@ export function useWorkspaceData(now: Date) {
     await database.taskAttachmentUploads.bulkPut(files.map((file) => ({
       id: crypto.randomUUID(), userId, taskId, file, filename: file.name, createdAt: new Date().toISOString(),
     })));
-    if (workspace && (isDemoMode() || navigator.onLine)) void sync.refreshSnapshot().catch(() => undefined);
+    if (files.length && workspace && (isDemoMode() || navigator.onLine)) {
+      const task = await database.tasks.get(taskId);
+      if (task && task.userId === userId && !task.deletedAt && !task.version) sync.syncNow();
+    }
   }
 
   async function openAttachment(_taskId: string, attachmentId: string) {
