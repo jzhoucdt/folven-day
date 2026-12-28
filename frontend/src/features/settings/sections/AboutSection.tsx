@@ -58,7 +58,11 @@ export function AboutSection({ notify, onUpdateFound, connected = true }: { noti
     finally { setOpening(false); }
   }
   async function copyCommand() {
-    if (!notice?.copyCommand || !(await copyText(notice.copyCommand))) return;
+    if (!notice?.copyCommand) return;
+    if (!(await copyText(notice.copyCommand))) {
+      notify(t('settings.about.copyFailed'));
+      return;
+    }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   }
