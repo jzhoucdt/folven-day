@@ -1,5 +1,6 @@
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '../types/domain';
 import { currentDate, taskDay, toIso } from '../features/tasks/taskData';
@@ -156,7 +157,7 @@ describe('Today task groups', () => {
       task('Unrelated pin', null, { isPinned: true }),
       task('Rent reminder', null, { isPinned: true }),
     ], 'inbox');
-    const search = container.querySelector<HTMLInputElement>('input[aria-label="搜索任务"]');
+    const search = within(container).getByRole('textbox', { name: '搜索任务或 #标签...' });
     expect(search).toBeTruthy();
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     await act(async () => {

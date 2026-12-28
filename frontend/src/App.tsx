@@ -1,4 +1,4 @@
-﻿import { t, useI18n, type MessageKey } from './i18n';
+import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
 import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
@@ -18,6 +18,8 @@ import { isScheduledOn } from './features/habits/habitSchedule';
 import { TaskDetailDrawer } from './components/TaskDetailDrawer';
 import { TaskWorkspaceLayout, useTaskWorkspaceViewport } from './components/TaskWorkspaceLayout';
 import { TasksView } from './components/TasksView';
+import { FormField } from './components/ui/FormField';
+import { IconButton } from './components/ui/IconButton';
 import { hasRevocationNotice, subscribeRevocationNotice } from './sessionLifecycle';
 import { completeLogout } from './sessionLifecycle';
 import { OidcCallbackFeedback } from './features/auth/OidcCallbackFeedback';
@@ -44,8 +46,10 @@ import type { CloudSyncRestriction } from './lib/serverActionError';
 import { useActiveAnnouncements } from './lib/useActiveAnnouncements';
 import { ReminderLayer } from './components/ReminderLayer';
 import { DesktopUpdatePill } from './components/DesktopUpdatePill';
+import { LiveAnnouncer, announce } from './components/LiveAnnouncer';
+import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useFlipList } from './lib/useFlipList';
-import { apiClient, db, deleteEntity, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncEngine, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
+import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
@@ -68,6 +72,13 @@ const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ class
   { id: 'filters', labelKey: 'app.nav.filters', icon: Filter },
   { id: 'settings', labelKey: 'app.nav.settings', icon: Settings2 },
 ];
+const listTitleKeys = new Map<ListId, MessageKey>([
+  ['today', 'app.lists.today'],
+  ['next7', 'app.lists.next7'],
+  ['inbox', 'app.lists.inbox'],
+  ['filter', 'app.lists.filter'],
+  ['abandoned', 'app.lists.abandoned'],
+]);
 declare global { interface Window { __dailyosHandleBack?: () => boolean } }
 
 const getActiveTab = () => railItems.find(({ id }) => id === window.location.hash.slice(2).split('/')[0])?.id ?? resolveHome(readLocalNavPrefs() ?? defaultNavPrefs);
@@ -81,7 +92,8 @@ function useSyncStatus(userId: string, connected: boolean) {
   const [counts, setCounts] = useState({ pending: 0, conflicts: 0 });
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
-    const subscription = liveQuery(() => db.outbox.toArray()).subscribe({ next: (entries) => setCounts({
+    const database = getDb();
+    const subscription = liveQuery(() => database.outbox.toArray()).subscribe({ next: (entries) => setCounts({
       pending: entries.filter((entry) => entry.status === 'pending').length,
       conflicts: entries.filter((entry) => entry.status === 'conflict' || entry.status === 'failed').length,
     }) });
@@ -166,13 +178,25 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     : t(syncMode === 'cloud' ? 'sidebar.sync.cloud' : 'sidebar.sync.selfHosted');
   const railSyncStatus = connected ? sidebarStatus : t('sidebar.sync.localRail');
   const SyncIcon = connected ? Cloud : CloudOff;
+  const syncPhase = !connected ? 'local'
+    : syncStatus.conflicts ? `conflicts:${syncStatus.conflicts}`
+    : !syncStatus.online ? `offline:${syncStatus.pending}`
+    : syncStatus.pending || !data.tasksReady ? 'syncing' : 'synced';
+  const syncStateKey = `${syncMode}:${syncPhase}`;
+  const previousSyncState = useRef(syncStateKey);
+  useEffect(() => {
+    if (previousSyncState.current === syncStateKey) return;
+    previousSyncState.current = syncStateKey;
+    if (connected && !inDemoShell) announce(sidebarStatus);
+  }, [syncStateKey, sidebarStatus, connected, inDemoShell]);
   const announcements = useActiveAnnouncements();
   const [syncRestriction, setSyncRestriction] = useState<CloudSyncRestriction | null>(null);
   const [dismissedRestrictionAt, setDismissedRestrictionAt] = useState<string | null>(null);
   useEffect(() => {
-    if (typeof syncEngine.subscribeRestriction !== 'function') return;
-    return syncEngine.subscribeRestriction((restriction) => setSyncRestriction(restriction));
-  }, []);
+    const engine = getSyncEngine();
+    if (typeof engine.subscribeRestriction !== 'function') return;
+    return engine.subscribeRestriction((restriction) => setSyncRestriction(restriction));
+  }, [userId]);
   let syncServerBaseUrl: string | null = null;
   try { syncServerBaseUrl = apiClient.resolveUrl('').href; } catch { /* A missing server URL only disables root-domain matching. */ }
   const userName = profile?.nickname?.trim() || t('app.friend');
@@ -191,7 +215,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   useEffect(() => {
     if (userId) void refreshProfile().catch(() => undefined);
   }, [userId]);
-  useEffect(() => syncEngine.subscribeEvents((event) => {
+  useEffect(() => getSyncEngine().subscribeEvents((event) => {
     if (event.type === 'preferences_updated') void refreshPreferences(userId).catch(() => undefined);
   }), [userId]);
   useEffect(() => {
@@ -201,7 +225,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     flush();
     return () => window.removeEventListener('online', flush);
   }, [userId]);
-  useEffect(() => startTaskAttachmentUploads(db, apiClient, syncEngine, userId), [userId]);
+  useEffect(() => startTaskAttachmentUploads(getDb(), apiClient, getSyncEngine(), userId), [userId]);
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
@@ -474,6 +498,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     void updatePreferences({ tagOrder: order }).catch(report);
   };
   const activeTagLabel = activeList.startsWith('tag:') ? activeList.slice(4) : undefined;
+  const listTitleKey = listTitleKeys.get(activeList);
+  const sectionTitle = mobileMoreOpen ? t('app.nav.more')
+    : activeTab !== 'tasks' ? t(railItems.find((item) => item.id === activeTab)?.labelKey ?? 'app.nav.tasks')
+    : listTitleKey ? t(listTitleKey)
+    : activeTagLabel || activeFilter?.name || customLists.find((list) => list.id === activeList)?.name || t('app.nav.tasks');
+  useDocumentTitle(inDemoShell ? undefined : sectionTitle);
   const editingTag = data.tags.find(({ id }) => id === editingTagId);
   const requestDeleteTag = (id: string) => {
     const tag = tagItems.find((item) => item.id === id);
@@ -715,37 +745,40 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                           />
                         </label>
                         {isCustomAvatar && (
-                          <button
-                            type="button"
+                          <IconButton
                             onClick={handleResetAvatar}
-                            title={t('app.profile.resetAvatar')}
+                            label={t('app.profile.resetAvatar')}
+                            icon={<RotateCcw className="w-3.5 h-3.5" />}
                             className="px-2.5 py-1.5 rounded-xl border border-[color:var(--border-hairline)] text-xs text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] transition-colors"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
+                          />
                         )}
                       </div>
 
                       <form onSubmit={handleSaveUserName} className="space-y-2 pt-1 border-t border-[color:var(--border-hairline)]">
-                        <label className="block text-11 text-[color:var(--text-secondary)]">
-                          {t('app.profile.displayName')}
-                        </label>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            value={draftUserName}
-                            onChange={(e) => setDraftUserName(e.target.value)}
-                            maxLength={12}
-                            placeholder={t('app.profile.namePlaceholder')}
-                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-xs text-[color:var(--text-primary)] fv-focus-ring focus:border-[color:var(--accent)]"
-                          />
-                          <button
-                            type="submit"
-                            className="px-2.5 py-1.5 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium inline-flex items-center gap-1 hover:opacity-95 shrink-0"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        <FormField
+                          label={t('app.profile.displayName')}
+                          labelClassName="block text-11 text-[color:var(--text-secondary)]"
+                        >
+                          {(fieldId) => (
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                id={fieldId}
+                                type="text"
+                                value={draftUserName}
+                                onChange={(e) => setDraftUserName(e.target.value)}
+                                maxLength={12}
+                                placeholder={t('app.profile.namePlaceholder')}
+                                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-xs text-[color:var(--text-primary)] fv-focus-ring focus:border-[color:var(--accent)]"
+                              />
+                              <IconButton
+                                type="submit"
+                                label={t('tasks.save')}
+                                icon={<Check className="w-3.5 h-3.5" />}
+                                className="px-2.5 py-1.5 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium inline-flex items-center gap-1 hover:opacity-95 shrink-0"
+                              />
+                            </div>
+                          )}
+                        </FormField>
                       </form>
                       {!connected && !inDemoShell && <button type="button" className="text-xs font-medium text-[color:var(--text-primary)] underline underline-offset-4" onClick={() => {
                         setProfileMenuOpen(false);
@@ -1012,7 +1045,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         {announcements.length > 0 && <AnnouncementBanner announcements={announcements} />}
         {connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt && <CloudSyncRestrictedBanner
           restriction={syncRestriction} serverBaseUrl={syncServerBaseUrl}
-          onRetry={() => syncEngine.retryAfterRestriction()}
+          onRetry={() => getSyncEngine().retryAfterRestriction()}
           onUseOffline={() => completeLogout({ clearCache: false })}
           onDismiss={() => setDismissedRestrictionAt(syncRestriction.occurredAt)} />}
       </div>}
@@ -1161,6 +1194,7 @@ export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) 
     </div>}
   </>;
   const appContent = <>
+    <LiveAnnouncer />
     {content}
     {revoked && <div role="alert" className="fixed inset-x-4 top-4 z-[100] mx-auto max-w-xl rounded-xl border border-[color:var(--priority-high)] bg-[color:var(--surface)] px-4 py-3 text-sm text-[color:var(--priority-high)] shadow-lg">{t('auth.sessionRevoked')}</div>}
   </>;

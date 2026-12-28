@@ -44,13 +44,17 @@ vi.mock('./storage/db', () => {
     syncMeta: { put: mocks.syncMetaPut },
     taskAttachmentUploads: { where: () => ({ equals: (userId: string) => ({ toArray: async () => mocks.attachmentUploads.filter((upload) => upload.userId === userId) }) }) },
   };
-  return { db, localWorkspaceDb: db };
+  return { getDb: () => db, getPreviousAccountDb: () => undefined, syncWorkspaceDatabase: () => db, localWorkspaceDb: db };
 });
 vi.mock('./storage/mergeLocalWorkspace', () => ({ mergeLocalWorkspace: async () => false }));
 vi.mock('./storage/safetyBackup', () => ({ createLocalSafetyBackup: mocks.safetyBackup }));
-vi.mock('./storage/syncEngine', () => ({
-    syncEngine: { stop: mocks.stop, start: mocks.start, syncNow: mocks.syncNow, pushOutbox: mocks.pushOutbox },
-}));
+vi.mock('./storage/syncEngine', () => {
+  const engine = { stop: mocks.stop, start: mocks.start, syncNow: mocks.syncNow, pushOutbox: mocks.pushOutbox };
+  return {
+    getSyncEngine: () => engine,
+    setSessionRevokedHandler: vi.fn(),
+  };
+});
 vi.mock('./theme/appearanceStore', () => ({ useAppearanceStore: { getState: () => ({ applyAppearancePreferences: mocks.appearanceReset }) } }));
 vi.mock('./theme/customThemeStore', () => ({
   emptyCustomTheme: () => ({ version: 1, light: {}, dark: {} }),

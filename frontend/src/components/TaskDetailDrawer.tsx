@@ -33,6 +33,8 @@ import { DateTimeRangeSheet, type DateTimeRangeValue } from './DateTimeRangeShee
 import { HalfSheet } from './HalfSheet';
 import { PRIORITY_CONFIG } from './taskPresentation';
 import { TaskCheckbox } from './TaskCheckbox';
+import { FormField } from './ui/FormField';
+import { IconButton } from './ui/IconButton';
 import { TaskPinButton } from './TaskPin';
 import { splitReminderOffsets } from '../features/tasks/reminderMeta';
 
@@ -135,6 +137,13 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
 }) => {
   const { t } = useI18n();
   const { dateLabel, timeLabel } = formatTaskDetailTiming(task, blockSchedule);
+  const fieldPlaceholders = {
+    title: t('tasks.titlePlaceholder'),
+    description: t('tasks.descriptionPlaceholder'),
+    tag: t('tasks.newTagEnter'),
+    subtask: t('tasks.addSubtaskPlaceholder'),
+    comment: t('tasks.commentPlaceholder'),
+  };
   const [newSubtask, setNewSubtask] = useState('');
   const [newComment, setNewComment] = useState('');
   const [showDatePicker, setShowDatePicker] = useState<'due' | 'block'>();
@@ -328,6 +337,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
       <div
         className={`flex h-full min-w-0 flex-col text-[color:var(--text-primary)]${docked ? '' : ' bg-[color:var(--surface)]'}`}
       >
+        <h2 className="sr-only">{t('tasks.details')}</h2>
         {/* Top Action Bar */}
         <div className={`flex items-center justify-between px-5 py-3.5 border-b border-[color:var(--border-hairline)] shrink-0${docked ? ' window-titlebar-safe-header' : ''}`}>
           <div className="flex items-center gap-2.5">
@@ -365,22 +375,18 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
               {isAbandoned ? <RotateCcw className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
               <span>{isAbandoned ? t('tasks.restoreTask') : t('tasks.abandon')}</span>
             </button>
-            <button
-              type="button"
+            <IconButton
               onClick={() => void run(() => onDeleteTask(task.id)).then((deleted) => { if (deleted) onClose(); })}
-              title={t('tasks.deleteTask')}
+              label={t('tasks.deleteTask')}
+              icon={<Trash2 className="w-4 h-4" />}
               className="p-2 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
+            />
+            <IconButton
               onClick={onClose}
-              title={t('tasks.closeDetails')}
+              label={t('tasks.closeDetails')}
+              icon={<X className="w-4 h-4" />}
               className="p-2 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            />
           </div>
         </div>
 
@@ -389,36 +395,46 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
           {error && <p role="alert" className="text-xs text-[color:var(--priority-high)]">{error}</p>}
           {/* Title & Description */}
           <div className="space-y-3">
-            <textarea
-              value={draftTitle ?? task.title}
-              onChange={(e) => setDraftTitle(e.target.value)}
-              onBlur={() => {
-                const title = draftTitle?.trim();
-                if (!title || title === task.title) { setDraftTitle(undefined); return; }
-                void onUpdateTask(task.id, { title });
-              }}
-              rows={2}
-              placeholder={t('tasks.titlePlaceholder')}
-              className={`w-full resize-none bg-transparent text-17 font-semibold leading-snug fv-focus-ring rounded-md placeholder:text-[color:var(--text-muted)] ${
-                task.completed || isAbandoned ? 'line-through text-[color:var(--text-muted)]' : ''
-              }`}
-            />
+            <FormField label={fieldPlaceholders.title} srOnly className="block">
+              {(fieldId) => (
+                <textarea
+                  id={fieldId}
+                  value={draftTitle ?? task.title}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  onBlur={() => {
+                    const title = draftTitle?.trim();
+                    if (!title || title === task.title) { setDraftTitle(undefined); return; }
+                    void onUpdateTask(task.id, { title });
+                  }}
+                  rows={2}
+                  placeholder={fieldPlaceholders.title}
+                  className={`w-full resize-none bg-transparent text-17 font-semibold leading-snug fv-focus-ring rounded-md placeholder:text-[color:var(--text-muted)] ${
+                    task.completed || isAbandoned ? 'line-through text-[color:var(--text-muted)]' : ''
+                  }`}
+                />
+              )}
+            </FormField>
             <div className="relative">
-            <textarea
-              ref={hashTags.ref}
-              value={draftDescription ?? task.description}
-              {...hashTags.bind}
-              onBlur={() => {
-                hashTags.bind.onBlur();
-                if (draftDescription !== undefined && draftDescription !== task.description) {
-                  void onUpdateTask(task.id, { description: draftDescription });
-                }
-              }}
-              rows={3}
-              placeholder={t('tasks.descriptionPlaceholder')}
-              className="w-full resize-none bg-[color:var(--surface-inset)] rounded-xl px-3.5 py-2.5 text-13-5 leading-relaxed text-[color:var(--text-primary)] dark:text-[#E2E0D8] placeholder:text-[color:var(--text-muted)] border border-transparent focus:border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] fv-focus-ring transition-colors"
-            />
-            {hashTags.popover}
+              <FormField label={fieldPlaceholders.description} srOnly>
+                {(fieldId) => (
+                  <textarea
+                    id={fieldId}
+                    ref={hashTags.ref}
+                    value={draftDescription ?? task.description}
+                    {...hashTags.bind}
+                    onBlur={() => {
+                      hashTags.bind.onBlur();
+                      if (draftDescription !== undefined && draftDescription !== task.description) {
+                        void onUpdateTask(task.id, { description: draftDescription });
+                      }
+                    }}
+                    rows={3}
+                    placeholder={fieldPlaceholders.description}
+                    className="w-full resize-none bg-[color:var(--surface-inset)] rounded-xl px-3.5 py-2.5 text-13-5 leading-relaxed text-[color:var(--text-primary)] dark:text-[#E2E0D8] placeholder:text-[color:var(--text-muted)] border border-transparent focus:border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] fv-focus-ring transition-colors"
+                  />
+                )}
+              </FormField>
+              {hashTags.popover}
             </div>
           </div>
 
@@ -600,13 +616,18 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                     ))}
                   </div>
                   <form onSubmit={handleCreateTag} className="mt-1 pt-1.5 border-t border-[color:var(--border-hairline)]">
-                    <input
-                      type="text"
-                      value={newTag}
-                      onChange={(e) => setNewTag(e.target.value)}
-                      placeholder={t('tasks.newTagEnter')}
-                      className="w-full bg-transparent px-2.5 py-1.5 text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md"
-                    />
+                    <FormField label={fieldPlaceholders.tag} srOnly>
+                      {(fieldId) => (
+                        <input
+                          id={fieldId}
+                          type="text"
+                          value={newTag}
+                          onChange={(e) => setNewTag(e.target.value)}
+                          placeholder={fieldPlaceholders.tag}
+                          className="w-full bg-transparent px-2.5 py-1.5 text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md"
+                        />
+                      )}
+                    </FormField>
                   </form>
                   <div className="mt-1 pt-1.5 border-t border-[color:var(--border-hairline)] flex justify-end">
                     <button
@@ -625,9 +646,9 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
           {/* Subtasks Section */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-semibold text-[color:var(--text-secondary)]">
+              <h3 className="text-xs font-semibold text-[color:var(--text-secondary)]">
                 {t('tasks.subtaskChecklist')}
-              </h4>
+              </h3>
               {task.subtasks.length > 0 && (
                 <span className="text-xs text-[color:var(--text-muted)] tabular-nums">
                   {completedSubCount}/{task.subtasks.length}
@@ -681,14 +702,19 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
             </div>
 
             <form onSubmit={handleAddSubtask} className="flex items-center gap-2 pt-1">
-              <Plus className="w-4 h-4 text-[color:var(--text-muted)] shrink-0" />
-              <input
-                type="text"
-                value={newSubtask}
-                onChange={(e) => setNewSubtask(e.target.value)}
-                placeholder={t('tasks.addSubtaskPlaceholder')}
-                className="flex-1 bg-transparent text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md py-1"
-              />
+              <Plus className="w-4 h-4 text-[color:var(--text-muted)] shrink-0" aria-hidden="true" />
+              <FormField label={fieldPlaceholders.subtask} srOnly>
+                {(fieldId) => (
+                  <input
+                    id={fieldId}
+                    type="text"
+                    value={newSubtask}
+                    onChange={(e) => setNewSubtask(e.target.value)}
+                    placeholder={fieldPlaceholders.subtask}
+                    className="flex-1 bg-transparent text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md py-1"
+                  />
+                )}
+              </FormField>
               {newSubtask.trim() && (
                 <button
                   type="submit"
@@ -703,10 +729,10 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
           {/* Attachments Section */}
           <div className="space-y-3 pt-2 border-t border-[color:var(--border-hairline)]">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-semibold text-[color:var(--text-secondary)] flex items-center gap-1.5">
+              <h3 className="text-xs font-semibold text-[color:var(--text-secondary)] flex items-center gap-1.5">
                 <Paperclip className="w-3.5 h-3.5" />
                 <span>{t('tasks.attachments')}</span>
-              </h4>
+              </h3>
               {onUploadAttachments && <button
                 type="button"
                 onClick={() => fileInput.current?.click()}
@@ -799,10 +825,10 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
 
           {/* Comments / Activity Log Timeline */}
           <div className="space-y-3.5 pt-2 border-t border-[color:var(--border-hairline)]">
-            <h4 className="text-xs font-semibold text-[color:var(--text-secondary)] flex items-center gap-1.5">
+            <h3 className="text-xs font-semibold text-[color:var(--text-secondary)] flex items-center gap-1.5">
               <MessageSquare className="w-3.5 h-3.5" />
               <span>{t('tasks.commentsCount', { count: task.comments.length })}</span>
-            </h4>
+            </h3>
 
             <div className="space-y-3.5">
               {task.comments.length === 0 ? (
@@ -845,13 +871,18 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
           onSubmit={handleAddComment}
           className="px-4 py-3 border-t border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] flex items-center gap-2 shrink-0"
         >
-          <input
-            type="text"
-            value={newComment}
-            onChange={(e) => setNewComment(e.target.value)}
-            placeholder={t('tasks.commentPlaceholder')}
-            className="min-w-0 flex-1 bg-[color:var(--surface)] border border-[color:var(--border-hairline)] rounded-xl px-3.5 py-2 text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors"
-          />
+          <FormField label={fieldPlaceholders.comment} srOnly>
+            {(fieldId) => (
+              <input
+                id={fieldId}
+                type="text"
+                value={newComment}
+                onChange={(e) => setNewComment(e.target.value)}
+                placeholder={fieldPlaceholders.comment}
+                className="min-w-0 flex-1 bg-[color:var(--surface)] border border-[color:var(--border-hairline)] rounded-xl px-3.5 py-2 text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors"
+              />
+            )}
+          </FormField>
           <button
             type="submit"
             disabled={!newComment.trim()}
@@ -885,13 +916,13 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
               referrerPolicy="no-referrer"
               className="w-full h-auto max-h-[75vh] object-contain"
             />
-            <button
-              type="button"
+            <IconButton
               onClick={() => setPreviewImage(null)}
+              label={t('tasks.close')}
+              icon={<X className="w-4 h-4" />}
+              showTooltip={false}
               className="absolute top-3 right-3 p-2 rounded-full bg-[color:color-mix(in_srgb,var(--text-primary)_70%,transparent)] text-white hover:bg-[color:var(--text-primary)] transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            />
           </div>
         </div>
       )}
