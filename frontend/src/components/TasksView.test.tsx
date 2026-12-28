@@ -10,6 +10,32 @@ import { TasksView } from './TasksView';
 import type { DateTimeRangeValue } from './DateTimeRangeSheet';
 import { useI18nStore } from '../i18n';
 
+let reducedMotionMatches = false;
+const reducedMotionListeners = new Set<() => void>();
+Object.defineProperty(window, 'matchMedia', {
+  configurable: true,
+  writable: true,
+  value: vi.fn().mockImplementation((query: string) => {
+    const isReducedQuery = query.includes('prefers-reduced-motion');
+    const mql = {
+      get matches() { return isReducedQuery ? reducedMotionMatches : false; },
+      media: query,
+      onchange: null,
+      addListener: (cb: () => void) => { if (isReducedQuery) reducedMotionListeners.add(cb); },
+      removeListener: (cb: () => void) => { if (isReducedQuery) reducedMotionListeners.delete(cb); },
+      addEventListener: (_type: string, cb: () => void) => { if (isReducedQuery) reducedMotionListeners.add(cb); },
+      removeEventListener: (_type: string, cb: () => void) => { if (isReducedQuery) reducedMotionListeners.delete(cb); },
+      dispatchEvent: vi.fn(),
+    };
+    return mql;
+  }),
+});
+
+function setReducedMotion(matches: boolean) {
+  reducedMotionMatches = matches;
+  reducedMotionListeners.forEach((cb) => cb());
+}
+
 beforeEach(() => useI18nStore.getState().setLanguage('zh-CN'));
 afterEach(() => useI18nStore.getState().setLanguage('system'));
 
@@ -342,5 +368,258 @@ describe('quick-add reminder defaults', () => {
     await submitQuickAdd('随手记');
     expect(captured).toHaveLength(1);
     expect(captured[0]?.schedule?.reminderOffsets).toEqual([]);
+  });
+});
+
+describe('completion dwell, FLIP reflow, and collapsible sections', () => {
+  let container: HTMLElement;
+  let root: Root;
+  let toggleCalls: Array<[string, boolean]>;
+  let observedTasks: Task[];
+
+  beforeEach(() => {
+    toggleCalls = [];
+    setReducedMotion(false);
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    environment.IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    setReducedMotion(false);
+    await act(async () => root.unmount());
+    container.remove();
+    delete environment.IS_REACT_ACT_ENVIRONMENT;
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  function button(label: string): HTMLButtonElement {
+    const match = [...container.querySelectorAll('button')].find((candidate) =>
+      candidate.getAttribute('aria-label') === label || candidate.textContent?.trim().startsWith(label));
+    expect(match).toBeDefined();
+    return match!;
+  }
+
+  function findButton(label: string): HTMLButtonElement | undefined {
+    return [...container.querySelectorAll('button')].find((candidate) =>
+      candidate.getAttribute('aria-label') === label || candidate.textContent?.trim().startsWith(label));
+  }
+
+  async function click(target: HTMLButtonElement) {
+    await act(async () => target.click());
+  }
+
+  async function renderHarness(
+    initialTasks: Task[],
+    options: {
+      activeList?: string;
+      todayHabits?: Array<{ id: string; name: string; color: string; completedToday: boolean; note?: string }>;
+    } = {},
+  ) {
+    let setListExternal: ((next: string) => void) | undefined;
+    function Harness() {
+      const [items, setItems] = useState(initialTasks);
+      const [list, setList] = useState(options.activeList ?? 'today');
+      observedTasks = items;
+      setListExternal = setList;
+      return (
+        <TasksView
+          tasks={items.map((item) => toTaskView(item, [], [], [], [], new Date()))}
+          activeList={list}
+          selectedTaskId={null}
+          onSelectTask={() => {}}
+          onAddTask={() => {}}
+          onSetTaskPinned={(id, isPinned) => {
+            setItems((current) => current.map((item) => (item.id === id ? { ...item, isPinned } : item)));
+          }}
+          onToggleTask={(id, completed) => {
+            toggleCalls.push([id, completed]);
+            setItems((current) => current.map((item) => (item.id === id
+              ? { ...item, status: completed ? 'completed' : 'todo' } : item)));
+          }}
+          todayHabits={(options.todayHabits ?? []) as never}
+        />
+      );
+    }
+    await act(async () => root.render(<Harness />));
+    return {
+      switchList: async (next: string) => {
+        await act(async () => setListExternal?.(next));
+      },
+    };
+  }
+
+  it('holds active and overdue tasks in place for 240ms with checked state before moving to completed', async () => {
+    const today = toIso(currentDate());
+    const overdue = toIso(`${currentDate(-2)}T10:00`);
+    await renderHarness([
+      task('Overdue item', overdue),
+      task('Today item', today),
+    ]);
+
+    const todayBox = button('完成 Today item · 无优先级');
+    await click(todayBox);
+    // Optimistic persistence fires immediately
+    expect(observedTasks.find((item) => item.id === 'Today item')?.status).toBe('completed');
+    // Still dwelling in active list with checked visual state and excluded from completed section
+    expect(button('完成 Today item · 无优先级').getAttribute('aria-pressed')).toBe('true');
+    expect(findButton('已完成')).toBeUndefined();
+
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    expect(button('完成 Today item · 无优先级').getAttribute('aria-pressed')).toBe('true');
+    expect(findButton('已完成')).toBeUndefined();
+
+    await act(async () => vi.advanceTimersByTimeAsync(40));
+    expect(findButton('已完成')).toBeDefined();
+    expect(button('撤销完成 Today item · 无优先级')).toBeDefined();
+
+    // Overdue task also dwells for 240ms before leaving the overdue section
+    const overdueBox = button('完成 Overdue item · 无优先级');
+    await click(overdueBox);
+    expect(button('完成 Overdue item · 无优先级').getAttribute('aria-pressed')).toBe('true');
+    await act(async () => vi.advanceTimersByTimeAsync(239));
+    expect(button('完成 Overdue item · 无优先级').getAttribute('aria-pressed')).toBe('true');
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(findButton('已过期')).toBeUndefined();
+  });
+
+  it('bypasses the 240ms completion dwell immediately when prefers-reduced-motion is active', async () => {
+    setReducedMotion(true);
+    await renderHarness([task('Quick done', toIso(currentDate()))]);
+    await click(button('完成 Quick done · 无优先级'));
+    expect(observedTasks[0]?.status).toBe('completed');
+    expect(findButton('已完成')).toBeDefined();
+    expect(button('撤销完成 Quick done · 无优先级')).toBeDefined();
+  });
+
+  it('allows rapid sequential completions with independent dwell timers and no duplicate onToggleTask calls', async () => {
+    const today = toIso(currentDate());
+    await renderHarness([task('Task A', today), task('Task B', today)]);
+
+    await click(button('完成 Task A · 无优先级'));
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    await click(button('完成 Task B · 无优先级'));
+
+    expect(toggleCalls).toEqual([['Task A', true], ['Task B', true]]);
+    // Both are dwelling at t=100ms
+    expect(button('完成 Task A · 无优先级').getAttribute('aria-pressed')).toBe('true');
+    expect(button('完成 Task B · 无优先级').getAttribute('aria-pressed')).toBe('true');
+
+    // At t=240ms, Task A exits while Task B continues dwelling
+    await act(async () => vi.advanceTimersByTimeAsync(140));
+    expect(button('撤销完成 Task A · 无优先级')).toBeDefined();
+    expect(button('完成 Task B · 无优先级').getAttribute('aria-pressed')).toBe('true');
+
+    // At t=340ms, Task B exits cleanly too
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(button('撤销完成 Task B · 无优先级')).toBeDefined();
+    expect(toggleCalls).toEqual([['Task A', true], ['Task B', true]]);
+  });
+
+  it('cancels pending dwell timers on undo, re-toggle, list switch, and unmount', async () => {
+    const today = toIso(currentDate());
+    const { switchList } = await renderHarness([
+      task('Undo task', today),
+      task('Retoggle task', today),
+      task('Switch task', today),
+    ]);
+
+    // 1. Undo during dwell restores active state and cancels dwell
+    await click(button('完成 Undo task · 无优先级'));
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    await click(button('已完成 1 项，撤销'));
+    expect(observedTasks.find((item) => item.id === 'Undo task')?.status).toBe('todo');
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(button('完成 Undo task · 无优先级').getAttribute('aria-pressed')).toBe('false');
+    expect(findButton('已完成')).toBeUndefined();
+
+    // 2. Clicking a dwelling task again unchecks it and cancels dwell
+    await click(button('完成 Retoggle task · 无优先级'));
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    await click(button('完成 Retoggle task · 无优先级'));
+    expect(observedTasks.find((item) => item.id === 'Retoggle task')?.status).toBe('todo');
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(button('完成 Retoggle task · 无优先级').getAttribute('aria-pressed')).toBe('false');
+
+    // 3. Switching lists clears pending dwell timers
+    await click(button('完成 Switch task · 无优先级'));
+    await switchList('inbox');
+    // Only the 3000ms undo snackbar timer may remain; no dwell timer leaks on unmount
+    await act(async () => root.unmount());
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('applies FLIP transform glides to surviving sibling rows on reorder and skips them under reduced motion', async () => {
+    const today = toIso(currentDate());
+    await renderHarness([
+      task('First task', today),
+      task('Second task', today),
+    ], { activeList: 'inbox' });
+
+    const firstRow = button('完成 First task · 无优先级').closest('div.group') as HTMLElement;
+    const secondRow = button('完成 Second task · 无优先级').closest('div.group') as HTMLElement;
+    expect(firstRow).toBeTruthy();
+    expect(secondRow).toBeTruthy();
+
+    let firstCalls = 0;
+    vi.spyOn(firstRow, 'getBoundingClientRect').mockImplementation(() => {
+      firstCalls += 1;
+      const top = firstCalls === 1 ? 0 : 60;
+      return {
+        top, left: 0, right: 300, bottom: top + 50, width: 300, height: 50, x: 0, y: top, toJSON: () => {},
+      };
+    });
+    vi.spyOn(secondRow, 'getBoundingClientRect').mockImplementation(() => ({
+      top: 60, left: 0, right: 300, bottom: 110, width: 300, height: 50, x: 0, y: 60, toJSON: () => {},
+    }));
+
+    const pinSecond = secondRow.querySelector<HTMLButtonElement>('button[aria-label="置顶"]')!;
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+
+    await click(pinSecond);
+    expect(firstRow.style.transform).toBe('translate3d(0px, -60px, 0)');
+    expect(rafSpy).toHaveBeenCalled();
+
+    // Under reduced motion, FLIP skips transform glides completely
+    firstRow.style.transform = '';
+    rafSpy.mockClear();
+    setReducedMotion(true);
+    const unpinSecond = secondRow.querySelector<HTMLButtonElement>('button[aria-label="取消置顶"]')!;
+    await click(unpinSecond);
+    expect(firstRow.style.transform).toBe('');
+    expect(rafSpy).not.toHaveBeenCalled();
+  });
+
+  it('toggles Today Habits and Completed sections smoothly with synchronized aria-expanded and inert', async () => {
+    const today = toIso(currentDate());
+    await renderHarness(
+      [task('Done item', today, { status: 'completed' })],
+      {
+        activeList: 'today',
+        todayHabits: [{ id: 'h-1', name: 'Drink water', color: '#2DBE60', completedToday: false }],
+      },
+    );
+
+    const habitsToggle = button('今日习惯');
+    const habitsPanel = document.getElementById(habitsToggle.getAttribute('aria-controls')!);
+    expect(habitsToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(habitsPanel?.hasAttribute('inert')).toBe(false);
+
+    await click(habitsToggle);
+    expect(habitsToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(habitsPanel?.hasAttribute('inert')).toBe(true);
+
+    const completedToggle = button('已完成');
+    const completedPanel = document.getElementById(completedToggle.getAttribute('aria-controls')!);
+    expect(completedToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(completedPanel?.hasAttribute('inert')).toBe(false);
+
+    await click(completedToggle);
+    expect(completedToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(completedPanel?.hasAttribute('inert')).toBe(true);
   });
 });

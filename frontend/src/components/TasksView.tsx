@@ -1,12 +1,11 @@
 import { formatDate, useI18n } from '../i18n';
 import type { SyncMode } from '../lib/apiClient';
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   Check,
   ChevronDown,
   ArrowUp,
-  ChevronRight,
   Bell,
   FileText,
   Flag,
@@ -33,6 +32,7 @@ import { haptics } from '../lib/haptics';
 import { parseNaturalInput } from '../lib/naturalDateParser';
 import { describeRepeat } from '../features/tasks/repeatMeta';
 import { useKeyboardAwareFocus, useVisualViewportInset } from '../lib/useVisualViewportInset';
+import { useFlipList } from '../lib/useFlipList';
 import { ActionMenu } from './ActionMenu';
 import { DateTimeRangeSheet, type DateTimeRangeValue } from './DateTimeRangeSheet';
 import { HalfSheet } from './HalfSheet';
@@ -106,6 +106,9 @@ const listHeaders = (t: ReturnType<typeof useI18n>['t']) => ({
 });
 
 type UndoNotice = { count: number; expiresAt: number; duration: number; undo: () => Promise<void> };
+
+const COMPLETION_DWELL_MS = 240;
+const MOTION_EASE = [0.16, 1, 0.3, 1] as const;
 
 const welcomeMessages = {
   local: 'tasks.welcome',
@@ -190,8 +193,46 @@ export const TasksView: React.FC<TasksViewProps> = ({
     onSelectTag: (name) => setPickedTags((current) => mergeTagNames(current, [name])),
   });
   const pendingCompletion = useRef(new Set<string>());
+  const [dwellingIds, setDwellingIds] = useState<Set<string>>(() => new Set());
+  const [pinSwapCount, setPinSwapCount] = useState(0);
+  const dwellTimersRef = useRef(new Map<string, number>());
   const overdueRowsId = useId();
+  const habitsRowsId = useId();
+  const completedRowsId = useId();
   const reducedMotion = useReducedMotion();
+
+  const clearDwell = useCallback((id: string) => {
+    const timer = dwellTimersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      dwellTimersRef.current.delete(id);
+    }
+    setDwellingIds((current) => {
+      if (!current.has(id)) return current;
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const clearAllDwells = useCallback(() => {
+    dwellTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    dwellTimersRef.current.clear();
+    setDwellingIds((current) => (current.size ? new Set() : current));
+  }, []);
+
+  useEffect(() => () => {
+    dwellTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    dwellTimersRef.current.clear();
+  }, []);
+
+  useEffect(() => {
+    clearAllDwells();
+  }, [activeList, activeTagLabel, activeFilterId, clearAllDwells]);
+
+  useEffect(() => {
+    if (reducedMotion) clearAllDwells();
+  }, [reducedMotion, clearAllDwells]);
   const today = currentDate();
   const weekEnd = currentDate(6);
   const tomorrow = currentDate(1);
@@ -253,13 +294,22 @@ export const TasksView: React.FC<TasksViewProps> = ({
     } else if (activeList === 'inbox') {
       result = result.filter((t) => t.listId === 'inbox');
     } else if (activeList === 'today') {
-      result = result.filter((t) => t.dueDate === today || (!t.completed && t.status !== 'abandoned' && t.dueDate && t.dueDate < today));
+      result = result.filter((t) => t.dueDate === today || ((!t.completed || dwellingIds.has(t.id)) && t.status !== 'abandoned' && t.dueDate && t.dueDate < today));
     } else if (activeList === 'next7') {
       result = result.filter((t) => t.dueDate >= today && t.dueDate <= weekEnd);
     } else if (activeList === 'abandoned') {
       result = result.filter((t) => t.status === 'abandoned');
     } else if (activeList === 'filter' && !activeFilterId) {
-      result = applyTaskFilter(result, filterState, { today, tomorrow, weekEnd });
+      if (dwellingIds.size > 0) {
+        const byId = new Map(result.map((t) => [t.id, t]));
+        result = applyTaskFilter(
+          result.map((t) => (dwellingIds.has(t.id) ? { ...t, completed: false } : t)),
+          filterState,
+          { today, tomorrow, weekEnd },
+        ).map((t) => byId.get(t.id) ?? t);
+      } else {
+        result = applyTaskFilter(result, filterState, { today, tomorrow, weekEnd });
+      }
     } else if (activeList !== 'filter') {
       result = result.filter((t) => scopedProjectIds ? scopedProjectIds.has(t.listId) : t.listId === activeList);
     }
@@ -275,16 +325,25 @@ export const TasksView: React.FC<TasksViewProps> = ({
     }
 
     return result;
-  }, [tasks, activeList, activeTagLabel, searchQuery, filterState, activeFilterId, scopedProjectIds, today, tomorrow, weekEnd]);
+  }, [tasks, activeList, activeTagLabel, searchQuery, filterState, activeFilterId, scopedProjectIds, today, tomorrow, weekEnd, dwellingIds]);
 
-  const activeTasks = filteredTasks.filter((t) => !t.completed && t.status !== 'abandoned').sort(compareTaskPins);
+  const activeTasks = filteredTasks.filter((t) => (!t.completed || dwellingIds.has(t.id)) && t.status !== 'abandoned').sort(compareTaskPins);
   const overdueTasks = activeList === 'today' ? activeTasks.filter((task) => task.dueDate < today) : [];
   const unpinnedOverdueTasks = overdueTasks.filter((task) => !task.isPinned);
   const dueTodayTasks = activeList === 'today' ? activeTasks.filter((task) => task.dueDate === today) : [];
   const pinnedTodayTasks = [...overdueTasks, ...dueTodayTasks].filter((task) => task.isPinned);
   const currentTasks = activeList === 'today' ? dueTodayTasks.filter((task) => !task.isPinned) : activeTasks;
   const noActiveRows = activeTasks.length === 0;
-  const completedTasks = filteredTasks.filter((t) => t.completed || t.status === 'abandoned');
+  const completedTasks = filteredTasks.filter((t) => (t.completed && !dwellingIds.has(t.id)) || t.status === 'abandoned');
+  const flipOrderKey = [
+    pinnedTodayTasks.map((task) => task.id).join(','),
+    unpinnedOverdueTasks.map((task) => task.id).join(','),
+    currentTasks.map((task) => task.id).join(','),
+  ].join('|');
+  const taskFlip = useFlipList(flipOrderKey);
+  const snapshotFlip = useCallback(() => {
+    if (!reducedMotion) taskFlip.snapshot();
+  }, [reducedMotion, taskFlip]);
   const abandonedCount = completedTasks.filter((t) => t.status === 'abandoned').length;
   const closedLabel = [
     completedTasks.length - abandonedCount > 0 && t('tasks.completedCount', { count: completedTasks.length - abandonedCount }),
@@ -300,6 +359,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     setQuickBusy(true);
     setError('');
     try {
+      snapshotFlip();
       await onAddTask({
         title,
         description: quickNote.trim(),
@@ -335,15 +395,46 @@ export const TasksView: React.FC<TasksViewProps> = ({
     if (pendingCompletion.current.has(task.id)) return;
     pendingCompletion.current.add(task.id);
     setError('');
+    const reopening = task.status === 'abandoned';
+    const isDwelling = dwellingIds.has(task.id);
+    const completing = !task.completed && !reopening && !isDwelling;
+    const shouldDwell = completing && !reducedMotion;
     try {
-      const reopening = task.status === 'abandoned';
-      await onToggleTask(task.id, reopening ? false : !task.completed);
-      if (!task.completed && !reopening) {
+      if (shouldDwell) {
+        const existingTimer = dwellTimersRef.current.get(task.id);
+        if (existingTimer !== undefined) window.clearTimeout(existingTimer);
+        setDwellingIds((current) => {
+          const next = new Set(current);
+          next.add(task.id);
+          return next;
+        });
+        const timer = window.setTimeout(() => {
+          dwellTimersRef.current.delete(task.id);
+          snapshotFlip();
+          setDwellingIds((current) => {
+            if (!current.has(task.id)) return current;
+            const next = new Set(current);
+            next.delete(task.id);
+            return next;
+          });
+        }, COMPLETION_DWELL_MS);
+        dwellTimersRef.current.set(task.id, timer);
+      } else {
+        clearDwell(task.id);
+        snapshotFlip();
+      }
+      await onToggleTask(task.id, completing);
+      if (completing) {
         haptics.fire('success');
-        const undo = async () => { await onToggleTask(task.id, false); };
+        const undo = async () => {
+          clearDwell(task.id);
+          snapshotFlip();
+          await onToggleTask(task.id, false);
+        };
         setCompletionUndo({ count: 1, duration: 3000, expiresAt: Date.now() + 3000, undo });
       }
     } catch {
+      if (shouldDwell) clearDwell(task.id);
       setError(t('tasks.updateFailed'));
     } finally {
       pendingCompletion.current.delete(task.id);
@@ -352,6 +443,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   const setTaskPinned = async (id: string, isPinned: boolean) => {
     setError('');
+    snapshotFlip();
+    if (activeList === 'today') setPinSwapCount((count) => count + 1);
     try { await onSetTaskPinned?.(id, isPinned); }
     catch { setError(t('tasks.updateFailed')); }
   };
@@ -359,6 +452,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const rollOverdue = async () => {
     if (!onRescheduleTask || !overdueTasks.length || rolloverBusy) return;
     setRolloverBusy(true);
+    snapshotFlip();
     setRolledIds(new Map(overdueTasks.map((task, index) => [task.id, index])));
     window.clearTimeout(rolledTimer.current);
     rolledTimer.current = window.setTimeout(() => setRolledIds(new Map()), 1200);
@@ -377,6 +471,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const runUndo = async (notice: UndoNotice, clear: () => void) => {
     if (Date.now() >= notice.expiresAt) return;
     clear();
+    snapshotFlip();
     try { await notice.undo(); }
     catch { setError(t('tasks.undoFailed')); }
   };
@@ -411,7 +506,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
       className={`relative z-10 fv-focus-ring ${!task.isPinned && !isMobile ? 'opacity-0 group-hover:opacity-100' : ''}`} />
   ) : task.isPinned ? <TaskPinIndicator className="size-3.5 text-[color:var(--text-secondary)]" /> : null;
 
-  const renderTaskRow = (task: Task, overdue = false) => {
+  const renderTaskRow = (task: Task, overdue = false, rowRef?: (el: HTMLElement | null) => void) => {
     const isSelected = selectedTaskId === task.id;
     const doneSubs = task.subtasks.filter((s) => s.completed).length;
     const hasRepeat = Boolean(task.rrule);
@@ -421,6 +516,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
     return (
       <div
+        ref={rowRef}
         key={task.id}
         className={`group relative isolate px-4 py-3.5 flex items-start gap-3.5 transition-colors ${
           isSelected
@@ -531,7 +627,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         </button>
         <div className="relative z-10 order-first pt-0.5">
           <TaskCheckbox
-            checked={task.completed}
+            checked={task.completed || dwellingIds.has(task.id)}
             priority={task.priority}
             onChange={() => void toggleTask(task)}
             label={t('tasks.completeNamed', { title: task.title })}
@@ -542,20 +638,31 @@ export const TasksView: React.FC<TasksViewProps> = ({
     );
   };
 
+  const rowExit = reducedMotion
+    ? undefined
+    : { opacity: 0, height: 0, transition: { duration: 0.2, ease: MOTION_EASE } };
+  const presenceKey = `${pinSwapCount}:${searchQuery.trim().toLowerCase()}`;
+
   const renderCurrentTaskList = (items: Task[]) => (
     <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] divide-y divide-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)] overflow-hidden">
-      {items.map((task) => {
-        const rolledIndex = rolledIds.get(task.id);
-        const staggered = rolledIndex !== undefined && !reducedMotion;
-        return (
-          <motion.div key={task.id}
-            initial={staggered ? { opacity: 0, y: -10 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: reducedMotion ? 0 : .2, delay: staggered ? Math.min(rolledIndex * .025, .2) : 0, ease: [0.16, 1, 0.3, 1] }}>
-            {renderTaskRow(task, activeList === 'today' && task.dueDate < today)}
-          </motion.div>
-        );
-      })}
+      <AnimatePresence key={presenceKey} initial={false}>
+        {items.map((task) => {
+          const rolledIndex = rolledIds.get(task.id);
+          const staggered = rolledIndex !== undefined && !reducedMotion;
+          return (
+            <motion.div
+              key={task.id}
+              initial={staggered ? { opacity: 0, y: -10 } : false}
+              animate={{ opacity: 1, y: 0, height: 'auto' }}
+              exit={rowExit}
+              transition={{ duration: reducedMotion ? 0 : 0.2, delay: staggered ? Math.min(rolledIndex * 0.025, 0.2) : 0, ease: MOTION_EASE }}
+              className="overflow-hidden"
+            >
+              {renderTaskRow(task, activeList === 'today' && task.dueDate < today, taskFlip.ref(task.id))}
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
     </div>
   );
 
@@ -896,7 +1003,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 <button type="button" aria-expanded={showOverdue} aria-controls={overdueRowsId}
                   onClick={() => setShowOverdue((open) => !open)}
                   className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--priority-high)]">
-                  {showOverdue ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  <ChevronDown className={`w-3.5 h-3.5 ${reducedMotion ? '' : 'transition-transform duration-200'} ${showOverdue ? '' : '-rotate-90'}`} aria-hidden="true" />
                   <span>{t('tasks.overdueCount', { count: overdueTasks.length })}</span>
                 </button>
               ) : <span className="text-xs font-medium text-[color:var(--priority-high)]">{t('tasks.overdueCount', { count: overdueTasks.length })}</span>}
@@ -907,9 +1014,22 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </header>
             <motion.div id={overdueRowsId} inert={!showOverdue} initial={false}
               animate={{ height: showOverdue ? 'auto' : 0, opacity: showOverdue ? 1 : 0 }}
-              transition={{ duration: reducedMotion ? 0 : .2 }}
+              transition={{ duration: reducedMotion ? 0 : 0.2, ease: MOTION_EASE }}
               className="overflow-hidden divide-y divide-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)]">
-              {unpinnedOverdueTasks.map((task) => renderTaskRow(task, true))}
+              <AnimatePresence key={presenceKey} initial={false}>
+                {unpinnedOverdueTasks.map((task) => (
+                  <motion.div
+                    key={task.id}
+                    initial={false}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={rowExit}
+                    transition={{ duration: reducedMotion ? 0 : 0.2, ease: MOTION_EASE }}
+                    className="overflow-hidden"
+                  >
+                    {renderTaskRow(task, true, taskFlip.ref(task.id))}
+                  </motion.div>
+                ))}
+              </AnimatePresence>
             </motion.div>
           </section>
         )}
@@ -945,13 +1065,20 @@ export const TasksView: React.FC<TasksViewProps> = ({
         {activeList === 'today' && !activeFilterId && !activeTagLabel && todayHabits.length > 0 && (
           <section className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] overflow-hidden">
             <header className="flex items-center justify-between gap-2 px-4 py-2.5">
-              <button type="button" aria-expanded={showHabits} onClick={() => setShowHabits((open) => !open)}
+              <button type="button" aria-expanded={showHabits} aria-controls={habitsRowsId} onClick={() => setShowHabits((open) => !open)}
                 className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] transition-colors">
-                {showHabits ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                <ChevronDown className={`w-3.5 h-3.5 ${reducedMotion ? '' : 'transition-transform duration-200'} ${showHabits ? '' : '-rotate-90'}`} aria-hidden="true" />
                 <span>{t('tasks.habitCount', { completed: todayHabits.filter((habit) => habit.completedToday).length, total: todayHabits.length })}</span>
               </button>
             </header>
-            {showHabits && (
+            <motion.div
+              id={habitsRowsId}
+              inert={!showHabits}
+              initial={false}
+              animate={{ height: showHabits ? 'auto' : 0, opacity: showHabits ? 1 : 0 }}
+              transition={{ duration: reducedMotion ? 0 : 0.2, ease: MOTION_EASE }}
+              className="overflow-hidden"
+            >
               <div className="divide-y divide-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)] border-t border-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)]">
                 {todayHabits.map((habit) => (
                   <button key={habit.id} type="button" onClick={() => onToggleHabit?.(habit.id)} aria-pressed={habit.completedToday}
@@ -966,7 +1093,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                   </button>
                 ))}
               </div>
-            )}
+            </motion.div>
           </section>
         )}
 
@@ -975,18 +1102,23 @@ export const TasksView: React.FC<TasksViewProps> = ({
           <div className="space-y-2 pb-4">
             <button
               type="button"
+              aria-expanded={showCompleted}
+              aria-controls={completedRowsId}
               onClick={() => setShowCompleted((v) => !v)}
               className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] transition-colors px-1"
             >
-              {showCompleted ? (
-                <ChevronDown className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5" />
-              )}
+              <ChevronDown className={`w-3.5 h-3.5 ${reducedMotion ? '' : 'transition-transform duration-200'} ${showCompleted ? '' : '-rotate-90'}`} aria-hidden="true" />
               <span>{closedLabel}</span>
             </button>
 
-            {showCompleted && (
+            <motion.div
+              id={completedRowsId}
+              inert={!showCompleted}
+              initial={false}
+              animate={{ height: showCompleted ? 'auto' : 0, opacity: showCompleted ? 1 : 0 }}
+              transition={{ duration: reducedMotion ? 0 : 0.2, ease: MOTION_EASE }}
+              className="overflow-hidden"
+            >
               <div className="rounded-lg bg-[#FFFFFF]/70 dark:bg-[#17181B]/65 border border-[color:var(--border-hairline)] divide-y divide-[color:color-mix(in_srgb,var(--border-hairline)_70%,transparent)] overflow-hidden">
                 {completedTasks.map((task) => (
                   <div
@@ -1023,7 +1155,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                   </div>
                 ))}
               </div>
-            )}
+            </motion.div>
           </div>
         )}
       </div>
