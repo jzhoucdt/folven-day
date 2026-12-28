@@ -65,7 +65,7 @@ export function FocusRecordModal({ session, target, tasks, habits, busy, onClose
 
         <label htmlFor="focus-record-note" className="mt-5 block text-xs font-medium text-[color:var(--text-secondary)]">{t('views.focus.note')}</label>
         <textarea id="focus-record-note" value={note} onChange={(event) => setNote(event.target.value)} rows={5} placeholder={t('views.focus.notePlaceholder')}
-          className="mt-1.5 w-full resize-none rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-3 py-2.5 text-13 leading-relaxed text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)]" />
+          className="mt-1.5 w-full resize-none rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-3 py-2.5 text-13 leading-relaxed text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)]" />
 
         <div className="mt-4 flex items-center justify-end">
           <button type="button" disabled={busy} onClick={() => void onDelete().then((deleted) => { if (deleted) onClose(); })} aria-label={t('views.focus.deleteSession')} title={t('views.focus.deleteSession')}

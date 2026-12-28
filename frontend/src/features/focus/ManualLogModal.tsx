@@ -23,7 +23,7 @@ interface Props {
   onSubmit: (input: ManualLogInput) => Promise<boolean>;
 }
 
-const field = 'w-full rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-3 py-2 text-13 text-[color:var(--text-primary)] focus:outline-none focus:border-[color:var(--accent)]';
+const field = 'w-full rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-3 py-2 text-13 text-[color:var(--text-primary)] fv-focus-ring focus:border-[color:var(--accent)]';
 
 export function ManualLogModal({ tasks, habits, initialTarget, busy, onClose, onSubmit }: Props) {
   const { t } = useI18n();

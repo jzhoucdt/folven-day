@@ -61,7 +61,7 @@ function ProjectForm({ title, initial, folders, onSave, onClose }: Omit<Props, '
         <span className='text-xs text-[color:var(--text-secondary)]'>{t('tasks.name')}</span>
         <input data-sheet-autofocus type='text' value={name} maxLength={24} onChange={(event) => setName(event.target.value)}
           placeholder={t('tasks.listNamePlaceholder')} aria-label={t('tasks.listName')}
-          className='w-full rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-3 py-2 text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors' />
+          className='w-full rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-3 py-2 text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors' />
       </label>
       {folders && <div className='grid gap-3 text-xs text-[color:var(--text-secondary)]'>
         <label className='flex items-center gap-2'>
@@ -82,8 +82,8 @@ function ProjectForm({ title, initial, folders, onSave, onClose }: Omit<Props, '
       </div>
       {error && <p role='alert' className='text-xs text-[color:var(--priority-high)]'>{error}</p>}
       <div className='flex justify-end gap-2'>
-        <button type='button' onClick={onClose} className='px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] transition-colors'>{t('tasks.close')}</button>
-        <button type='submit' disabled={!name.trim() || busy} className='px-3.5 py-1.5 rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 disabled:opacity-40 outline-none focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] active:scale-[0.97] transition-all'>{t('tasks.save')}</button>
+        <button type='button' onClick={onClose} className='px-3.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors'>{t('tasks.close')}</button>
+        <button type='submit' disabled={!name.trim() || busy} className='px-3.5 py-1.5 rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 disabled:opacity-40 fv-focus-ring active:scale-[0.97] transition-all'>{t('tasks.save')}</button>
       </div>
     </form>
   );

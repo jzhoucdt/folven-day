@@ -408,7 +408,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                   }}
                   rows={2}
                   placeholder={fieldPlaceholders.title}
-                  className={`w-full resize-none bg-transparent text-17 font-semibold leading-snug focus:outline-none placeholder:text-[color:var(--text-muted)] ${
+                  className={`w-full resize-none bg-transparent text-17 font-semibold leading-snug fv-focus-ring rounded-md placeholder:text-[color:var(--text-muted)] ${
                     task.completed || isAbandoned ? 'line-through text-[color:var(--text-muted)]' : ''
                   }`}
                 />
@@ -430,7 +430,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                     }}
                     rows={3}
                     placeholder={fieldPlaceholders.description}
-                    className="w-full resize-none bg-[color:var(--surface-inset)] rounded-xl px-3.5 py-2.5 text-13-5 leading-relaxed text-[color:var(--text-primary)] dark:text-[#E2E0D8] placeholder:text-[color:var(--text-muted)] border border-transparent focus:border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] focus:outline-none transition-colors"
+                    className="w-full resize-none bg-[color:var(--surface-inset)] rounded-xl px-3.5 py-2.5 text-13-5 leading-relaxed text-[color:var(--text-primary)] dark:text-[#E2E0D8] placeholder:text-[color:var(--text-muted)] border border-transparent focus:border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] fv-focus-ring transition-colors"
                   />
                 )}
               </FormField>
@@ -624,7 +624,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                           value={newTag}
                           onChange={(e) => setNewTag(e.target.value)}
                           placeholder={fieldPlaceholders.tag}
-                          className="w-full bg-transparent px-2.5 py-1.5 text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none"
+                          className="w-full bg-transparent px-2.5 py-1.5 text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md"
                         />
                       )}
                     </FormField>
@@ -693,7 +693,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                     type="button"
                     onClick={() => handleDeleteSubtask(sub.id)}
                     aria-label={t('tasks.deleteSubtask')}
-                    className="opacity-0 group-hover:opacity-100 p-1 text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] transition-opacity"
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 fv-focus-ring rounded p-1 text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] transition-opacity"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -711,7 +711,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                     value={newSubtask}
                     onChange={(e) => setNewSubtask(e.target.value)}
                     placeholder={fieldPlaceholders.subtask}
-                    className="flex-1 bg-transparent text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none py-1"
+                    className="flex-1 bg-transparent text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded-md py-1"
                   />
                 )}
               </FormField>
@@ -773,7 +773,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                           <button
                             type="button"
                             onClick={() => setPreviewImage(att.url || null)}
-                            className="absolute right-2.5 top-2.5 p-1.5 rounded-lg bg-[color:color-mix(in_srgb,var(--text-primary)_65%,transparent)] text-white opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm"
+                            className="absolute right-2.5 top-2.5 p-1.5 rounded-lg bg-[color:color-mix(in_srgb,var(--text-primary)_65%,transparent)] text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 fv-focus-ring transition-opacity backdrop-blur-sm"
                             aria-label={t('tasks.zoomPreview')}
                           >
                             <Maximize2 className="w-3.5 h-3.5" />
@@ -879,7 +879,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                 value={newComment}
                 onChange={(e) => setNewComment(e.target.value)}
                 placeholder={fieldPlaceholders.comment}
-                className="min-w-0 flex-1 bg-[color:var(--surface)] border border-[color:var(--border-hairline)] rounded-xl px-3.5 py-2 text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors"
+                className="min-w-0 flex-1 bg-[color:var(--surface)] border border-[color:var(--border-hairline)] rounded-xl px-3.5 py-2 text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors"
               />
             )}
           </FormField>

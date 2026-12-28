@@ -20,7 +20,7 @@ interface CustomSelectProps<T extends string = string> {
 const MENU_MAX = 256;
 const ITEM_H = 40;
 
-const triggerBase = 'flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-13 font-normal text-left text-[color:var(--text-primary)] hover:border-[#DEE0E3] dark:hover:border-[#423F39] focus:outline-none focus-visible:border-[color:var(--accent)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
+const triggerBase = 'flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-13 font-normal text-left text-[color:var(--text-primary)] hover:border-[#DEE0E3] dark:hover:border-[#423F39] fv-focus-ring focus-visible:border-[color:var(--accent)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
 
 export function CustomSelect<T extends string = string>({ value, options, onChange, disabled, id, ariaLabel, className = '' }: CustomSelectProps<T>) {
   const uid = useId();

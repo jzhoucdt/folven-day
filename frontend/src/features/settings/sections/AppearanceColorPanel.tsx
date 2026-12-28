@@ -38,7 +38,7 @@ function ColorControl({ mode, themeKey }: { mode: ThemeMode; themeKey: ThemeKey 
         <span className='truncate text-11 text-[color:var(--text-secondary)]'>{themeLabels[themeKey]}</span>
         <input type='text' spellCheck={false} maxLength={7} aria-label={`${themeLabels[themeKey]} HEX`} aria-invalid={invalid}
           value={shown.toUpperCase()}
-          className={`w-full min-w-0 bg-transparent font-mono-num text-12 text-[color:var(--text-primary)] outline-none ${invalid ? 'text-[color:var(--priority-high)]' : ''}`}
+          className={`w-full min-w-0 bg-transparent font-mono-num text-12 text-[color:var(--text-primary)] fv-focus-ring rounded ${invalid ? 'text-[color:var(--priority-high)]' : ''}`}
           onChange={(event) => commit(event.target.value)} onBlur={() => setDraft(null)} />
       </div>
     </div>
@@ -140,7 +140,7 @@ export function AppearanceColorPanel({ mode, notify }: { mode: ThemeMode; notify
         <div className='grid gap-2'>
           <textarea aria-label={t('settings.colors.json')} rows={6} spellCheck={false} value={text} onChange={(event) => setText(event.target.value)}
             placeholder={'{"light":{"accent":"#2F6FED"},"dark":{"accent":"#6EA2FF"}}'}
-            className='w-full resize-y rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] px-3 py-2 font-mono-num text-12 text-[color:var(--text-primary)] outline-none focus:border-[color:var(--accent)]' />
+            className='w-full resize-y rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] px-3 py-2 font-mono-num text-12 text-[color:var(--text-primary)] fv-focus-ring focus:border-[color:var(--accent)]' />
           {error && <p role='alert' className='text-12 text-[color:var(--priority-high)]'>{error}</p>}
           <button type='button' className={quietButton} disabled={!text.trim()} onClick={runImport}>{t('settings.colors.import')}</button>
         </div>

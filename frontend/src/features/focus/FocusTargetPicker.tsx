@@ -53,7 +53,7 @@ export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, clas
         <Search className="w-3.5 h-3.5 text-[color:var(--text-muted)]" aria-hidden="true" />
         <span className="sr-only">{searchLabel}</span>
         <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchLabel}
-          className="flex-1 min-w-0 bg-transparent text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none" />
+          className="flex-1 min-w-0 bg-transparent text-13 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring rounded" />
       </label>
       <div className="mt-1.5 max-h-56 overflow-y-auto">
         <button type="button" onClick={() => { onPick(null); onClose(); }}
