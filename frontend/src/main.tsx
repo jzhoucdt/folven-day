@@ -1,6 +1,7 @@
 import './polyfills';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MotionConfig } from 'motion/react';
 import './workspace.css';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -29,12 +30,14 @@ let disposed = false;
 
 export const appReady = Promise.all([ensureLocaleLoaded(), ensureApiClientReady()]).then(() => {
   if (disposed) return;
-  stopI18n = initializeI18n();
+  stopI18n = initializeI18n(null);
 
   createRoot(root).render(
     <StrictMode>
       <ErrorBoundary scope="root">
-        <App />
+        <MotionConfig reducedMotion="user">
+          <App />
+        </MotionConfig>
       </ErrorBoundary>
     </StrictMode>,
   );

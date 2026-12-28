@@ -1,6 +1,8 @@
 import { AnimatePresence } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ReminderToastCard } from '../../components/ReminderToastCard';
+import { ReminderToastCard, formatReminderAnnouncement } from '../../components/ReminderToastCard';
+import { LiveAnnouncer, announce } from '../../components/LiveAnnouncer';
+import { useI18n } from '../../i18n';
 import type { ReminderCard } from '../../native/reminderBus';
 import { splitVisibleCards } from '../../native/reminderChannel';
 import { ThemeProvider } from '../../theme/ThemeProvider';
@@ -81,10 +83,12 @@ function DesktopReminderCard({ payload, hovered, queued, onAction, onClose }: Ca
  * rest into a "+N" badge. Actions go back through the Tauri command channel.
  */
 export function DesktopReminderApp() {
+  const { t } = useI18n();
   const [cards, setCards] = useState<ReminderCardPayload[]>([]);
   const [hovered, setHovered] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const heightUpdate = useRef(Promise.resolve());
+  const previousVisibleIds = useRef(new Set<string>());
 
   useEffect(() => {
     let alive = true;
@@ -120,8 +124,17 @@ export function DesktopReminderApp() {
     return () => { alive = false; stops.forEach((stop) => stop()); };
   }, []);
 
-  const { visible, overflow } = splitVisibleCards(cards);
+  const { visible, overflow } = useMemo(() => splitVisibleCards(cards), [cards]);
   const cardCount = cards.length;
+
+  useEffect(() => {
+    const newCards = visible.filter(({ id }) => !previousVisibleIds.current.has(id));
+    previousVisibleIds.current = new Set(visible.map(({ id }) => id));
+    if (!newCards.length) return;
+    const message = newCards.map(({ title, body }) =>
+      formatReminderAnnouncement(t('views.reminder.taskTitle', { title }), body));
+    announce(message.join('. '), 'assertive');
+  }, [visible, t]);
 
   // The stack has its own content height. Exit animations stay in the layout until they finish.
   useEffect(() => {
@@ -160,6 +173,7 @@ export function DesktopReminderApp() {
   };
 
   return <ThemeProvider>
+    <LiveAnnouncer />
     <div
       ref={rootRef}
       className="fixed inset-x-0 bottom-0 flex flex-col items-end gap-3 p-6"

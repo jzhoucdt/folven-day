@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { resetLiveAnnouncer } from './components/LiveAnnouncer';
 import { currentDate } from './features/tasks/taskData';
 import { useI18nStore, type ResolvedLocale } from './i18n';
 import { detectUpdatePlatform } from './lib/appUpdater';
@@ -82,6 +83,7 @@ const drawerQuery = () => screen.queryByRole('dialog', { name: detailName });
 
 afterEach(() => {
   cleanup();
+  resetLiveAnnouncer();
   fixtures.workspaceKey = 'layout-workspace';
   fixtures.syncMode = 'cloud';
   fixtures.tasksReady = true;
@@ -90,6 +92,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   window.history.replaceState(null, '', window.location.pathname);
+});
+
+it('sets the localized document title across task lists and top-level views', async () => {
+  await renderWorkspace('tasks', 1280, 'en-US', []);
+  expect(document.title).toBe('Today — Folven Day');
+
+  const sidebar = screen.getByRole('complementary', { name: 'Task list navigation' });
+  fireEvent.click(within(sidebar).getByRole('button', { name: /^Inbox/ }));
+  expect(document.title).toBe('Inbox — Folven Day');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Habits' }));
+  await waitFor(() => expect(document.title).toBe('Habits — Folven Day'));
+
+  act(() => useI18nStore.getState().setLanguage('zh-CN'));
+  await waitFor(() => expect(document.title).toBe('习惯打卡 — 行板 · Folven Day'));
+});
+
+it('announces a cloud sync transition in the polite region', async () => {
+  fixtures.tasksReady = false;
+  const view = await renderWorkspace('tasks', 1280, 'en-US', []);
+  const announcer = document.querySelector('[data-live-announcer] [role="status"]');
+  expect(announcer?.textContent).toBe('');
+
+  fixtures.tasksReady = true;
+  view.rerender(<App />);
+  await waitFor(() => expect(announcer?.textContent).toBe('Folven Cloud synced · MCP ready'));
 });
 
 const localWelcome = '欢迎。数据始终归你，默认留在本地。先设一条任务，或者记点什么——随你。';
