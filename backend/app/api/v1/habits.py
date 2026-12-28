@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.crud_helpers import create_row, dump_model, owned, update_row
+from app.api.crud_helpers import create_row, dump_model, owned, soft_delete_row, update_row
 from app.api.deps import get_current_user
 from app.db.models import Habit, HabitCheckin
 from app.db.session import get_session
@@ -46,9 +46,7 @@ async def patch_habit(habit_id: UUID, data: dict[str, Any], user=Depends(get_cur
 
 @router.delete("/{habit_id}", status_code=204)
 async def delete_habit(habit_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, Habit, user.id, habit_id, for_write=True)
-    row.deleted_at, row.version = datetime.now(UTC), row.version + 1
-    await commit_entity(db, row, "delete")
+    await soft_delete_row(db, Habit, user.id, habit_id)
 
 
 @router.post("/{habit_id}/checkins", status_code=201, response_model=HabitCheckinResponse)

@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.crud_helpers import create_row, dump_model, owned, update_row
+from app.api.crud_helpers import create_row, dump_model, owned, soft_delete_row, update_row
 from app.api.deps import get_current_user
 from app.db.models import FocusSession, Project, Subtask, Tag, Task, TaskComment, UserPreference
 from app.db.session import get_session
@@ -87,9 +87,7 @@ async def abandon_task(task_id: UUID, user=Depends(get_current_user), db: AsyncS
 
 @router.delete("/tasks/{task_id}", status_code=204)
 async def delete_task(task_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, Task, user.id, task_id, for_write=True)
-    row.deleted_at, row.version = datetime.now(UTC), row.version + 1
-    await commit_entity(db, row, "delete")
+    await soft_delete_row(db, Task, user.id, task_id)
 
 
 @router.post("/tasks/{task_id}/subtasks", status_code=201, response_model=SubtaskResponse)
@@ -114,9 +112,7 @@ async def get_subtask(subtask_id: UUID, user=Depends(get_current_user), db: Asyn
 
 @router.delete("/subtasks/{subtask_id}", status_code=204)
 async def delete_subtask(subtask_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, Subtask, user.id, subtask_id, for_write=True)
-    row.deleted_at, row.version = datetime.now(UTC), row.version + 1
-    await commit_entity(db, row, "delete")
+    await soft_delete_row(db, Subtask, user.id, subtask_id)
 
 
 async def _create_comment(task_id: UUID, data: dict[str, Any], kind: str, user, db: AsyncSession):
@@ -150,9 +146,7 @@ async def get_comment(comment_id: UUID, user=Depends(get_current_user), db: Asyn
 
 @router.delete("/task-comments/{comment_id}", status_code=204)
 async def delete_comment(comment_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, TaskComment, user.id, comment_id, for_write=True)
-    row.deleted_at, row.version = datetime.now(UTC), row.version + 1
-    await commit_entity(db, row, "delete")
+    await soft_delete_row(db, TaskComment, user.id, comment_id)
 
 
 @router.get("/calendar/week", response_model=WeekViewResponse)

@@ -1,4 +1,3 @@
-from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -6,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.crud_helpers import create_row, dump_model, owned, update_row
+from app.api.crud_helpers import create_row, dump_model, owned, soft_delete_row, update_row
 from app.api.deps import get_current_user
 from app.db.models import Project, SmartFilter
 from app.db.session import get_session
@@ -42,10 +41,7 @@ async def patch_project(project_id: UUID, data: dict[str, Any], user=Depends(get
 
 @router.delete("/projects/{project_id}", status_code=204)
 async def delete_project(project_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, Project, user.id, project_id, for_write=True)
-    row.deleted_at = datetime.now(UTC)
-    row.version += 1
-    await commit_entity(db, row, "delete")
+    await soft_delete_row(db, Project, user.id, project_id)
 
 
 @router.get("/smart-filters", response_model=list[SmartFilterResponse])
@@ -76,7 +72,4 @@ async def patch_smart_filter(filter_id: UUID, data: dict[str, Any], user=Depends
 
 @router.delete("/smart-filters/{filter_id}", status_code=204)
 async def delete_smart_filter(filter_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    row = await owned(db, SmartFilter, user.id, filter_id, for_write=True)
-    row.deleted_at = datetime.now(UTC)
-    row.version += 1
-    await commit_entity(db, row, "delete")
+    await soft_delete_row(db, SmartFilter, user.id, filter_id)

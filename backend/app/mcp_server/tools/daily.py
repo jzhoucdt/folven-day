@@ -437,6 +437,21 @@ async def _save(
         ))
 
 
+async def _delete_entity(
+    session_factory: async_sessionmaker, model: Any, entity_type: str, entity_id: UUID,
+) -> bool:
+    principal = _principal("write")
+    async with session_factory() as session:
+        await acquire_user_sync_lock(session, principal.user_id)
+        row = await session.scalar(_active(model, principal.user_id).where(model.id == entity_id))
+        if row is None:
+            return False
+        row.deleted_at = datetime.now(UTC)
+        _bump(row)
+        await _save(session, entity_type, row, "delete")
+        return True
+
+
 def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> None:
     @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_list_tasks(
@@ -757,16 +772,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
         Use `daily_abandon_task` or `status=abandoned` (wont_do) for planned work that went unfinished
         during execution, so its outcome stays in the review history.
         """
-        principal = _principal("write")
-        async with session_factory() as session:
-            await acquire_user_sync_lock(session, principal.user_id)
-            task = await session.scalar(_active(Task, principal.user_id).where(Task.id == task_id))
-            if task is None:
-                return False
-            task.deleted_at = datetime.now(UTC)
-            _bump(task)
-            await _save(session, "task", task, "delete")
-            return True
+        return await _delete_entity(session_factory, Task, "task", task_id)
 
     @mcp.tool(annotations=_ANNOTATIONS_WRITE_NON_IDEMPOTENT)
     async def daily_create_subtask(task_id: UUID, title: NonBlank, sort_order: int = 0) -> dict[str, Any]:
@@ -978,16 +984,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
     @mcp.tool(annotations=_ANNOTATIONS_DESTRUCTIVE_IDEMPOTENT)
     async def daily_delete_project(project_id: UUID) -> bool:
         """Soft-delete a project."""
-        principal = _principal("write")
-        async with session_factory() as session:
-            await acquire_user_sync_lock(session, principal.user_id)
-            project = await session.scalar(_active(Project, principal.user_id).where(Project.id == project_id))
-            if project is None:
-                return False
-            project.deleted_at = datetime.now(UTC)
-            _bump(project)
-            await _save(session, "project", project, "delete")
-            return True
+        return await _delete_entity(session_factory, Project, "project", project_id)
 
     @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_list_tags() -> dict[str, Any]:
@@ -1022,16 +1019,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
     @mcp.tool(annotations=_ANNOTATIONS_DESTRUCTIVE_IDEMPOTENT)
     async def daily_delete_tag(tag_id: UUID) -> bool:
         """Soft-delete a tag."""
-        principal = _principal("write")
-        async with session_factory() as session:
-            await acquire_user_sync_lock(session, principal.user_id)
-            tag = await session.scalar(_active(Tag, principal.user_id).where(Tag.id == tag_id))
-            if tag is None:
-                return False
-            tag.deleted_at = datetime.now(UTC)
-            _bump(tag)
-            await _save(session, "tag", tag, "delete")
-            return True
+        return await _delete_entity(session_factory, Tag, "tag", tag_id)
 
     @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_get_view_preferences() -> dict[str, Any]:

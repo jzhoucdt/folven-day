@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from enum import Enum
 from uuid import UUID
 
@@ -75,3 +75,10 @@ def update_row(row, data: dict):
         setattr(row, key, value)
     if hasattr(row, "version"):
         row.version += 1
+
+
+async def soft_delete_row(session: AsyncSession, model, user_id: UUID, entity_id: UUID) -> None:
+    row = await owned(session, model, user_id, entity_id, for_write=True)
+    row.deleted_at = datetime.now(UTC)
+    row.version += 1
+    await commit_entity(session, row, "delete")
