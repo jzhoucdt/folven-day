@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Timer } from 'lucide-react';
 import { animate, motion, useMotionValue, useReducedMotion } from 'motion/react';
 import type { FocusSession } from '../../types/domain';
+import { safeReleasePointerCapture, safeSetPointerCapture } from '../../utils/pointerCapture';
 import { displayTime, focusDisplaySeconds } from './focusClock';
 import { useFocusNow } from './useFocusSession';
 
@@ -55,8 +56,11 @@ export function FloatingFocusPill({ session, onReturn }: { session: FocusSession
     y.set(Math.min(maxY, Math.max(0, start.top + dy)));
   }
 
-  function end() {
+  function end(event: PointerEvent<HTMLButtonElement>) {
+    const start = gesture.current;
+    if (!start || start.id !== event.pointerId) return;
     gesture.current = null;
+    safeReleasePointerCapture(event.currentTarget, event.pointerId);
     if (!dragged.current) return;
     const maxX = Math.max(0, (frame?.clientWidth ?? 0) - (button?.offsetWidth ?? 0));
     const right = x.get() >= maxX / 2;
@@ -72,7 +76,7 @@ export function FloatingFocusPill({ session, onReturn }: { session: FocusSession
         snap.current?.stop();
         dragged.current = false;
         gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, left: x.get(), top: y.get() };
-        event.currentTarget.setPointerCapture(event.pointerId);
+        safeSetPointerCapture(event.currentTarget, event.pointerId);
       }} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
       onClick={(event) => { if (event.detail === 0 || !dragged.current) onReturn(); }}>
       <span className="flex size-7 items-center justify-center rounded-lg bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] text-[color:var(--accent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_15%,transparent)] dark:text-[color:var(--accent)]"><Timer size={15 * UI_SCALE} /></span>
