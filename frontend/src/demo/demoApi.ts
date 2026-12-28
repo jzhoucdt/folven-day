@@ -77,7 +77,7 @@ function applyMutation(state: DemoState, mutation: Mutation): DemoPushResult {
   const current = state.entities[entityType].find((row) => row.id === entity_id);
   if (!current && op === 'delete') return { ...result, status: 'not_found' };
   if (!current && base_version) return { ...result, status: 'conflict', reason: 'missing' };
-  const { restore, ...patch } = asRecord(decodeEntity(mutation.payload));
+  const { restore, recurrenceHandled: _recurrenceHandled, ...patch } = asRecord(decodeEntity(mutation.payload));
   if (current?.deletedAt && (restore !== true || op === 'delete')) {
     return { ...result, status: 'conflict', reason: 'deleted', version: current.version };
   }

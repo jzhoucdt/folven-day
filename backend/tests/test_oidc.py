@@ -10,8 +10,10 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from jwt.algorithms import RSAAlgorithm
+from pydantic import ValidationError
 from sqlalchemy import select
 
+from app.api.v1.oidc import EXCHANGE_COOKIE
 from app.core.config import Settings
 from app.db.models import Base, DeviceSession, InviteCode, User, UserIdentity
 from app.main import create_app
@@ -25,6 +27,15 @@ ISSUER = "https://identity.example.test/tenant"
 CLIENT_ID = "dailyos-test-client"
 CLIENT_SECRET = "oidc-test-client-secret"
 MEMBER_EMAIL = "member@example.test"
+DESKTOP_REDIRECT = "http://127.0.0.1:49152/oidc/callback"
+DESKTOP_STATE = "desktop-state-callback-check"
+DESKTOP_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+DESKTOP_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+DESKTOP_PARAMS = {
+    "desktop_redirect": DESKTOP_REDIRECT,
+    "desktop_state": DESKTOP_STATE,
+    "desktop_challenge": DESKTOP_CHALLENGE,
+}
 
 
 @pytest.fixture(scope="module")
@@ -102,7 +113,7 @@ def _settings(tmp_path, **overrides):
 @pytest.fixture
 def client_factory(tmp_path, signing_keys, monkeypatch):
     @contextmanager
-    def create(*, signup_mode="open", **overrides):
+    def create(*, signup_mode="open", seed_member=True, **overrides):
         settings = _settings(tmp_path, **{
             "oidc_issuer_url": f"{ISSUER}/",
             "oidc_client_id": CLIENT_ID,
@@ -125,6 +136,8 @@ def client_factory(tmp_path, signing_keys, monkeypatch):
                 factory = app.state.session_factory
                 async with factory.kw["bind"].begin() as connection:
                     await connection.run_sync(Base.metadata.create_all)
+                if not seed_member:
+                    return None
                 async with factory.begin() as session:
                     user = User(phone_e164="+15550000001", email=MEMBER_EMAIL)
                     session.add(user)
@@ -140,8 +153,9 @@ def _query(response):
     return {key: values[0] for key, values in parse_qs(urlsplit(response.headers["location"]).query).items()}
 
 
-def _start(client, provider, *, invite=None):
-    params = {"invite": invite} if invite is not None else None
+def _start(client, provider, *, invite=None, **params):
+    if invite is not None:
+        params["invite"] = invite
     response = client.get(f"{OIDC}/login", params=params, follow_redirects=False)
     assert response.status_code == 302, response.text
     assert response.headers["location"].split("?", 1)[0] == f"{ISSUER}/authorize"
@@ -165,9 +179,24 @@ def _finish(client, provider, *, invite=None):
     return _callback(client, authorization["state"])
 
 
-def _exchange(client, code):
+def _desktop_callback(client, authorization, **params):
+    response = client.get(
+        f"{OIDC}/callback",
+        params={"state": authorization["state"], "code": "provider-code", **params},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302, response.text
+    assert response.headers["location"].split("?", 1)[0] == DESKTOP_REDIRECT
+    assert response.headers["cache-control"] == "no-store"
+    assert EXCHANGE_COOKIE not in response.headers.get("set-cookie", "")
+    assert OIDC_STATE_COOKIE not in client.cookies
+    return _query(response)
+
+
+def _exchange(client, code, **overrides):
     return client.post(f"{OIDC}/exchange", json={
         "code": code, "device_name": "OIDC browser", "platform": "web", "client_id": "oidc-browser",
+        **overrides,
     })
 
 
@@ -248,6 +277,168 @@ def test_oidc_flow_with_pkce_and_single_use_exchange(client_factory):
         assert device.user_id == user.id
         assert (device.device_name, device.platform, device.client_id) == ("OIDC browser", "web", "oidc-browser")
         assert _exchange(client, code).status_code in {400, 401}
+
+
+def test_desktop_loopback_callback_requires_pkce_and_allows_exchange_once(client_factory):
+    redirect_uri = f"{ORIGIN}/configured-callback"
+    with client_factory(oidc_redirect_uri=redirect_uri) as (client, provider, _):
+        _, authorization = _start(client, provider, **DESKTOP_PARAMS)
+        assert authorization["redirect_uri"] == redirect_uri
+        assert authorization["state"] != DESKTOP_STATE
+        assert authorization.keys().isdisjoint(DESKTOP_PARAMS)
+        result = _desktop_callback(client, authorization)
+        assert result.keys() == {"oidc_code", "desktop_state"}
+        assert result["desktop_state"] == DESKTOP_STATE
+        assert provider.token_requests[0]["redirect_uri"] == [redirect_uri]
+        assert EXCHANGE_COOKIE not in client.cookies
+
+        code = result["oidc_code"]
+        assert _exchange(client, code).status_code == 401
+        assert _exchange(client, code, desktop_verifier="x" * 43).status_code == 401
+        assert _exchange(client, code, desktop_verifier="*" * 43).status_code == 401
+        assert _exchange(client, "非ASCII", desktop_verifier=DESKTOP_VERIFIER).status_code == 401
+
+        response = _exchange(
+            client, code, desktop_verifier=DESKTOP_VERIFIER,
+            device_name="Folven Day desktop", platform="windows", client_id="oidc-desktop",
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["access_token"]
+        assert response.json()["refresh_token"]
+        assert response.headers["cache-control"] == "no-store"
+        assert _exchange(client, code, desktop_verifier=DESKTOP_VERIFIER).status_code == 401
+        device, = _rows(client, DeviceSession)
+        assert (device.device_name, device.platform, device.client_id) == (
+            "Folven Day desktop", "windows", "oidc-desktop",
+        )
+
+
+def test_oidc_exchange_separates_desktop_proof_from_web_cookie(client_factory):
+    with client_factory() as (client, provider, _):
+        web_code = _finish(client, provider)["oidc_code"]
+        assert EXCHANGE_COOKIE in client.cookies
+        _, authorization = _start(client, provider, **DESKTOP_PARAMS)
+        desktop_code = _desktop_callback(client, authorization)["oidc_code"]
+        assert _exchange(client, desktop_code).status_code == 401
+        assert _exchange(client, web_code, desktop_verifier=DESKTOP_VERIFIER).status_code == 401
+        assert _exchange(client, web_code).status_code == 200
+        assert _exchange(client, desktop_code, desktop_verifier=DESKTOP_VERIFIER).status_code == 200
+
+
+@pytest.mark.parametrize("redirect", [
+    "",
+    "https://127.0.0.1:49152/oidc/callback",
+    "http://localhost:49152/oidc/callback",
+    "http://[::1]:49152/oidc/callback",
+    "http://other.example.test:49152/oidc/callback",
+    "http://user:pass@127.0.0.1:49152/oidc/callback",
+    "http://127.0.0.1/oidc/callback",
+    "http://127.0.0.1:1023/oidc/callback",
+    "http://127.0.0.1:65536/oidc/callback",
+    "http://127.0.0.1:abc/oidc/callback",
+    "http://127.0.0.1:49152/elsewhere",
+    f"{DESKTOP_REDIRECT}?extra=1",
+    f"{DESKTOP_REDIRECT}#fragment",
+    f"{DESKTOP_REDIRECT}?",
+    f"{DESKTOP_REDIRECT}#",
+    f"\t{DESKTOP_REDIRECT}",
+])
+def test_oidc_login_rejects_invalid_desktop_redirect(client_factory, redirect):
+    with client_factory() as (client, provider, _):
+        response = client.get(f"{OIDC}/login", params={**DESKTOP_PARAMS, "desktop_redirect": redirect})
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Invalid desktop OIDC parameters"}
+        assert provider.discovery_requests == 0
+
+
+@pytest.mark.parametrize(("parameter", "invalid_value"), [
+    ("desktop_redirect", None),
+    ("desktop_state", None),
+    ("desktop_state", "short"),
+    ("desktop_state", "contains invalid characters"),
+    ("desktop_challenge", None),
+    ("desktop_challenge", "x" * 42),
+    ("desktop_challenge", DESKTOP_CHALLENGE + "="),
+])
+def test_oidc_login_requires_complete_valid_desktop_parameters(client_factory, parameter, invalid_value):
+    params = DESKTOP_PARAMS.copy()
+    if invalid_value is None:
+        del params[parameter]
+    else:
+        params[parameter] = invalid_value
+    with client_factory() as (client, provider, _):
+        response = client.get(f"{OIDC}/login", params=params)
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Invalid desktop OIDC parameters"}
+        assert provider.discovery_requests == 0
+
+
+def test_callback_revalidates_desktop_redirect_in_signed_state(client_factory):
+    with client_factory() as (client, provider, _):
+        _, authorization = _start(client, provider, **DESKTOP_PARAMS)
+        settings = client.app.state.settings
+        key = oidc_service._state_key(settings)
+        cookie, = (cookie for cookie in client.cookies.jar if cookie.name == OIDC_STATE_COOKIE)
+        claims = jwt.decode(cookie.value, key, algorithms=["HS256"], audience=CLIENT_ID, issuer=ISSUER)
+        claims["desktop_redirect"] = "https://other.example.test/oidc/callback"
+        cookie.value = jwt.encode(claims, key, "HS256")
+        assert _callback(client, authorization["state"]) == {"oidc_error": "invalid_state"}
+        assert provider.token_requests == []
+
+
+def test_desktop_oidc_discovery_error_redirects_to_loopback(client_factory, monkeypatch):
+    with client_factory() as (client, _, __):
+        monkeypatch.setattr(
+            oidc_service, "create_oidc_http_client",
+            lambda: httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(502))),
+        )
+        response = client.get(f"{OIDC}/login", params=DESKTOP_PARAMS, follow_redirects=False)
+        assert response.status_code == 302
+        assert response.headers["location"].split("?", 1)[0] == DESKTOP_REDIRECT
+        assert response.headers["cache-control"] == "no-store"
+        assert _query(response) == {"oidc_error": "provider_error", "desktop_state": DESKTOP_STATE}
+
+
+def test_desktop_oidc_callback_error_redirects_to_loopback(client_factory):
+    with client_factory() as (client, provider, _):
+        _, authorization = _start(client, provider, **DESKTOP_PARAMS)
+        result = _desktop_callback(client, authorization, error="access_denied")
+        assert result == {"oidc_error": "login_failed", "desktop_state": DESKTOP_STATE}
+        assert provider.token_requests == []
+
+
+def test_oidc_only_auth_config_disables_local_login_even_before_first_user(client_factory):
+    with client_factory(
+        auth_mode="oidc", seed_member=False, captcha_provider="aliyun",
+        aliyun_captcha_prefix="captcha-prefix", aliyun_captcha_scene_id="scene-123",
+    ) as (client, provider, _):
+        expected = {
+            "auth_mode": "oidc", "local_login_enabled": False, "needs_setup": False,
+            "provider": "none", "enabled": False,
+            "oidc": {"enabled": True, "display_name": "Example SSO"},
+        }
+        for path in ("/config", "/captcha/config"):
+            response = client.get(f"{AUTH}{path}")
+            assert response.status_code == 200
+            assert {key: response.json().get(key) for key in expected} == expected
+        assert client.get(f"{AUTH}/providers").json() == {"oidc": expected["oidc"]}
+
+        for path, body in (
+            ("/login", {"identifier": "member", "password": "test-password"}),
+            ("/signup", {"username": "member", "password": "test-password"}),
+            ("/setup", {"username": "member", "password": "test-password"}),
+            ("/sms/send", {"phone": "+15550000001"}),
+            ("/verify-code", {"phone": "+15550000001", "code": "123456"}),
+        ):
+            assert client.post(f"{AUTH}{path}", json=body).status_code == 404
+        assert _rows(client, User) == []
+        assert _exchange(client, _finish(client, provider)["oidc_code"]).status_code == 200
+
+
+@pytest.mark.parametrize(("issuer", "client_id"), [("", ""), (ISSUER, " "), (" ", CLIENT_ID)])
+def test_oidc_auth_mode_requires_issuer_and_client_id(tmp_path, issuer, client_id):
+    with pytest.raises(ValidationError, match="AUTH_MODE=oidc requires OIDC_ISSUER_URL and OIDC_CLIENT_ID"):
+        _settings(tmp_path, auth_mode="oidc", oidc_issuer_url=issuer, oidc_client_id=client_id)
 
 
 @pytest.mark.parametrize("tamper", ["state", "cookie"])

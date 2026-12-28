@@ -1,4 +1,4 @@
-﻿import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -43,6 +43,15 @@ describe('ReminderToastCard interactions', () => {
     fireEvent.click(screen.getByRole('button', { expanded: false }));
     expect(screen.getByRole('menu')).toBeTruthy();
     fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('closes the snooze menu when the card key changes', () => {
+    const handlers = { onFocus: vi.fn(), onComplete: vi.fn(), onSnooze: vi.fn(), onClose: vi.fn() };
+    const { rerender } = render(<ReminderToastCard inline card={card} info={{ repeats: false }} queued={0} {...handlers} />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    expect(screen.getByRole('menu')).toBeTruthy();
+    rerender(<ReminderToastCard inline card={{ ...card, key: 'c2' }} info={{ repeats: false }} queued={0} {...handlers} />);
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });

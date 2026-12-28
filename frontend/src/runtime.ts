@@ -3,7 +3,7 @@ import { demoLocalKey, isDemoMode } from './demo/demoMode';
 ﻿import { liveQuery, type Table } from 'dexie';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { apiClient } from './lib/apiClient';
-import { clampUserError, formatUserError } from './lib/formatUserError';
+import { clampUserError, formatNetworkOrUserError, formatUserError } from './lib/formatUserError';
 import { isAndroidCapacitor, syncWidgetData } from './native/androidBridge';
 import { isTauri, notifyDesktopWidget, onDesktopTaskReminderAction, showDesktopTaskReminder } from './native/tauriBridge';
 import { reconcileAndroidReminders, scheduleForegroundReminders, taskReminders } from './native/taskReminders';
@@ -335,6 +335,8 @@ export async function deleteEntity<T extends Exclude<SyncEntityType, 'userProfil
 }
 
 export function describeError(error: unknown): string {
+  const networkMessage = formatNetworkOrUserError(error);
+  if (networkMessage) return networkMessage;
   if (error && typeof error === 'object' && 'body' in error) {
     const { status, body } = error as { status?: unknown; body: unknown };
     return formatUserError(typeof status === 'number' ? status : undefined, body);

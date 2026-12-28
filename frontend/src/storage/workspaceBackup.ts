@@ -37,6 +37,7 @@ function validate(type: unknown, entity: unknown): BackupEntry {
     const value = entity[key];
     if (kind === 'array' ? !Array.isArray(value) : kind === 'object' ? !isRecord(value) : typeof value !== kind) throw invalidBackup();
   }
+  if (type === 'task' && entity.isPinned !== undefined && typeof entity.isPinned !== 'boolean') throw invalidBackup();
   return { type: type as SyncEntityType, entity: entity as unknown as Entity };
 }
 

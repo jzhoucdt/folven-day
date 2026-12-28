@@ -1,3 +1,4 @@
+import { normalizeAliyunCaptchaResult } from '@folven/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLocale, useI18n } from '../../i18n';
 import { apiClient } from '../../runtime';
@@ -16,8 +17,6 @@ class CaptchaScriptError extends Error {}
 
 declare global {
   interface Window {
-    AliyunCaptchaConfig?: { region: string; prefix: string };
-    initAliyunCaptcha?: (options: Record<string, unknown>) => Promise<unknown> | void;
     destroyCaptcha?: () => void;
   }
 }
@@ -231,7 +230,7 @@ export function useAliyunCaptcha(
       window.clearTimeout(openTimer);
       window.clearTimeout(resultTimer);
       observer?.disconnect();
-      window.removeEventListener('keydown', escape, true);
+      window.removeEventListener('keydown', handleEscape, true);
       if (attemptRef.current === attempt) attemptRef.current = undefined;
       teardownInstance(attempt.instance);
       restoreDialog?.();
@@ -247,7 +246,7 @@ export function useAliyunCaptcha(
         finish();
       }
     };
-    const escape = (event: KeyboardEvent) => {
+    const handleEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -301,7 +300,7 @@ export function useAliyunCaptcha(
         attributes: true,
         attributeFilter: ['style', 'class', 'hidden'],
       });
-      window.addEventListener('keydown', escape, true);
+      window.addEventListener('keydown', handleEscape, true);
       openTimer = window.setTimeout(() => {
         if (settled || wasVisible) return;
         reportFailureOnce();
@@ -322,7 +321,7 @@ export function useAliyunCaptcha(
         slideStyle: { width: Math.max(220, Math.min(320, window.innerWidth - 48)), height: 40 },
         captchaVerifyCallback: async (captchaVerifyParam: unknown): Promise<CaptchaOutcome> => {
           if (settled || verifying) return failedOutcome;
-          if (typeof captchaVerifyParam !== 'string' || !captchaVerifyParam.trim()) {
+          if (typeof captchaVerifyParam !== 'string' || !normalizeAliyunCaptchaResult(captchaVerifyParam).success) {
             reportFailureOnce();
             return failedOutcome;
           }

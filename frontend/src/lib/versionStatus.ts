@@ -1,3 +1,4 @@
+import { extractServerVersion } from '@folven/desktop-updater';
 import { compareSemver } from './appUpdater';
 
 export type VersionState = 'server-upgrade' | 'client-upgrade' | 'client-ahead' | 'up-to-date' | 'unknown';
@@ -59,7 +60,8 @@ export async function fetchServerInfo(request: VersionRequest): Promise<ServerIn
     try {
       const body = await request(path);
       const record = body as { version?: unknown; server_version?: unknown } | null;
-      const version = normalizeVersion(record?.server_version ?? record?.version);
+      const reportedVersion = record?.server_version ?? record?.version;
+      const version = extractServerVersion({ version: reportedVersion }) ?? normalizeVersion(reportedVersion);
       if (version) return { version, legacy: false };
       if (body && typeof body === 'object' && !Array.isArray(body)) legacy = true;
     } catch { /* unreachable or non-200: try the next endpoint */ }

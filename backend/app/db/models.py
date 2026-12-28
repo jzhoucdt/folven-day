@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -336,6 +337,7 @@ class Task(SyncEntity, Base):
     priority: Mapped[int] = mapped_column(server_default=text("0"))
     status: Mapped[str] = mapped_column(String(16), server_default="todo")
     is_all_day: Mapped[bool] = mapped_column(server_default=false())
+    is_pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     start_at: Mapped[datetime | None]
     end_at: Mapped[datetime | None]
     due_at: Mapped[datetime | None]

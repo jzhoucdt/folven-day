@@ -137,6 +137,7 @@ export function useWorkspaceData(now: Date) {
       ...taskDraft(userId, task.title.trim(), task.listId === 'inbox' ? null : task.listId,
         priorities.indexOf(task.priority) as TaskRecord['priority'], task.dueDate, tagIds, nextSortOrder(records)),
       content: task.description || null,
+      isPinned: task.isPinned ?? false,
       ...timingPatch(schedule ?? { ...emptyTaskRange, date: task.dueDate }, 'create'),
     });
     return id;
@@ -173,6 +174,7 @@ export function useWorkspaceData(now: Date) {
       ...(patch.description !== undefined && patch.description !== (current.content ?? '') ? { content: patch.description || null } : {}),
       ...(patch.priority === undefined ? {} : { priority: priorities.indexOf(patch.priority) as TaskRecord['priority'] }),
       ...(patch.listId === undefined ? {} : { projectId: patch.listId === 'inbox' ? null : patch.listId }),
+      ...(patch.isPinned === undefined ? {} : { isPinned: patch.isPinned }),
       ...(tagIds ? { tagIds } : {}),
       ...(schedule ? timingPatch(schedule, scheduleKind ?? 'due', current) : {}),
     };

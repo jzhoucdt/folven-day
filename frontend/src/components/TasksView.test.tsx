@@ -27,16 +27,21 @@ describe('Today task groups', () => {
   let original: Task;
   let observedTasks: Task[];
 
-  async function render(tasks: Task[]) {
+  const onSelectTask = vi.fn();
+
+  async function render(tasks: Task[], activeList = 'today') {
     function Harness() {
       const [items, setItems] = useState(tasks);
       observedTasks = items;
       return <TasksView
         tasks={items.map((item) => toTaskView(item, [], [], [], [], new Date()))}
-        activeList="today"
+        activeList={activeList}
         selectedTaskId={null}
-        onSelectTask={() => {}}
+        onSelectTask={onSelectTask}
         onAddTask={() => {}}
+        onSetTaskPinned={(id, isPinned) => {
+          setItems((current) => current.map((item) => item.id === id ? { ...item, isPinned } : item));
+        }}
         onToggleTask={(id, completed) => {
           setItems((current) => current.map((item) => item.id === id
             ? { ...item, status: completed ? 'completed' : 'todo' } : item));
@@ -58,6 +63,7 @@ describe('Today task groups', () => {
   }
 
   beforeEach(() => {
+    onSelectTask.mockClear();
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     environment.IS_REACT_ACT_ENVIRONMENT = true;
@@ -88,6 +94,77 @@ describe('Today task groups', () => {
   async function click(target: HTMLButtonElement) {
     await act(async () => target.click());
   }
+
+  function taskOrder() {
+    return [...container.querySelectorAll<HTMLButtonElement>('button[aria-label]')].flatMap((element) => {
+      const label = element.getAttribute('aria-label') ?? '';
+      const title = label.match(/^(?:完成|撤销完成) (.+)$/)?.[1];
+      return title ? [title] : [];
+    });
+  }
+
+  it('pins Today tasks above overdue rows and keeps completed pins in the closed group', async () => {
+    const today = toIso(currentDate());
+    await render([
+      original,
+      task('Open today', today),
+      task('Closed pin', today, { status: 'completed', isPinned: true }),
+      task('Pinned today', today, { isPinned: true }),
+    ]);
+    expect(taskOrder()).toEqual(['Pinned today', 'Overdue task', 'Open today', 'Closed pin']);
+
+    const row = button('完成 Pinned today').closest('[role="button"]');
+    const unpin = row?.querySelector<HTMLButtonElement>('button[aria-label="取消置顶"]');
+    expect(unpin).toBeTruthy();
+    expect(unpin?.querySelector('svg')?.classList.contains('fill-current')).toBe(true);
+    await click(unpin!);
+    expect(taskOrder()).toEqual(['Overdue task', 'Open today', 'Pinned today', 'Closed pin']);
+    expect(onSelectTask).not.toHaveBeenCalled();
+
+    const openRow = button('完成 Open today').closest('[role="button"]');
+    const pin = openRow?.querySelector<HTMLButtonElement>('button[aria-label="置顶"]');
+    expect(pin).toBeTruthy();
+    await click(pin!);
+    expect(taskOrder()).toEqual(['Open today', 'Overdue task', 'Pinned today', 'Closed pin']);
+  });
+
+  it('keeps overdue pins visible when the overdue group is collapsed and includes them in rollover', async () => {
+    await render([original, { ...original, id: 'Pinned late', title: 'Pinned late', isPinned: true }]);
+    const overdueGroup = button('已过期');
+    await click(overdueGroup);
+    expect(button('完成 Pinned late').closest('[inert]')).toBeNull();
+    expect(button('完成 Overdue task').closest('[inert]')).not.toBeNull();
+    await click(button('顺延'));
+    expect(observedTasks.map(taskDay)).toEqual([currentDate(), currentDate()]);
+  });
+
+  it.each(['inbox', 'next7', 'filter', 'project-1'])('preserves task order inside pinned and regular groups in %s', async (activeList) => {
+    const base = { projectId: activeList === 'project-1' ? activeList : null };
+    const today = toIso(currentDate());
+    await render([
+      task('First regular', today, base),
+      task('First pin', today, { ...base, isPinned: true }),
+      task('Second regular', today, { ...base, isPinned: false }),
+      task('Second pin', today, { ...base, isPinned: true }),
+    ], activeList);
+    expect(taskOrder()).toEqual(['First pin', 'Second pin', 'First regular', 'Second regular']);
+  });
+
+  it('keeps pins first when searching the list', async () => {
+    await render([
+      task('Rent current', null),
+      task('Unrelated pin', null, { isPinned: true }),
+      task('Rent reminder', null, { isPinned: true }),
+    ], 'inbox');
+    const search = container.querySelector<HTMLInputElement>('input[aria-label="搜索任务"]');
+    expect(search).toBeTruthy();
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      setValue?.call(search, 'rent');
+      search?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(taskOrder()).toEqual(['Rent reminder', 'Rent current']);
+  });
 
   it('separates overdue and today tasks and restores the original times within five seconds', async () => {
     await render([original, task('Today task', toIso(currentDate())), task('Future task', toIso(currentDate(1)))]);

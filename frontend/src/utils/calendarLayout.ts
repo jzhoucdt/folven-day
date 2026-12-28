@@ -1,3 +1,5 @@
+import { HolidayUtil, Solar } from 'lunar-typescript';
+import { getShowChineseCalendar } from '../features/calendar/lunarPreference';
 import { formatDate, formatWeekday, t } from '../i18n';
 import type { Timeblock } from '../types';
 
@@ -17,22 +19,19 @@ export interface DynamicDayMeta {
   weekday: string; // '周一'..'周日'
   weekdayShort: string; // '一'..'日'
   fullDate: string; // '12/02'
-  lunar: string; // '廿二', '初一', '大雪'
-  badge: 'work' | 'off';
+  lunar: string; // '廿二', '初一'
+  solarTerm?: string;
+  badge?: 'work' | 'off';
   isToday: boolean;
 }
 
-const LUNAR_DAYS = [
-  '初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十',
-  '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十',
-  '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十',
-];
+const chineseDate = new Intl.DateTimeFormat('zh-Hans-u-ca-chinese', { month: 'long', day: 'numeric' });
 
 /**
  * Generates dynamic metadata for any day offset relative to Monday 2026-11-30 (dayIndex = 0).
  * Anchored so dayIndex = 2 is Wednesday 2026-12-02 (农历十月廿二 · Today).
  */
-export function getDayMeta(dayIndex: number): DynamicDayMeta {
+export function getDayMeta(dayIndex: number, options?: { showChineseCalendar?: boolean }): DynamicDayMeta {
   const base = new Date(2026, 10, 30); // Nov 30, 2026 (Monday)
   const d = new Date(base);
   d.setDate(base.getDate() + dayIndex);
@@ -40,17 +39,22 @@ export function getDayMeta(dayIndex: number): DynamicDayMeta {
   const year = d.getFullYear();
   const month = d.getMonth() + 1;
   const dateNum = d.getDate();
-  const wdIdx = ((dayIndex % 7) + 7) % 7;
+  const showChineseCalendar = options?.showChineseCalendar ?? getShowChineseCalendar();
 
-  // dayIndex 0 = 农历二十 (index 19 in 0-based 30-day lunar cycle), so dayIndex 2 = 廿二
-  const lunarIdx = (((19 + dayIndex) % 30) + 30) % 30;
-  let lunar = LUNAR_DAYS[lunarIdx]!;
-  if (month === 12 && dateNum === 7) lunar = '大雪';
-  if (month === 12 && dateNum === 21) lunar = '冬至';
-  if (month === 1 && dateNum === 1) lunar = '元旦';
-
-  const isWeekend = wdIdx >= 5;
-  const isHoliday = isWeekend || (month === 1 && dateNum === 1);
+  let lunar = '';
+  let solarTerm: string | undefined;
+  let badge: 'work' | 'off' | undefined;
+  if (showChineseCalendar) {
+    const chineseDay = Solar.fromYmd(year, month, dateNum).getLunar();
+    lunar = chineseDay.getDay() === 1
+      ? chineseDate.formatToParts(d).find((part) => part.type === 'month')?.value ?? '初一'
+      : chineseDay.getDayInChinese();
+    solarTerm = chineseDay.getJieQi() || undefined;
+    const isWeekend = d.getDay() === 0 || d.getDay() === 6;
+    const isWorkDay = HolidayUtil.getHoliday(year, month, dateNum)?.isWork()
+      ?? !(isWeekend || (month === 1 && dateNum === 1));
+    badge = isWorkDay ? 'work' : 'off';
+  }
 
   return {
     dayIndex,
@@ -62,7 +66,8 @@ export function getDayMeta(dayIndex: number): DynamicDayMeta {
     weekdayShort: formatWeekday(d, 'narrow'),
     fullDate: formatDate(d, { month: 'numeric', day: 'numeric' }),
     lunar,
-    badge: isHoliday ? 'off' : 'work',
+    solarTerm,
+    badge,
     isToday: dayIndex === 2,
   };
 }
