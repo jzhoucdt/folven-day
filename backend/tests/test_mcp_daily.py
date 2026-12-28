@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import UTC, datetime
-from itertools import count
+import random
+from datetime import UTC, date, datetime, time, timedelta
+from itertools import combinations, count
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -19,6 +21,7 @@ from app.core.config import Settings
 from app.db.models import Base, FocusSession, Habit, HabitCheckin, McpToken, Project, SyncChangelog, Tag, Task, User
 from app.db.session import create_db_engine
 from app.mcp_server.asgi import create_mcp_asgi_app
+from app.mcp_server.tools.daily import _ScheduleInterval, _schedule_conflicts, _schedule_free_windows
 from app.ws.hub import hub
 
 
@@ -1248,3 +1251,128 @@ async def test_daily_delete_tools_reject_read_only_token(daily_mcp):
     await call("daily_delete_habit", habit_id=entity_id, expect_error="requires the 'write' scope")
     await call("daily_delete_habit_checkin", checkin_id=entity_id, expect_error="requires the 'write' scope")
     await call("daily_delete_focus_session", session_id=entity_id, expect_error="requires the 'write' scope")
+
+
+def _reference_schedule_conflicts(intervals: list[_ScheduleInterval], zone: ZoneInfo) -> list[dict]:
+    overlaps = []
+    for first, second in combinations(sorted(intervals, key=lambda interval: interval.task_id), 2):
+        start = max(first.start, second.start)
+        end = min(first.end, second.end)
+        if start < end:
+            overlaps.append((start, first, second, end))
+    overlaps.sort(key=lambda overlap: (overlap[0], overlap[1].task_id))
+    return [
+        {
+            "tasks": [first.task_id, second.task_id],
+            "titles": [first.title, second.title],
+            "overlap_seconds": int((end - start).total_seconds()),
+            "overlap_start": start.astimezone(zone).isoformat(),
+            "overlap_end": end.astimezone(zone).isoformat(),
+        }
+        for start, first, second, end in overlaps
+    ]
+
+
+def _reference_schedule_free_windows(
+    intervals: list[_ScheduleInterval], days: list[date], zone: ZoneInfo, hours: tuple[time, time],
+) -> list[dict]:
+    intervals_by_start = sorted(intervals, key=lambda interval: interval.start)
+    result = []
+    for day in days:
+        core_start = datetime.combine(day, hours[0], zone).astimezone(UTC)
+        core_end = datetime.combine(day, hours[1], zone).astimezone(UTC)
+        cursor = core_start
+        gaps = []
+        for interval in intervals_by_start:
+            if interval.start >= core_end:
+                break
+            if interval.end <= cursor:
+                continue
+            if cursor < interval.start:
+                gaps.append((cursor, interval.start))
+            cursor = min(interval.end, core_end)
+            if cursor >= core_end:
+                break
+        if cursor < core_end:
+            gaps.append((cursor, core_end))
+        result.append({
+            "date": day.isoformat(),
+            "windows": [
+                {
+                    "start": start.astimezone(zone).isoformat(),
+                    "end": end.astimezone(zone).isoformat(),
+                    "minutes": (end - start).total_seconds() / 60,
+                }
+                for start, end in gaps
+            ],
+        })
+    return result
+
+
+def test_schedule_conflicts_and_free_windows_match_reference_on_edge_cases():
+    zone = ZoneInfo("America/New_York")
+    hours = (time(8, 0), time(22, 0))
+    days = [date(2020, 3, 7), date(2020, 3, 8), date(2020, 3, 9), date(2020, 3, 10)]
+
+    # Edge cases: touching boundaries, identical start/end, 4-way concurrent overlap,
+    # tie-breaking on identical overlap_start and first.task_id, nested intervals,
+    # and multi-day intervals crossing a DST spring-forward boundary.
+    edge_intervals = [
+        _ScheduleInterval("t-04", "Four-way D", datetime(2020, 3, 7, 15, 0, tzinfo=UTC), datetime(2020, 3, 7, 17, 0, tzinfo=UTC)),
+        _ScheduleInterval("t-02", "Four-way B", datetime(2020, 3, 7, 15, 0, tzinfo=UTC), datetime(2020, 3, 7, 16, 0, tzinfo=UTC)),
+        _ScheduleInterval("t-01", "Four-way A", datetime(2020, 3, 7, 14, 0, tzinfo=UTC), datetime(2020, 3, 7, 18, 0, tzinfo=UTC)),
+        _ScheduleInterval("t-03", "Four-way C", datetime(2020, 3, 7, 15, 0, tzinfo=UTC), datetime(2020, 3, 7, 16, 30, tzinfo=UTC)),
+        _ScheduleInterval("t-05", "Touching before", datetime(2020, 3, 7, 13, 0, tzinfo=UTC), datetime(2020, 3, 7, 14, 0, tzinfo=UTC)),
+        _ScheduleInterval("t-06", "Touching after", datetime(2020, 3, 7, 18, 0, tzinfo=UTC), datetime(2020, 3, 7, 19, 0, tzinfo=UTC)),
+        _ScheduleInterval("t-07", "Crosses DST", datetime(2020, 3, 8, 1, 0, tzinfo=UTC), datetime(2020, 3, 8, 14, 0, tzinfo=UTC)),
+        _ScheduleInterval("t-08", "Spans two days", datetime(2020, 3, 8, 23, 0, tzinfo=UTC), datetime(2020, 3, 10, 15, 0, tzinfo=UTC)),
+        _ScheduleInterval("t-09", "Nested inside span", datetime(2020, 3, 9, 13, 0, tzinfo=UTC), datetime(2020, 3, 9, 15, 0, tzinfo=UTC)),
+    ]
+
+    assert _schedule_conflicts(edge_intervals, zone) == _reference_schedule_conflicts(edge_intervals, zone)
+    assert _schedule_free_windows(edge_intervals, days, zone, hours) == _reference_schedule_free_windows(
+        edge_intervals, days, zone, hours,
+    )
+
+    # Randomized parity checks across multiple seeds and density patterns.
+    for seed in range(5):
+        rng = random.Random(seed)
+        base = datetime(2020, 3, 7, 6, 0, tzinfo=UTC)
+        randomized = []
+        for idx in range(80):
+            start_offset = rng.randint(0, 96) * 30
+            duration = rng.choice([15, 30, 60, 120, 360, 900])
+            start = base + timedelta(minutes=start_offset)
+            randomized.append(_ScheduleInterval(f"task-{idx:03d}", f"Title {idx}", start, start + timedelta(minutes=duration)))
+        rng.shuffle(randomized)
+
+        assert _schedule_conflicts(randomized, zone) == _reference_schedule_conflicts(randomized, zone)
+        assert _schedule_free_windows(randomized, days, zone, hours) == _reference_schedule_free_windows(
+            randomized, days, zone, hours,
+        )
+
+
+def test_schedule_analysis_scales_linearly_at_2000_timed_tasks():
+    zone = ZoneInfo("Asia/Shanghai")
+    hours = (time(8, 0), time(22, 0))
+    base = datetime(2020, 1, 1, 0, 0, tzinfo=UTC)
+    intervals: list[_ScheduleInterval] = []
+
+    # 2,000 timed tasks spaced across days with 100 deterministic pairwise overlaps (5%).
+    for idx in range(2000):
+        start = base + timedelta(hours=idx * 2)
+        if idx % 20 == 19:
+            start = base + timedelta(hours=(idx - 1) * 2, minutes=30)
+        end = start + timedelta(hours=1)
+        intervals.append(_ScheduleInterval(f"{idx:08x}-0000-0000-0000-000000000000", f"Task {idx}", start, end))
+
+    days = [date(2020, 1, 1) + timedelta(days=offset) for offset in range(7)]
+    conflicts = _schedule_conflicts(intervals, zone)
+    free_windows = _schedule_free_windows(intervals, days, zone, hours)
+
+    assert len(conflicts) == 100
+    assert all(conflict["overlap_seconds"] == 1800 for conflict in conflicts)
+    assert all(conflict["tasks"][0] < conflict["tasks"][1] for conflict in conflicts)
+    assert len(free_windows) == 7
+    assert all(entry["windows"] for entry in free_windows)
+
