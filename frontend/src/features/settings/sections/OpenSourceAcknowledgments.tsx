@@ -1,19 +1,16 @@
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { useI18n } from '../../../i18n';
-import { isTauri, openExternalActionUrl } from '../../../native/tauriBridge';
+import { openExternalActionUrl } from '../../../lib/safeExternalActionUrl';
 import type { SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { caption, heading, quietButton, strongText, subsection } from '../styles';
-import { noticesUrl, openSourceNotices } from './openSourceNotices';
+import { licenseUrl, noticesUrl, openSourceNotices, repositoryUrl } from './openSourceNotices';
 
 export function OpenSourceAcknowledgments({ notify, onBack }: { notify: SettingsResult; onBack: () => void }) {
   const { t } = useI18n();
 
-  async function openNotices() {
-    try {
-      if (isTauri()) await openExternalActionUrl(noticesUrl);
-      else window.open(noticesUrl, '_blank', 'noopener,noreferrer');
-    } catch {
+  async function openExternal(url: string) {
+    if (!(await openExternalActionUrl(url))) {
       notify(t('settings.updater.linkFailed'));
     }
   }
@@ -23,7 +20,11 @@ export function OpenSourceAcknowledgments({ notify, onBack }: { notify: Settings
       <button type='button' className={quietButton} onClick={onBack}>
         <ArrowLeft size={14} aria-hidden />{t('settings.about.notices.back')}
       </button>
-      <p className={caption}>{t('settings.about.notices.project')}</p>
+      <div className='space-y-1'>
+        <p className={caption}>{t('settings.about.legal.copyright')}</p>
+        <p className={caption}>{t('settings.about.legal.warranty')}</p>
+        <p className={caption}>{t('settings.about.notices.project')}</p>
+      </div>
       {openSourceNotices.map(({ title, entries }) => (
         <section key={title} className={subsection}>
           <h4 className={heading}>{t(title)}</h4>
@@ -40,9 +41,17 @@ export function OpenSourceAcknowledgments({ notify, onBack }: { notify: Settings
         </section>
       ))}
       <div className={subsection}>
-        <button type='button' className={quietButton} onClick={() => void openNotices()}>
-          {t('settings.about.notices.full')}<ExternalLink size={14} aria-hidden />
-        </button>
+        <div className='flex flex-wrap items-center gap-2'>
+          <button type='button' className={quietButton} onClick={() => void openExternal(licenseUrl)}>
+            {t('settings.about.legal.license')}<ExternalLink size={14} aria-hidden />
+          </button>
+          <button type='button' className={quietButton} onClick={() => void openExternal(repositoryUrl)}>
+            {t('settings.about.legal.source')}<ExternalLink size={14} aria-hidden />
+          </button>
+          <button type='button' className={quietButton} onClick={() => void openExternal(noticesUrl)}>
+            {t('settings.about.notices.full')}<ExternalLink size={14} aria-hidden />
+          </button>
+        </div>
       </div>
     </SettingsCard>
   );

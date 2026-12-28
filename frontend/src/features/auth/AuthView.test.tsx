@@ -445,4 +445,35 @@ describe('AuthView single sign-on', () => {
     expect(container.querySelector('[role=alert]')?.textContent).toBe('You need an invite code to create an account with single sign-on.');
     expect(mocks.setTokens).not.toHaveBeenCalled();
   });
+
+  it('renders localized AGPL-3.0 and Source Code footer links in standalone and modal views and opens them safely', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+    await act(async () => root.render(<AuthView />));
+    const footer = container.querySelector('footer');
+    expect(footer).toBeTruthy();
+    const buttons = [...(footer?.querySelectorAll('button') ?? [])];
+    expect(buttons.map((b) => b.textContent)).toEqual(['GNU AGPL-3.0', '源代码']);
+
+    await act(async () => buttons[0]?.click());
+    await act(async () => buttons[1]?.click());
+    expect(openSpy).toHaveBeenCalledWith('https://github.com/jzhoucdt/folven-day/blob/main/LICENSE', '_blank', 'noopener,noreferrer');
+    expect(openSpy).toHaveBeenCalledWith('https://github.com/jzhoucdt/folven-day', '_blank', 'noopener,noreferrer');
+
+    await act(async () => useI18nStore.getState().setLanguage('en-US'));
+    expect([...(footer?.querySelectorAll('button') ?? [])].map((b) => b.textContent)).toEqual(['GNU AGPL-3.0', 'Source Code']);
+
+    const invoke = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    await act(async () => root.render(<AuthView onClose={vi.fn()} />));
+    const modalFooterButtons = [...(container.querySelector('dialog footer')?.querySelectorAll('button') ?? [])];
+    expect(modalFooterButtons.map((b) => b.textContent)).toEqual(['GNU AGPL-3.0', 'Source Code']);
+    await act(async () => modalFooterButtons[0]?.click());
+    await act(async () => modalFooterButtons[1]?.click());
+    expect(invoke).toHaveBeenCalledWith('open_external_action_url', {
+      url: 'https://github.com/jzhoucdt/folven-day/blob/main/LICENSE', serverBaseUrl: undefined,
+    });
+    expect(invoke).toHaveBeenCalledWith('open_external_action_url', {
+      url: 'https://github.com/jzhoucdt/folven-day', serverBaseUrl: undefined,
+    });
+  });
 });

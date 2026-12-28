@@ -1,7 +1,8 @@
 import { useI18n } from '../../../i18n';
-import { Check, ChevronRight, Copy } from 'lucide-react';
+import { Check, ChevronRight, Copy, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { APP_VERSION, checkLatestRelease, compareSemver, detectUpdatePlatform, openDownloadUrl, openUpdateDownload, type ReleaseInfo } from '../../../lib/appUpdater';
+import { openExternalActionUrl } from '../../../lib/safeExternalActionUrl';
 import { useVersionCheck } from '../../../lib/useVersionCheck';
 import { describeServer, describeVersion } from '../../../lib/versionMessages';
 import { copyText } from '../../../lib/versionStatus';
@@ -10,6 +11,7 @@ import { messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { caption, heading, primaryButton, quietButton, subsection } from '../styles';
 import { OpenSourceAcknowledgments } from './OpenSourceAcknowledgments';
+import { licenseUrl, repositoryUrl } from './openSourceNotices';
 
 export function AboutSection({ notify, onUpdateFound, connected = true }: { notify: SettingsResult; onUpdateFound?: (version: string | null) => void; connected?: boolean }) {
   const { t } = useI18n();
@@ -62,6 +64,11 @@ export function AboutSection({ notify, onUpdateFound, connected = true }: { noti
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   }
+  async function openLegalLink(url: string) {
+    if (!(await openExternalActionUrl(url))) {
+      notify(t('settings.updater.linkFailed'));
+    }
+  }
 
   if (showNotices) {
     return <OpenSourceAcknowledgments notify={notify} onBack={() => setShowNotices(false)} />;
@@ -94,9 +101,22 @@ export function AboutSection({ notify, onUpdateFound, connected = true }: { noti
         </div>
       </div>}
       <div className={subsection}>
-        <button type='button' className={quietButton} onClick={() => setShowNotices(true)}>
-          {t('settings.about.notices.title')}<ChevronRight size={14} aria-hidden />
-        </button>
+        <h3 className={heading}>{t('settings.about.legal.title')}</h3>
+        <div className='space-y-1'>
+          <p className={caption}>{t('settings.about.legal.copyright')}</p>
+          <p className={caption}>{t('settings.about.legal.warranty')}</p>
+        </div>
+        <div className='flex flex-wrap items-center gap-2'>
+          <button type='button' className={quietButton} onClick={() => void openLegalLink(licenseUrl)}>
+            {t('settings.about.legal.license')}<ExternalLink size={14} aria-hidden />
+          </button>
+          <button type='button' className={quietButton} onClick={() => void openLegalLink(repositoryUrl)}>
+            {t('settings.about.legal.source')}<ExternalLink size={14} aria-hidden />
+          </button>
+          <button type='button' className={quietButton} onClick={() => setShowNotices(true)}>
+            {t('settings.about.notices.title')}<ChevronRight size={14} aria-hidden />
+          </button>
+        </div>
       </div>
     </SettingsCard>
   );
