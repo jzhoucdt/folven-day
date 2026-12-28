@@ -457,3 +457,12 @@ it.each([
     localStorage.removeItem(avatarKey);
   }
 });
+
+it('aligns the mobile Calendar quick-task FAB z-index with the Tasks FAB layer', async () => {
+  await renderWorkspace('calendar', 375, 'en-US', []);
+
+  const quickTaskFab = screen.getByRole('button', { name: 'Quick add task' });
+  expect(quickTaskFab.classList.contains('z-[40]')).toBe(true);
+  expect(quickTaskFab.classList.contains('z-20')).toBe(false);
+});
+

@@ -7,6 +7,13 @@ import { displayTime, focusDisplaySeconds } from './focusClock';
 import { useFocusNow } from './useFocusSession';
 
 const UI_SCALE = 1.1;
+const MOBILE_QUERY = '(width < 768px)';
+
+function getInitialEdge(): 'left' | 'right' {
+  if (typeof window === 'undefined') return 'right';
+  const isMobile = window.matchMedia?.(MOBILE_QUERY).matches ?? window.innerWidth < 768;
+  return isMobile ? 'left' : 'right';
+}
 
 export function FloatingFocusPill({ session, onReturn }: { session: FocusSession; onReturn: () => void }) {
   const { t } = useI18n();
@@ -14,7 +21,7 @@ export function FloatingFocusPill({ session, onReturn }: { session: FocusSession
   const reduced = useReducedMotion();
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
-  const edge = useRef<'left' | 'right'>('right');
+  const edge = useRef<'left' | 'right'>(getInitialEdge());
   const gesture = useRef<{ id: number; x: number; y: number; left: number; top: number } | null>(null);
   const dragged = useRef(false);
   const x = useMotionValue(0);
