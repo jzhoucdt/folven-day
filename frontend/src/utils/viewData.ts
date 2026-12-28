@@ -214,17 +214,24 @@ export function createHabitViewIndex(rows: HabitCheckin[], days: Date[]): HabitV
   };
 }
 
+export function habitDayState(count: number, target: number): 'pending' | 'partial' | 'complete' {
+  const safeTarget = Math.max(1, target);
+  if (count <= 0) return 'pending';
+  return count >= safeTarget ? 'complete' : 'partial';
+}
+
 export function habitView(habit: HabitRecord, rows: HabitCheckin[], days: Date[], index?: HabitViewIndex): Habit {
   const weekly = habit.frequency?.type === 'weekly';
   const target = Math.max(1, habit.targetCount);
+  const dayTarget = weekly ? 1 : target;
   const counts = new Map<string, number>();
-  const positiveDates = new Set<string>();
+  const dayCounts = new Map<string, number>();
   const habitRows = index ? (index.checkinsByHabitId.get(habit.id) ?? emptyCheckins) : rows;
   const habitDayKeys = index?.habitDayKeys ?? days.map((date) => dayKey(date));
 
   for (const row of habitRows) {
     if (!index && row.habitId !== habit.id) continue;
-    if (row.count > 0) positiveDates.add(row.checkinDate);
+    if (row.count > 0) dayCounts.set(row.checkinDate, (dayCounts.get(row.checkinDate) ?? 0) + row.count);
     let period: string;
     if (weekly) {
       const date = new Date(row.checkinDate + 'T12:00:00');
@@ -251,12 +258,17 @@ export function habitView(habit: HabitRecord, rows: HabitCheckin[], days: Date[]
   if (previous === currentPeriodKey || previous === previousPeriodKey) streak = consecutive;
   const currentCount = counts.get(currentPeriodKey) ?? 0;
   const schedule = parseSchedule(habit.frequency);
+  const weekProgress = habitDayKeys.map((key) => {
+    const count = dayCounts.get(key) ?? 0;
+    return { count, target: dayTarget, state: habitDayState(count, dayTarget) };
+  });
   return {
     id: habit.id, name: habit.name, color: habit.colorHex ?? '#2DBE60', streak, bestStreak,
     category: habitCategoryLabel(typeof habit.frequency.category === 'string' ? habit.frequency.category : undefined),
     targetLabel: formatSchedule(schedule, target), completedToday: currentCount >= target,
     targetCount: target, reminderTime: habit.reminderTime, icon: habit.icon, archived: Boolean(habit.archivedAt), schedule,
-    weekHistory: habitDayKeys.map((key) => positiveDates.has(key)),
+    weekHistory: weekProgress.map((day) => day.state === 'complete'),
+    weekProgress,
     note: target > 1 || weekly ? t('tasks.habitProgress', { period: t(weekly ? 'calendar.thisWeek' : 'calendar.today'), completed: currentCount, target }) : '',
   };
 }

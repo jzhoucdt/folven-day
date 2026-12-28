@@ -953,18 +953,33 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </header>
             {showHabits && (
               <div className="divide-y divide-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)] border-t border-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)]">
-                {todayHabits.map((habit) => (
-                  <button key={habit.id} type="button" onClick={() => onToggleHabit?.(habit.id)} aria-pressed={habit.completedToday}
-                    aria-label={t('tasks.checkInHabit', { name: habit.name })}
-                    className="w-full px-4 py-2.5 flex items-center gap-3.5 text-left hover:bg-[#F5F6F8] dark:hover:bg-[#272623] transition-colors">
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-all ${habit.completedToday ? '' : 'border border-[#DCD8CE] dark:border-[#33353B]'}`}
-                      style={habit.completedToday ? { backgroundColor: habit.color } : undefined}>
-                      {habit.completedToday && <Check className="w-3 h-3 text-white stroke-[2.5]" />}
-                    </span>
-                    <span className={`flex-1 min-w-0 text-14 truncate ${habit.completedToday ? 'line-through text-[color:var(--text-muted)]' : 'text-[color:var(--text-primary)]'}`}>{habit.name}</span>
-                    {habit.note && <span className="text-xs text-[color:var(--text-muted)] tabular-nums shrink-0">{habit.note}</span>}
-                  </button>
-                ))}
+                {todayHabits.map((habit) => {
+                  const todayProgress = habit.weekProgress?.at(-1);
+                  const state = habit.completedToday ? 'complete' : todayProgress?.state === 'partial' ? 'partial' : 'pending';
+                  const partial = state === 'partial';
+                  const fraction = partial && todayProgress ? Math.min(1, todayProgress.count / Math.max(1, todayProgress.target)) : 0;
+                  const ringC = 2 * Math.PI * 8;
+                  return (
+                    <button key={habit.id} type="button" onClick={() => onToggleHabit?.(habit.id)} aria-pressed={habit.completedToday} data-checkin-state={state}
+                      aria-label={t('tasks.checkInHabit', { name: habit.name })}
+                      className="w-full px-4 py-2.5 flex items-center gap-3.5 text-left hover:bg-[#F5F6F8] dark:hover:bg-[#272623] transition-colors">
+                      <span className={`relative w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-all ${state === 'pending' ? 'border border-[#DCD8CE] dark:border-[#33353B]' : ''}`}
+                        style={habit.completedToday ? { backgroundColor: habit.color } : undefined}>
+                        {partial && (
+                          <svg viewBox="0 0 20 20" className="absolute inset-0 size-full" aria-hidden="true">
+                            <g transform="rotate(-90 10 10)">
+                              <circle cx="10" cy="10" r="8" fill="none" strokeWidth="2" className="stroke-[color:var(--border-hairline)]" />
+                              <circle cx="10" cy="10" r="8" fill="none" strokeWidth="2" strokeLinecap="round" strokeDasharray={ringC} strokeDashoffset={ringC * (1 - fraction)} stroke={habit.color} />
+                            </g>
+                          </svg>
+                        )}
+                        {habit.completedToday && <Check className="w-3 h-3 text-white stroke-[2.5]" />}
+                      </span>
+                      <span className={`flex-1 min-w-0 text-14 truncate ${habit.completedToday ? 'line-through text-[color:var(--text-muted)]' : 'text-[color:var(--text-primary)]'}`}>{habit.name}</span>
+                      {habit.note && <span className="text-xs text-[color:var(--text-muted)] tabular-nums shrink-0">{habit.note}</span>}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </section>

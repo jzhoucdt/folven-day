@@ -5,13 +5,15 @@ import { ActionMenu } from '../../components/ActionMenu';
 import type { Habit } from '../../types';
 import type { HabitCheckin } from '../../types/domain';
 import { dayKey } from '../../utils/viewData';
-import { checkinDates } from './habitStats';
+import { checkinDates, checkinRowsByDate, habitDayState } from './habitStats';
 import { isScheduledOn } from './habitSchedule';
 
 export type HabitTab = 'active' | 'archived';
 const TAB_LABEL = { active: 'views.habits.active', archived: 'views.habits.archived' } as const satisfies Record<HabitTab, string>;
 const RING_R = 11;
 const RING_C = 2 * Math.PI * RING_R;
+const CHECK_R = 9.5;
+const CHECK_C = 2 * Math.PI * CHECK_R;
 
 interface DayRingProps { date: Date; today: boolean; scheduledCount: number; completedCount: number; }
 
@@ -148,26 +150,48 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
           )}
         </div>
       ) : habits.map((habit) => {
-        const total = checkinDates(checkins, habit.id).size;
+        const target = Math.max(1, habit.targetCount ?? 1);
+        const total = checkinDates(checkins, habit.id, target).size;
+        const rowsByDate = checkinRowsByDate(checkins, habit.id);
         const selected = habit.id === selectedId;
         return (
           <div key={habit.id} onClick={() => onSelect(habit.id)}
             className={`rounded-2xl border px-3 py-3 space-y-2.5 cursor-pointer transition-colors ${selected ? 'bg-[color:color-mix(in_srgb,var(--accent)_6%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] dark:border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : 'bg-[color:var(--surface)] border-[color:var(--border-hairline)] hover:border-[#DEE0E3] dark:hover:border-[#423F39]'}`}>
             <button type="button" onClick={() => onSelect(habit.id)} aria-pressed={selected} className="w-full flex items-center gap-3 text-left">
               <span className="w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-semibold shrink-0" style={{ backgroundColor: habit.color }}>{habit.name.slice(0, 1)}</span>
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block text-14 font-semibold text-[color:var(--text-primary)] truncate">{habit.name}</span>
                 <span className="block text-11 text-[color:var(--text-muted)] tabular-nums">{t('views.habits.streakSummary', { total, streak: habit.streak })}</span>
               </span>
+              {habit.note && (
+                <span className="ml-auto shrink-0 rounded-full bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-2 py-0.5 text-11 font-medium tabular-nums text-[color:var(--text-secondary)]">
+                  {habit.note}
+                </span>
+              )}
             </button>
             <div className="grid grid-cols-7 gap-1">
               {days.map((date, index) => {
-                const done = habit.weekHistory[index] === true;
+                const key = dayKey(date);
+                const progress = habit.weekProgress?.[index];
+                const dayTarget = progress?.target ?? target;
+                const count = progress?.count ?? rowsByDate.get(key)?.count ?? (habit.weekHistory[index] ? dayTarget : 0);
+                const state = progress?.state ?? habitDayState(count, dayTarget);
+                const done = state === 'complete';
+                const partial = state === 'partial';
+                const fraction = partial ? Math.min(1, count / Math.max(1, dayTarget)) : 0;
                 return (
-                  <button key={dayKey(date)} type="button" aria-pressed={done} aria-label={t('views.habits.checkinNamedDate', { name: habit.name, date: formatDate(date, { month: 'short', day: 'numeric' }) })}
-                    onClick={(event) => { event.stopPropagation(); onToggleDate(habit.id, dayKey(date)); }}
+                  <button key={key} type="button" aria-pressed={done} data-checkin-state={state} aria-label={t('views.habits.checkinNamedDate', { name: habit.name, date: formatDate(date, { month: 'short', day: 'numeric' }) })}
+                    onClick={(event) => { event.stopPropagation(); onToggleDate(habit.id, key); }}
                     className="flex items-center justify-center py-0.5 active:scale-[0.92] transition-transform">
-                    <span className={`w-6 h-6 rounded-full flex items-center justify-center ${done ? '' : 'border border-[#DCD8CE] dark:border-[#33353B]'}`} style={done ? { backgroundColor: habit.color } : undefined}>
+                    <span className={`relative w-6 h-6 rounded-full flex items-center justify-center ${state === 'pending' ? 'border border-[#DCD8CE] dark:border-[#33353B]' : ''}`} style={done ? { backgroundColor: habit.color } : undefined}>
+                      {partial && (
+                        <svg viewBox="0 0 24 24" className="absolute inset-0 size-full" aria-hidden="true">
+                          <g transform="rotate(-90 12 12)">
+                            <circle cx="12" cy="12" r={CHECK_R} fill="none" strokeWidth="2.5" className="stroke-[color:var(--border-hairline)]" />
+                            <circle cx="12" cy="12" r={CHECK_R} fill="none" strokeWidth="2.5" strokeLinecap="round" strokeDasharray={CHECK_C} strokeDashoffset={CHECK_C * (1 - fraction)} stroke={habit.color} />
+                          </g>
+                        </svg>
+                      )}
                       {done && <Check className="w-3.5 h-3.5 text-white stroke-[2.5]" />}
                     </span>
                   </button>
