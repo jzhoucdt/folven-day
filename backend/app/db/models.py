@@ -518,5 +518,6 @@ class AppRelease(Base):
     download_url: Mapped[str] = mapped_column(Text)
     sha256: Mapped[str] = mapped_column(String(64))
     signature: Mapped[str] = mapped_column(Text)
+    min_server_version: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_mandatory: Mapped[bool] = mapped_column(server_default=false())
     published_at: Mapped[datetime] = mapped_column(server_default=func.now())

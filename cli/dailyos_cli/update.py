@@ -1,44 +1,106 @@
 """Check GitHub releases and the official China mirror for newer stable CLI versions."""
 
+from __future__ import annotations
+
 import json
 import os
 import re
 import time
+from functools import lru_cache
+from importlib.resources import files
 from pathlib import Path
+from typing import Any
 
 import httpx
 
 from . import __version__
 from .config import write_private_json
 
-
-RELEASE_API_URLS = {
-    "github": "https://api.github.com/repos/jzhoucdt/folven-day/releases/latest",
-    "mirror": "https://dl.jzhou.zj.cn/dailyos/latest.json",
-}
-RELEASE_PAGE_URLS = {
-    "github": "https://github.com/jzhoucdt/folven-day/releases/latest",
-    "mirror": "https://www.znovel.xyz/zh/download/",
-}
 CACHE_TTL_SECONDS = 24 * 60 * 60
-RELEASE_VERSION = re.compile(r"v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+SEMVER_PATTERN = re.compile(
+    r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?"
+    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+    r"(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
+)
+
+SemverKey = tuple[int, int, int, int, tuple[tuple[int, int, str], ...]]
 
 
-def version_parts(tag: object) -> tuple[int, ...] | None:
-    match = RELEASE_VERSION.fullmatch(tag) if isinstance(tag, str) else None
+@lru_cache(maxsize=1)
+def load_release_policy() -> dict[str, Any]:
+    raw = files("dailyos_cli").joinpath("release_policy.json").read_text(encoding="utf-8")
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("release_policy.json must contain a JSON object")
+    return data
+
+
+def _build_release_urls() -> tuple[dict[str, str], dict[str, str]]:
+    release_check = load_release_policy()["release_check"]
+    api_urls: dict[str, str] = {}
+    page_urls: dict[str, str] = {}
+    for source, entry in release_check.items():
+        api_urls[str(source)] = str(entry["api_url"])
+        page_urls[str(source)] = str(entry["latest_page_url"])
+    return api_urls, page_urls
+
+
+RELEASE_API_URLS, RELEASE_PAGE_URLS = _build_release_urls()
+
+
+def _normalize_tag(tag: str) -> str:
+    stripped = tag.strip()
+    if stripped.startswith(("v", "V")):
+        return stripped[1:]
+    return stripped
+
+
+def version_parts(tag: object) -> SemverKey | None:
+    if not isinstance(tag, str):
+        return None
+    normalized = _normalize_tag(tag)
+    match = SEMVER_PATTERN.fullmatch(normalized)
     if match is None:
         return None
-    try:
-        return tuple(map(int, match.groups()))
-    except ValueError:
+    major_s, minor_s, patch_s, prerelease_s, _build_s = match.groups()
+    major = int(major_s)
+    minor = int(minor_s) if minor_s is not None else 0
+    patch = int(patch_s) if patch_s is not None else 0
+    if prerelease_s is None:
+        return (major, minor, patch, 1, ())
+    prerelease_parts = tuple(
+        (0, int(part), "") if part.isdigit() else (1, 0, part)
+        for part in prerelease_s.split(".")
+    )
+    return (major, minor, patch, 0, prerelease_parts)
+
+
+def compare_semver(a: object, b: object) -> int | None:
+    left = version_parts(a)
+    right = version_parts(b)
+    if left is None or right is None:
         return None
+    if left < right:
+        return -1
+    if left > right:
+        return 1
+    return 0
+
+
+def _extract_min_server_version(release: dict[str, Any]) -> str | None:
+    aliases = load_release_policy().get("manifest_field_aliases", {}).get("min_server_version", ())
+    for key in aliases:
+        value = release.get(key)
+        if isinstance(value, str) and value.strip() and version_parts(value) is not None:
+            return _normalize_tag(value)
+    return None
 
 
 def cache_path() -> Path:
     return Path.home() / ".config" / "dailyos" / "update_check.json"
 
 
-def read_cache(path: Path, now: float) -> tuple[str | None, str | None] | None:
+def read_cache(path: Path, now: float) -> tuple[str | None, str | None, str | None] | None:
     try:
         cached = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -52,14 +114,20 @@ def read_cache(path: Path, now: float) -> tuple[str | None, str | None] | None:
         return None
     latest = cached["latest_version"]
     if latest is None:
-        return None, None
+        return None, None, None
     source = cached.get("source", "github")  # Earlier releases only checked GitHub.
     if version_parts(latest) is None or not isinstance(source, str) or source not in RELEASE_API_URLS:
         return None
-    return latest.removeprefix("v"), source
+    min_server = cached.get("min_server_version")
+    normalized_min = (
+        _normalize_tag(min_server)
+        if isinstance(min_server, str) and version_parts(min_server) is not None
+        else None
+    )
+    return _normalize_tag(latest), source, normalized_min
 
 
-def fetch_latest_version(timeout: float) -> tuple[str | None, str | None]:
+def fetch_latest_version(timeout: float) -> tuple[str | None, str | None, str | None]:
     headers = {"Accept": "application/json", "User-Agent": f"dailyos-cli/{__version__}"}
     for source, url in RELEASE_API_URLS.items():
         try:
@@ -73,8 +141,8 @@ def fetch_latest_version(timeout: float) -> tuple[str | None, str | None]:
             continue
         version = release.get("tag_name" if source == "github" else "version")
         if isinstance(version, str) and version_parts(version) is not None:
-            return version.removeprefix("v"), source
-    return None, None
+            return _normalize_tag(version), source, _extract_min_server_version(release)
+    return None, None, None
 
 
 def check_update(*, force: bool = False) -> dict[str, object]:
@@ -97,15 +165,22 @@ def check_update(*, force: bool = False) -> dict[str, object]:
     now = time.time()
     cached = read_cache(path, now) if path is not None and not force else None
     if cached is None:
-        latest, source = fetch_latest_version(timeout=5.0 if force else 2.5)
+        latest, source, min_server_version = fetch_latest_version(timeout=5.0 if force else 2.5)
         if path is not None:
             try:
                 # Cache failed attempts too so offline commands only retry once a day.
-                write_private_json(path, {"checked_at": now, "latest_version": latest, "source": source})
+                cache_entry: dict[str, object] = {
+                    "checked_at": now,
+                    "latest_version": latest,
+                    "source": source,
+                }
+                if min_server_version is not None:
+                    cache_entry["min_server_version"] = min_server_version
+                write_private_json(path, cache_entry)
             except OSError:
                 pass
     else:
-        latest, source = cached
+        latest, source, min_server_version = cached
 
     if latest is not None:
         latest_parts = version_parts(latest)
@@ -116,9 +191,13 @@ def check_update(*, force: bool = False) -> dict[str, object]:
             else False
         )
         result.update(latest_version=latest, source=source, update_available=update_available)
+        if min_server_version is not None:
+            result["min_server_version"] = min_server_version
     return result
 
 
 def update_hint(latest: str, source: str) -> str:
-    return (f"DailyOS CLI {latest} is available (installed: {__version__}, source: {source}): "
-            f"{RELEASE_PAGE_URLS[source]}")
+    return (
+        f"DailyOS CLI {latest} is available (installed: {__version__}, source: {source}): "
+        f"{RELEASE_PAGE_URLS[source]}"
+    )

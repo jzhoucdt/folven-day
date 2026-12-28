@@ -278,7 +278,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     if (!platform || sessionUpdateChecked || !connected) return;
     sessionUpdateChecked = true;
     void checkLatestRelease(apiClient.resolveUrl('').href, platform).then((latest) => {
-      if (!latest || compareSemver(latest.version, APP_VERSION) <= 0 || (!latest.force && isUpdateDismissed(latest.version))) return;
+      if (!latest || !(compareSemver(latest.version, APP_VERSION) > 0) || (!latest.force && isUpdateDismissed(latest.version))) return;
       setUpdate(latest);
       const version = latest.version.replace(/^v/i, '');
       const title = t('app.update.released', { version });

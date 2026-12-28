@@ -1,5 +1,4 @@
-import { evaluateSelfHostedUpdateGate as evaluateSharedUpdateGate } from '@folven/desktop-updater';
-import { compareSemver, parseUpdateVersionCore } from './appUpdater';
+import { compareSemver } from './appUpdater';
 import { checkDesktopUpdate, installPredownloadedUpdate, predownloadDesktopUpdate, type DesktopUpdateReady } from '../native/tauriBridge';
 import type { SyncMode } from './apiClient';
 import { fetchServerInfo } from './versionStatus';
@@ -17,17 +16,11 @@ export function evaluateSelfHostedUpdateGate(input: {
   const min = input.minServerVersion?.trim();
   if (input.syncMode !== 'self-hosted' || !min) return { allowed: true };
   const server = input.serverVersion?.trim() || null;
-  const minCore = parseUpdateVersionCore(min);
-  const serverCore = parseUpdateVersionCore(server);
-  const gate = evaluateSharedUpdateGate({
-    ...input,
-    minServerVersion: minCore ?? min,
-    serverVersion: serverCore ?? server,
-  });
-  // Repeat the comparison with the historical rules for versions outside the shared format.
-  const allowed = server && !input.serverLegacy && (!minCore || !serverCore)
-    ? compareSemver(server, min) >= 0
-    : gate.allowed;
+  if (!server || input.serverLegacy) {
+    return { allowed: false, reason: 'server-too-old', minServerVersion: min, serverVersion: server };
+  }
+  const comparison = compareSemver(server, min);
+  const allowed = !Number.isNaN(comparison) && comparison >= 0;
   return allowed
     ? { allowed: true }
     : { allowed: false, reason: 'server-too-old', minServerVersion: min, serverVersion: server };

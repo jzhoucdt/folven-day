@@ -1,0 +1,170 @@
+{
+  "trusted_urls": [
+    "https://github.com/jzhoucdt/folven-day/releases",
+    "https://github.com/jzhoucdt/folven-day/releases/latest",
+    "https://github.com/jzhoucdt/folven-day/releases/tag/v1.0.0",
+    "https://github.com/jzhoucdt/folven-day/releases/download/v1.0.0/FolvenDay-v1.0.0-windows-x64-setup.exe",
+    "https://github.com/jzhoucdt/DailyOS/releases/latest",
+    "https://github.com/jzhoucdt/DailyOS/releases/download/v1.0/DailyOS.msi",
+    "https://GITHUB.COM/JzhouCDT/Folven-Day/Releases/Download/v1.0.3/FolvenDay.exe",
+    "https://github.com:443/jzhoucdt/folven-day/releases/latest",
+    "https://objects.githubusercontent.com/releases/download/file?token=public",
+    "https://release-assets.githubusercontent.com/releases/file?token=public",
+    "https://dl.jzhou.zj.cn/dailyos/latest.json",
+    "https://dl.jzhou.zj.cn/dailyos/windows/latest.json",
+    "https://DL.JZHOU.ZJ.CN/DailyOS/Windows/latest.json",
+    "https://dl.folven.cn/folven-day/latest.json",
+    "https://dl.folven.cn/folven-day/windows/latest.json",
+    "https://dl.folven.cn/folven-day/releases/v1.0.0/FolvenDay-setup.exe",
+    "https://dl.folven.cn/dailyos/latest.json",
+    "https://dl.folven.cn/dailyos/windows/latest.json",
+    "https://DL.FOLVEN.CN/Folven-Day/Releases/v1.0.3/FolvenDay-setup.exe"
+  ],
+  "rejected_urls": [
+    "",
+    "http://github.com/jzhoucdt/folven-day/releases",
+    "http://dl.jzhou.zj.cn/dailyos/latest.json",
+    "http://dl.folven.cn/folven-day/latest.json",
+    "file:///tmp/DailyOS-setup.exe",
+    "javascript:void(0)",
+    "https://untrusted.example/releases",
+    "https://github.com.untrusted.example/jzhoucdt/folven-day/releases",
+    "https://github.com/other/folven-day/releases",
+    "https://github.com/other/DailyOS/releases",
+    "https://github.com/jzhoucdt/other/releases",
+    "https://github.com/jzhoucdt/folven-day/releases-unrelated/setup.exe",
+    "https://github.com/jzhoucdt/folven-day/releases?redirect=elsewhere",
+    "https://github.com/jzhoucdt/folven-day/releases#frag",
+    "https://user@github.com/jzhoucdt/DailyOS/releases",
+    "https://user:password@github.com/jzhoucdt/folven-day/releases",
+    "https://@github.com/jzhoucdt/folven-day/releases",
+    "https://github.com:444/jzhoucdt/DailyOS/releases",
+    "https://github.com:/jzhoucdt/folven-day/releases",
+    "https://%67ithub.com/jzhoucdt/folven-day/releases",
+    "https://github.com\\jzhoucdt\\folven-day\\releases",
+    "https://github.com/jzhoucdt/DailyOS/releases/../archive",
+    "https://github.com/jzhoucdt/folven-day/releases/v1/../v2/setup.exe",
+    "https://github.com/jzhoucdt/DailyOS/releases/tag%2fother",
+    "https://github.com/jzhoucdt/DailyOS/releases/tag%2Fother",
+    "https://github.com/jzhoucdt/DailyOS/releases/tag%5cother",
+    "https://github.com/jzhoucdt/DailyOS/releases/tag%2e%2e/other",
+    "https://dl.jzhou.zj.cn/dailyos",
+    "https://dl.jzhou.zj.cn/other/latest.json",
+    "https://dl.jzhou.zj.cn/dailyos/../other.json",
+    "https://dl.jzhou.zj.cn/dailyos/%2e%2e/other.json",
+    "https://dl.jzhou.zj.cn/dailyos/%2E%2E/other.json",
+    "https://dl.folven.cn/folven-day",
+    "https://dl.folven.cn/other/latest.json",
+    "https://dl.folven.cn/folven-day/../other.json",
+    "https://dl.folven.cn/folven-day/%2e%2e/other.json",
+    "https://dl.folven.cn/folven-day/a%5cb.exe",
+    "https://dl.folven.cn/folven-day/file.exe#hash",
+    "https://dl.folven.cn/folven-day/file with spaces.exe",
+    "https://objects.githubusercontent.com/releases/%2e%2e/secret",
+    "https://release-assets.githubusercontent.com/releases/../secret"
+  ],
+  "manifest_normalization": [
+    {
+      "name": "tauri_platforms_snake_case",
+      "input": {
+        "version": "1.0.3",
+        "notes": "Release notes",
+        "pub_date": "2026-04-01T00:00:00Z",
+        "min_server_version": "1.0.0",
+        "platforms": {
+          "windows-x86_64": {
+            "url": "https://dl.folven.cn/folven-day/FolvenDay-1.0.3.exe",
+            "signature": "sig-tauri-1"
+          }
+        }
+      },
+      "expected": {
+        "version": "1.0.3",
+        "min_server_version": "1.0.0",
+        "notes": "Release notes",
+        "pub_date": "2026-04-01T00:00:00Z"
+      }
+    },
+    {
+      "name": "tauri_platforms_camel_case_min_server",
+      "input": {
+        "version": "1.0.4",
+        "minServerVersion": "1.0.2",
+        "platforms": {
+          "windows-x86_64": {
+            "url": "https://dl.jzhou.zj.cn/dailyos/FolvenDay-1.0.4.exe",
+            "signature": "sig-tauri-2"
+          }
+        }
+      },
+      "expected": {
+        "version": "1.0.4",
+        "min_server_version": "1.0.2"
+      }
+    },
+    {
+      "name": "flat_backend_release_shape",
+      "input": {
+        "version_name": "1.0.5",
+        "download_url": "https://dl.folven.cn/folven-day/FolvenDay-1.0.5.exe",
+        "signature": "sig-flat-1",
+        "changelog": "Backend changelog",
+        "published_at": "2026-04-10T12:00:00Z",
+        "min_server_version": "1.0.3"
+      },
+      "expected": {
+        "version": "1.0.5",
+        "url": "https://dl.folven.cn/folven-day/FolvenDay-1.0.5.exe",
+        "signature": "sig-flat-1",
+        "notes": "Backend changelog",
+        "pub_date": "2026-04-10T12:00:00Z",
+        "min_server_version": "1.0.3"
+      }
+    },
+    {
+      "name": "flat_camel_case_min_server",
+      "input": {
+        "version": "0.3.0",
+        "url": "https://dl.jzhou.zj.cn/dailyos/app.exe",
+        "signature": "sig-flat-2",
+        "minServerVersion": "0.2.9"
+      },
+      "expected": {
+        "version": "0.3.0",
+        "url": "https://dl.jzhou.zj.cn/dailyos/app.exe",
+        "signature": "sig-flat-2",
+        "min_server_version": "0.2.9"
+      }
+    }
+  ],
+  "semver_comparisons": [
+    { "a": "v0.1.11", "b": "0.1.9", "expected": 1 },
+    { "a": "0.1.9", "b": "v0.1.11", "expected": -1 },
+    { "a": "0.10.0", "b": "0.9.9", "expected": 1 },
+    { "a": "0.2", "b": "0.2.0", "expected": 0 },
+    { "a": "v1.2", "b": "1.2.1", "expected": -1 },
+    { "a": "1.2", "b": "1.1.9", "expected": 1 },
+    { "a": "V1.0.0", "b": "1.0.0-rc.1", "expected": 1 },
+    { "a": "1.0.0-rc.1", "b": "1.0.0", "expected": -1 },
+    { "a": "1.0.0-alpha", "b": "1.0.0-alpha.1", "expected": -1 },
+    { "a": "1.0.0-alpha.1", "b": "1.0.0-alpha.beta", "expected": -1 },
+    { "a": "1.0.0-alpha.2", "b": "1.0.0-alpha.10", "expected": -1 },
+    { "a": "1.0.0-beta", "b": "1.0.0-rc.1", "expected": -1 },
+    { "a": "1.0.0-rc.1", "b": "1.0.0-rc.1", "expected": 0 },
+    { "a": "1.0.0+build.1", "b": "1.0.0+build.2", "expected": 0 },
+    { "a": "1.0.0-rc.1+build.1", "b": "1.0.0-rc.1+build.2", "expected": 0 },
+    { "a": "  v1.0.3  ", "b": "1.0.3", "expected": 0 }
+  ],
+  "semver_invalid": [
+    "",
+    "   ",
+    "v",
+    "latest",
+    "abc",
+    "1.2.3.4",
+    "1.2.x",
+    "1.0.0-",
+    "1.0.0-rc..1",
+    "1.0.0+"
+  ]
+}
