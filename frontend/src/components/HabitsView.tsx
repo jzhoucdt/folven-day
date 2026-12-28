@@ -1,5 +1,6 @@
 import { useI18n } from '../i18n';
 import React, { useState, useSyncExternalStore } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { Habit } from '../types';
 import type { HabitCheckin } from '../types/domain';
 import { HalfSheet } from './HalfSheet';
@@ -32,6 +33,7 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
   habits, days, checkins, now, onToggleDate, onSaveHabit, onSetArchived, onDeleteHabit, isMobile = false,
 }) => {
   const { t } = useI18n();
+  const reducedMotion = useReducedMotion();
   const docked = useSyncExternalStore(subscribeDesktop, getDesktop, () => false);
   const [tab, setTab] = useState<HabitTab>('active');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -65,7 +67,19 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
 
       {showSplit && (
         <div className="flex-1 min-w-0 overflow-y-auto bg-[#FAFAFA]/60 dark:bg-[#1C1B19]">
-          {detail()}
+          <AnimatePresence mode="wait" initial={false}>
+            {selected && (
+              <motion.div
+                key={selected.id}
+                initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: reducedMotion ? 0 : 0.16, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {detail()}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
 
