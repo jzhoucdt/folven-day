@@ -40,6 +40,7 @@ import { PRIORITY_CONFIG } from './taskPresentation';
 import { TaskCheckbox } from './TaskCheckbox';
 import { TaskPinButton, TaskPinIndicator } from './TaskPin';
 import { TaskFilterBar } from './TaskFilterBar';
+import { FormField } from './ui/FormField';
 import { applyTaskFilter, defaultTaskFilter, type TaskFilterState } from '../features/tasks/taskFilters';
 import { compareTaskPins } from '../features/tasks/taskPinning';
 
@@ -403,6 +404,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
     ? { title: t('calendar.today'), subtitle: formatDate(new Date(), { month: 'long', day: 'numeric', weekday: 'long' }) }
     : activeFilterId ? { title: customFilters.find((filter) => filter.id === activeFilterId)?.name ?? t('tasks.customFilter'), subtitle: '' }
       : headers[activeList as keyof typeof headers] ?? { title: customList?.name ?? t('tasks.title'), subtitle: customList?.description ?? '' };
+  const quickAddLabel = t('tasks.addToList', { list: headerInfo.title });
+  const searchLabel = t('tasks.searchPlaceholder');
   const renderPin = (task: Task) => onSetTaskPinned ? (
     <TaskPinButton pinned={task.isPinned} indicatePinned onChange={(pinned) => void setTaskPinned(task.id, pinned)}
       className={!task.isPinned && !isMobile ? 'opacity-0 group-hover:opacity-100' : ''} />
@@ -644,16 +647,21 @@ export const TasksView: React.FC<TasksViewProps> = ({
         className="relative mb-5 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] px-4 py-2.5 flex flex-col gap-2 focus-within:border-[color:color-mix(in_srgb,var(--accent)_60%,transparent)] dark:focus-within:border-[color:color-mix(in_srgb,var(--accent)_60%,transparent)] transition-colors"
       >
         <div className="flex items-center gap-3">
-        <Plus className="w-4 h-4 text-[color:var(--accent)] shrink-0" />
-        <input
-          ref={quickInput}
-          data-sheet-autofocus={inSheet ? true : undefined}
-          type="text"
-          value={quickTitle}
-          {...hashTags.bind}
-          placeholder={t('tasks.addToList', { list: headerInfo.title })}
-          className="flex-1 bg-transparent text-14 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none min-w-0"
-        />
+        <Plus className="w-4 h-4 text-[color:var(--accent)] shrink-0" aria-hidden="true" />
+        <FormField label={quickAddLabel} srOnly>
+          {(fieldId) => (
+            <input
+              id={fieldId}
+              ref={quickInput}
+              data-sheet-autofocus={inSheet ? true : undefined}
+              type="text"
+              value={quickTitle}
+              {...hashTags.bind}
+              placeholder={quickAddLabel}
+              className="flex-1 bg-transparent text-14 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none min-w-0"
+            />
+          )}
+        </FormField>
 
         {hashTags.popover}
 
@@ -791,9 +799,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
           </div>
           {mobileSearchOpen && (
             <div className="relative mt-2">
-              <Search className="w-4 h-4 text-[color:var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input type="text" autoFocus value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={t('tasks.searchPlaceholder')} aria-label={t('tasks.search')}
-                className="w-full pl-9 pr-3 py-2 text-14 rounded-xl bg-[#F5F6F8] dark:bg-[#17181B] border border-transparent text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors" />
+              <Search className="w-4 h-4 text-[color:var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+              <FormField label={searchLabel} srOnly>
+                {(fieldId) => (
+                  <input id={fieldId} type="text" autoFocus value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={searchLabel}
+                    className="w-full pl-9 pr-3 py-2 text-14 rounded-xl bg-[#F5F6F8] dark:bg-[#17181B] border border-transparent text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors" />
+                )}
+              </FormField>
             </div>
           )}
         </div>
@@ -840,15 +852,19 @@ export const TasksView: React.FC<TasksViewProps> = ({
         {/* Clean Live Search Input */}
         {!isMobile && (
           <div className="relative w-56 max-w-full shrink-0">
-            <Search className="w-3.5 h-3.5 text-[color:var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t('tasks.searchPlaceholder')}
-              aria-label={t('tasks.search')}
-              className="w-full pl-8 pr-3 py-1.5 text-13 rounded-xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors"
-            />
+            <Search className="w-3.5 h-3.5 text-[color:var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+            <FormField label={searchLabel} srOnly>
+              {(fieldId) => (
+                <input
+                  id={fieldId}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={searchLabel}
+                  className="w-full pl-8 pr-3 py-1.5 text-13 rounded-xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] focus:outline-none focus:border-[color:var(--accent)] transition-colors"
+                />
+              )}
+            </FormField>
           </div>
         )}
       </div>
