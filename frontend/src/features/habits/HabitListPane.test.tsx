@@ -43,4 +43,31 @@ describe('HabitListPane heading hierarchy', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Archived' }));
     expect(onTab).toHaveBeenCalledWith('archived');
   });
+
+  it('closes the header menu on Escape and outside mousedown', () => {
+    render(
+      <HabitListPane
+        habits={[]}
+        days={[new Date('2026-12-21T00:00:00')]}
+        checkins={[]}
+        selectedId={null}
+        tab="active"
+        onTab={vi.fn()}
+        onSelect={vi.fn()}
+        onToggleDate={vi.fn()}
+        onAdd={vi.fn()}
+      />,
+    );
+
+    const switcher = screen.getByRole('button', { name: /Habits/ });
+    fireEvent.click(switcher);
+    expect(screen.getByRole('menu', { name: /Habits/ })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: /Habits/ })).toBeNull();
+
+    fireEvent.click(switcher);
+    expect(screen.getByRole('menu', { name: /Habits/ })).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('menu', { name: /Habits/ })).toBeNull();
+  });
 });

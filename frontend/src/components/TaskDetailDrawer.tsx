@@ -3,6 +3,7 @@ import React, { useContext, useEffect, useLayoutEffect, useRef, useState, type R
 import { DockedDetailExitContext } from './TaskWorkspaceLayout';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useFlipList } from '../lib/useFlipList';
+import { usePopoverDismiss } from '../lib/usePopoverDismiss';
 import {
   Bell,
   Calendar,
@@ -209,6 +210,8 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   const [dragTag, setDragTag] = useState<string | null>(null);
   const [dragOrder, setDragOrder] = useState<string[] | null>(null);
   const tagRow = useRef<HTMLDivElement>(null);
+  const listPickerRef = useRef<HTMLDivElement>(null);
+  const priorityPickerRef = useRef<HTMLDivElement>(null);
   const moveTagFocus = useRef<HTMLButtonElement>(null);
   // While dragging, pills re-order locally on dragover (FLIP glide); the order is persisted once on drop/dragend.
   const shownTags = dragOrder ?? task.tags;
@@ -255,22 +258,11 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
     next?.focus({ preventScroll: true });
   }, [task.tags]);
 
-  // Close the tag popover on outside click or Escape.
-  useEffect(() => {
-    if (!showTagPicker) return;
-    const onMouseDown = (event: MouseEvent) => {
-      if (!tagRow.current?.contains(event.target as Node)) setShowTagPicker(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setShowTagPicker(false);
-    };
-    document.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [showTagPicker]);
+  // Close nested popovers and lightbox on Escape, outside click (where applicable), or Android Back.
+  usePopoverDismiss(showTagPicker, () => setShowTagPicker(false), tagRow);
+  usePopoverDismiss(showListPicker, () => setShowListPicker(false), listPickerRef);
+  usePopoverDismiss(showPriorityPicker, () => setShowPriorityPicker(false), priorityPickerRef);
+  usePopoverDismiss(Boolean(previewImage), () => setPreviewImage(null));
 
   // Docked panel: Escape closes it, unless something inside (popover, sheet, lightbox, autocomplete) already consumed the key.
   const overlayOpen = showTagPicker || showPriorityPicker || showListPicker || !!showDatePicker || !!previewImage;
@@ -479,7 +471,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
 
             {/* Priority & List Row */}
             <div className="flex items-center justify-between gap-2 pt-1">
-              <div className="relative">
+              <div ref={listPickerRef} className="relative">
                 <button
                   type="button"
                   onClick={() => {
@@ -523,7 +515,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                 )}
               </div>
 
-              <div className="relative">
+              <div ref={priorityPickerRef} className="relative">
                 <button
                   type="button"
                   onClick={() => {

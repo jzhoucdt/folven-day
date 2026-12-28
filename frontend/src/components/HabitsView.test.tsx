@@ -70,4 +70,26 @@ describe('HabitsView adaptive empty states', () => {
     expect(container.querySelector('.max-w-\\[460px\\]')).not.toBeNull();
     expect(screen.getAllByText('Read 20 minutes').length).toBeGreaterThanOrEqual(2);
   });
+
+  it('closes HabitFrequencyPicker on Escape and outside mousedown while keeping HabitFormDialog open', () => {
+    renderHabits([]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'New habit' })[0]!);
+    const formDialog = screen.getByRole('dialog', { name: 'New habit' });
+    expect(formDialog).toBeTruthy();
+
+    const freqTrigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+    expect(freqTrigger).not.toBeNull();
+    fireEvent.click(freqTrigger!);
+    expect(screen.getByRole('dialog', { name: /Repeat frequency/i })).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: /Repeat frequency/i })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'New habit' })).toBeTruthy();
+
+    fireEvent.click(freqTrigger!);
+    expect(screen.getByRole('dialog', { name: /Repeat frequency/i })).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('textbox'));
+    expect(screen.queryByRole('dialog', { name: /Repeat frequency/i })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'New habit' })).toBeTruthy();
+  });
 });
