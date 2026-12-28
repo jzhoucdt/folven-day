@@ -7,11 +7,10 @@ from fastapi import HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Task, User
-from app.services.sync_engine import acquire_user_sync_lock
 
 from .resources import (
-    COMPONENTS, ICAL_TYPE, ROOT, changed_hrefs, collection_href, home_href, latest_seq, live_tasks,
-    overlaps, principal_href, representation, sync_token, task_href,
+    COMPONENTS, ICAL_TYPE, ROOT, changed_collection_hrefs, collection_href, home_href, latest_seq, live_tasks,
+    live_tasks_by_ids, overlaps, principal_href, query_tasks, representation, sync_token, task_href, tasks_by_names,
 )
 from .xml import C, CS, D, add_missing, add_response, dav_error, element, href_property, read_xml, xml_response
 
@@ -177,7 +176,6 @@ async def _sync_report(
     if body.find(D + "sync-token") is None:
         raise HTTPException(400, "sync-collection requires a sync-token element")
 
-    await acquire_user_sync_lock(db, user_id)
     latest = await latest_seq(db, user_id)
     since = None
     if raw_token:
@@ -189,10 +187,22 @@ async def _sync_report(
         if since > latest:
             return dav_error(D + "valid-sync-token")
 
-    tasks = {task_href(task): task for task in await live_tasks(db, user_id, collection)}
-    paths = tasks.keys() if since is None else await changed_hrefs(db, user_id, since, latest)
-    prefix = collection_href(user_id, collection)
     root = ET.Element(D + "multistatus")
+    if since == latest:
+        ET.SubElement(root, D + "sync-token").text = sync_token(user_id, collection, latest)
+        return xml_response(root)
+
+    if since is None:
+        tasks = {task_href(task): task for task in await live_tasks(db, user_id, collection)}
+        paths = set(tasks.keys())
+    else:
+        paths, entity_ids = await changed_collection_hrefs(db, user_id, collection, since, latest)
+        tasks = (
+            {task_href(task): task for task in await live_tasks_by_ids(db, user_id, collection, entity_ids)}
+            if entity_ids
+            else {}
+        )
+    prefix = collection_href(user_id, collection)
     for href in sorted(paths):
         if href.startswith(prefix):
             _report_item(root, href, tasks.get(href), requested)
@@ -220,22 +230,44 @@ async def report(request: Request, db: AsyncSession, user_id: UUID, collection: 
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         if matches_collection:
-            for task in await live_tasks(db, user_id, collection):
+            for task in await query_tasks(db, user_id, collection, bounds):
                 if bounds is None or overlaps(task, *bounds, collection):
                     _report_item(root, task_href(task), task, requested)
     else:
-        tasks = {unquote(task_href(task)): task for task in await live_tasks(db, user_id, collection)}
+        prefix = collection_href(user_id, collection)
+        entries: list[tuple[str, str | None]] = []
+        candidate_names: set[str] = set()
         for href in body.findall(D + "href"):
             raw = (href.text or "").strip()
             try:
                 parsed = urlsplit(raw)
             except ValueError:
-                add_missing(root, raw)
+                entries.append((raw, None))
                 continue
             # Resolve only hrefs inside the collection served by this REPORT.
             same_origin = not parsed.scheme and not parsed.netloc or (
                 parsed.scheme == request.url.scheme and parsed.netloc.lower() == request.url.netloc.lower()
             )
-            task = tasks.get(unquote(parsed.path)) if same_origin and not parsed.query and not parsed.fragment else None
+            if not same_origin or parsed.query or parsed.fragment:
+                entries.append((raw, None))
+                continue
+            path = unquote(parsed.path)
+            if not (path.startswith(prefix) and path.endswith(".ics")):
+                entries.append((raw, None))
+                continue
+            name = path[len(prefix):-4]
+            if not name:
+                entries.append((raw, None))
+                continue
+            entries.append((raw, path))
+            candidate_names.add(name)
+
+        tasks = (
+            {unquote(task_href(task)): task for task in await tasks_by_names(db, user_id, collection, candidate_names)}
+            if candidate_names
+            else {}
+        )
+        for raw, path in entries:
+            task = tasks.get(path) if path is not None else None
             _report_item(root, task_href(task) if task is not None else raw, task, requested)
     return xml_response(root)
