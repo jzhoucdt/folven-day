@@ -10,6 +10,8 @@ import { TasksView } from './TasksView';
 import type { DateTimeRangeValue } from './DateTimeRangeSheet';
 import { useI18nStore } from '../i18n';
 
+vi.mock('../lib/haptics', () => ({ haptics: { fire: vi.fn() } }));
+
 let reducedMotionMatches = false;
 const reducedMotionListeners = new Set<() => void>();
 Object.defineProperty(window, 'matchMedia', {
