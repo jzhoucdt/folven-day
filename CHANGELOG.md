@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.0.2 (2026-12-28)
+
+### Tasks & Recurring Schedules / 待办与重复规则
+- **Yearly Recurrence & Natural Language**：日期面板新增公历「每年」选项，自然语言解析支持「每年 / 每月N号 / 每年M月N号 / 每年M月」与小月自动夹紧，并优化重复摘要展示。Added Gregorian yearly recurrence in the date picker, natural-language monthly/yearly parsing with short-month clamping, and clearer recurrence summaries.
+- **Offline Atomic Renewal**：离线与纯本机模式完成重复待办时自动原子续期，通过确定性 UUIDv5 防重，恢复联网同步零重复。Completed recurring tasks now renew atomically offline using deterministic UUIDv5 IDs so reconnecting never creates duplicates.
+- **Task Pinning**：新增待办置顶（数据库迁移 `0014_add_task_is_pinned`，默认 `false` 保持 `v1.0+` 向后兼容），全链路打通任务列表、日历视图、专注选择器、桌面小组件、备份、CalDAV 与 MCP。Added task pinning across lists, calendar views, focus picker, desktop widget, backups, CalDAV, and MCP (Alembic `0014`, backward-compatible default `false`).
+
+### Desktop & Android Experience / 桌面与移动端体验
+- **Desktop Reminder Popups & Quiet Updates**：修复桌面提醒弹窗与小组件按钮点击事件监听，接通 5 / 15 / 60 分钟稍后提醒；Windows 自动更新切为无向导静默重启安装（`installMode: quiet`），并自动从 `package.json` 派生版本号。Fixed desktop reminder and widget event listeners with working 5 / 15 / 60 min snooze; switched Windows auto-updates to quiet restart installs and single-source versioning.
+- **Android Cloud & Branding Fix**：修复 Android 官方云端默认地址回落至实网端点，并将应用名称与提醒文案统一为「行板 / Folven Day」（保持 `io.dailyos.app` 包名与本地工作区不变）。Fixed Android's default official cloud origin and localized app name and notifications to Folven Day / 行板 while preserving `io.dailyos.app` and local data.
+- **UI Resilience & Accessibility**：新增分级错误边界与外置零内联启动恢复脚本，优化 WCAG 2.2 AA 语义对比度，并加固旧版 Android WebView / Safari 兼容与 CSS 回退校验。Added tiered error boundaries with an external zero-inline boot recovery hook, WCAG 2.2 AA contrast fixes, and legacy WebView/CSS safeguards.
+
+### Sync, Network & Backend Reliability / 同步、弱网与后端可靠性
+- **Captive-Portal & Weak-Network Guard**：识别校园网/酒店 Wi-Fi `200 text/html` 认证劫持、屏蔽 502/503/504 HTML 与截断 JSON，弱网下给出清晰本地保存提示且绝不误踢登出。Added captive-portal and malformed-response guards with clear local-save messaging and zero accidental sign-outs.
+- **Incremental Startup Sync & Server Performance**：启动改为增量续传并合并 IndexedDB 批量事务（登出/切服自动重置游标）；后端同步实体批量预取、WebSocket 握手 I/O 移出全局锁，新增迁移 `0012`（清理历史密码哈希）与 `0013`（`sort_order` 升为 `BIGINT`）。Switched startup to incremental sync with batched IndexedDB commits, optimized backend entity prefetching and WebSocket locking, and added migrations `0012` (scrub historical password hashes) and `0013` (`BIGINT sort_order`).
+
+### MCP & Ecosystem / MCP 与开源工程
+- **Explicit MCP Tool Annotations**：为全部 42 个 `daily_*` MCP 工具补齐显式 `ToolAnnotations`（`readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`）与注册表/ASGI 回归测试。Added explicit `ToolAnnotations` across all 42 `daily_*` MCP tools with registry and JSON-RPC contract tests.
+- **Shared Packages & Governance**：接入 `@folven/tokens`、`@folven/desktop-updater`、`@folven/guard` 与 `@folven/auth` `v0.1.0`，新增双语 `TRADEMARKS.md` 与 `CLA.md`，并将向后兼容契约迁入 `CONTRIBUTING.md`。Adopted shared `@folven/*` v0.1.0 packages, added bilingual `TRADEMARKS.md` and `CLA.md`, and consolidated the compatibility contract into `CONTRIBUTING.md`.
+
+## v1.0.1 (2026-12-22)
+
+- Fixed Windows frameless window dragging and double-click maximize for both mouse and pen/stylus input using WebView2 native `app-region: drag`.
+- Restored sidebar header button hit-testing above the drag strip and isolated auth/captcha dialogs with `app-region: no-drag`.
+- Bumped Windows desktop and Android (`versionCode 27`) clients to `1.0.1`.
+
 ## v1.0.0 (2026-12-21)
 
 - Launched 0-login local-first mode with a strip-free Pure White Ceramic and Obsidian UI and a frameless Windows titlebar.

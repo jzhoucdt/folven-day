@@ -1,6 +1,6 @@
 [package]
 name = "dailyos"
-version = "1.0.1"
+version = "1.0.2"
 description = "DailyOS Windows desktop"
 authors = ["DailyOS"]
 edition = "2021"
