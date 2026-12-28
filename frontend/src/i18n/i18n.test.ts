@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { dateLabel } from '../features/settings/common';
 import { enUS } from './en-US';
-import { formatMonthYear, formatRelativeDate, formatWeekday, getIntlLocale, getLocale, initializeI18n, resolveLocale, t, useI18n, useI18nStore } from './index';
+import { formatDatePreset, formatMonthYear, formatRelativeDate, formatWeekday, getIntlLocale, getLocale, initializeI18n, resolveLocale, t, useI18n, useI18nStore } from './index';
 import { zhCN } from './zh-CN';
 
 let stop: () => void;
@@ -82,5 +83,56 @@ describe('DailyOS translations', () => {
     expect(t('auth.oidcSignIn', { display_name: 'Team Login' })).toBe('Sign in with Team Login');
     useI18nStore.getState().setLanguage('zh-CN');
     expect(t('auth.oidcSignIn', { display_name: 'Team Login' })).toBe('使用 Team Login 登录');
+  });
+
+  it('falls back gracefully when Intl.RelativeTimeFormat is unavailable', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(Intl, 'RelativeTimeFormat');
+    Object.defineProperty(Intl, 'RelativeTimeFormat', { value: undefined, writable: true, configurable: true });
+    try {
+      useI18nStore.getState().setLanguage('en-US');
+      expect(formatRelativeDate(-1, 'day')).toBe('yesterday');
+      expect(formatRelativeDate(0, 'day')).toBe('today');
+      expect(formatRelativeDate(1, 'day')).toBe('tomorrow');
+      expect(formatRelativeDate(-3, 'days')).toBe('3 days ago');
+      expect(formatRelativeDate(2, 'week')).toBe('in 2 weeks');
+      expect(formatRelativeDate(-1, 'hour')).toBe('1 hour ago');
+      expect(formatRelativeDate(0, 'second')).toBe('now');
+      expect(formatRelativeDate(1, 'year')).toBe('next year');
+      expect(formatRelativeDate(-1, 'month')).toBe('last month');
+      expect(formatRelativeDate(0, 'quarter')).toBe('this quarter');
+      expect(formatRelativeDate(5, 'minutes')).toBe('in 5 minutes');
+
+      useI18nStore.getState().setLanguage('zh-CN');
+      expect(formatRelativeDate(-2, 'day')).toBe('前天');
+      expect(formatRelativeDate(-1, 'day')).toBe('昨天');
+      expect(formatRelativeDate(0, 'day')).toBe('今天');
+      expect(formatRelativeDate(1, 'day')).toBe('明天');
+      expect(formatRelativeDate(2, 'day')).toBe('后天');
+      expect(formatRelativeDate(-3, 'days')).toBe('3天前');
+      expect(formatRelativeDate(2, 'week')).toBe('2周后');
+      expect(formatRelativeDate(-1, 'hour')).toBe('1小时前');
+      expect(formatRelativeDate(0, 'second')).toBe('现在');
+      expect(formatRelativeDate(1, 'year')).toBe('明年');
+      expect(formatRelativeDate(-1, 'month')).toBe('上个月');
+      expect(formatRelativeDate(0, 'quarter')).toBe('本季度');
+      expect(formatRelativeDate(5, 'minutes')).toBe('5分钟后');
+    } finally {
+      if (descriptor) Object.defineProperty(Intl, 'RelativeTimeFormat', descriptor);
+    }
+  });
+
+  it('formats shortDateTime and settings dateLabel with explicit date and time components', () => {
+    const sample = new Date('2026-06-15T14:35:00');
+    const iso = '2026-06-15T14:35:00';
+
+    useI18nStore.getState().setLanguage('en-US');
+    expect(formatDatePreset(sample, 'shortDateTime')).toMatch(/35/);
+    expect(dateLabel(iso)).toMatch(/2026.*35/);
+    expect(dateLabel(null)).toBe(t('settings.noRecord'));
+
+    useI18nStore.getState().setLanguage('zh-CN');
+    expect(formatDatePreset(sample, 'shortDateTime')).toMatch(/35/);
+    expect(dateLabel(iso)).toMatch(/2026.*35/);
+    expect(dateLabel('not-a-date')).toBe(t('settings.noRecord'));
   });
 });
