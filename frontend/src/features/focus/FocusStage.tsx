@@ -72,13 +72,24 @@ export function FocusStage({
     <div className="flex flex-col min-w-0 min-h-[calc(100dvh-5rem)] lg:min-h-0 lg:overflow-y-auto">
       <div className="relative w-full shrink-0 flex items-center justify-between gap-2">
         <h1 className="text-22 font-semibold tracking-tight text-[color:var(--text-primary)] whitespace-nowrap">{t('views.focus.pomodoroFocus')}</h1>
-        <div className="inline-flex items-center gap-0.5 p-1 rounded-full bg-[color:var(--surface-subtle)] border border-[color:var(--border-hairline)]">
-          {([['pomodoro', t('views.focus.pomodoro')], ['stopwatch', t('views.focus.stopwatch')]] as const).map(([value, text]) => (
-            <button key={value} type="button" disabled={modeLocked} onClick={() => onChangeMode(value)} aria-pressed={mode === value}
-              className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-all disabled:cursor-not-allowed ${mode === value ? 'bg-[color:var(--surface)] text-[color:var(--text-primary)] shadow-xs' : 'text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]'}`}>
-              {text}
-            </button>
-          ))}
+        <div className="relative inline-flex items-center gap-0.5 p-1 rounded-full bg-[color:var(--surface-subtle)] border border-[color:var(--border-hairline)]">
+          {([['pomodoro', t('views.focus.pomodoro')], ['stopwatch', t('views.focus.stopwatch')]] as const).map(([value, text]) => {
+            const selected = mode === value;
+            return (
+              <button key={value} type="button" disabled={modeLocked} onClick={() => onChangeMode(value)} aria-pressed={selected}
+                className={`relative px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed ${selected ? 'text-[color:var(--text-primary)]' : 'text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]'}`}>
+                {selected && (
+                  <motion.span
+                    layoutId="focus-mode-pill"
+                    aria-hidden="true"
+                    transition={reduced ? { duration: 0 } : spring}
+                    className="absolute inset-0 rounded-full bg-[color:var(--surface)] shadow-xs"
+                  />
+                )}
+                <span className="relative z-10">{text}</span>
+              </button>
+            );
+          })}
         </div>
         <button type="button" onClick={onAddManual} aria-label={t('views.focus.logSession')} title={t('views.focus.logSession')}
           className="w-8 h-8 rounded-xl border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)] hover:text-[color:var(--accent)] flex items-center justify-center active:scale-[0.95] transition-all">

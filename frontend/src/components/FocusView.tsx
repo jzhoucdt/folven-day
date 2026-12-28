@@ -1,5 +1,6 @@
 import { useI18n } from '../i18n';
 import { useEffect, useState, useRef } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { Habit, Task } from '../types';
 import type { FocusSession } from '../types/domain';
 import { deleteEntity, describeError, upsertEntity } from '../runtime';
@@ -30,6 +31,10 @@ const taskTarget = (id?: string | null): FocusTarget => (id ? { kind: 'task', id
 
 export function ProductionFocusView({ controller, tasks, habits, initialTaskId, defaultPomodoroMinutes = 25, isMobile }: ProductionFocusViewProps) {
   const { t } = useI18n();
+  const reducedMotion = useReducedMotion();
+  const viewTransition = { duration: reducedMotion ? 0 : 0.18, ease: 'easeOut' as const };
+  const viewInitial = reducedMotion ? false : { opacity: 0, scale: 0.98 };
+  const viewExit = reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98 };
   const [mode, setMode] = useState<'pomodoro' | 'stopwatch'>('pomodoro');
   const [minutes, setMinutes] = useState<number>();
   const [pending, setPending] = useState<FocusTarget>(taskTarget(initialTaskId));
@@ -166,47 +171,80 @@ export function ProductionFocusView({ controller, tasks, habits, initialTaskId, 
     return t('views.focus.freeFocus');
   })() : null;
 
-  // Show break view if break is active
-  if (breakState.active) {
-    return (
-      <div className={`flex-1 h-full min-w-0 overflow-y-auto ${isMobile ? 'px-4 pt-3 pb-24' : 'px-7 py-6'}`}>
-        <div className="mx-auto max-w-2xl h-full">
-          <FocusBreakView
-            startedAt={breakState.startedAt}
-            plannedMinutes={breakState.plannedMinutes}
-            paused={breakState.paused}
-            pausedAt={breakState.pausedAt}
-            totalPausedMs={breakState.totalPausedMs}
-            onTogglePause={controller.toggleBreakPaused}
-            onSkip={controller.skipBreak}
-          />
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className={`flex-1 h-full min-w-0 overflow-y-auto ${isMobile ? 'px-4 pt-3 pb-24' : 'px-7 py-6'}`}>
-      <div className="mx-auto grid min-h-full max-w-6xl grid-cols-1 items-stretch gap-8 lg:h-full lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)] lg:gap-12">
-        <FocusStage mode={focusMode} onChangeMode={setMode} seconds={seconds} plannedMinutes={plannedMinutes} onChangeMinutes={setMinutes}
-          hasSession={!!active} running={running} busy={isBusy} notice={controller.notice} toast={controller.toast}
-          tasks={tasks} habits={habits} target={active ? targetOf(active) : pending}
-          onPickTarget={(target) => { setPending(target); if (active) void relink(active.id, target, isBusy); }}
-          onToggleRun={() => {
-            controller.setNotice('');
-            if (active) controller.togglePaused();
-            else controller.start(mode, plannedMinutes, pending?.kind === 'task' ? pending.id : null);
-          }}
-          onFinish={() => void finish()}
-          onAbandon={() => void abandon()}
-          onAddManual={() => setManual(true)} isMobile={isMobile} />
+      <AnimatePresence mode="wait" initial={false}>
+        {breakState.active ? (
+          <motion.div
+            key="break"
+            initial={viewInitial}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={viewExit}
+            transition={viewTransition}
+            className="mx-auto max-w-2xl h-full"
+          >
+            <FocusBreakView
+              startedAt={breakState.startedAt}
+              plannedMinutes={breakState.plannedMinutes}
+              paused={breakState.paused}
+              pausedAt={breakState.pausedAt}
+              totalPausedMs={breakState.totalPausedMs}
+              onTogglePause={controller.toggleBreakPaused}
+              onSkip={controller.skipBreak}
+            />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="workspace"
+            initial={viewInitial}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={viewExit}
+            transition={viewTransition}
+            className="mx-auto grid min-h-full max-w-6xl grid-cols-1 items-stretch gap-8 lg:h-full lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)] lg:gap-12"
+          >
+            <FocusStage mode={focusMode} onChangeMode={setMode} seconds={seconds} plannedMinutes={plannedMinutes} onChangeMinutes={setMinutes}
+              hasSession={!!active} running={running} busy={isBusy} notice={controller.notice} toast={controller.toast}
+              tasks={tasks} habits={habits} target={active ? targetOf(active) : pending}
+              onPickTarget={(target) => { setPending(target); if (active) void relink(active.id, target, isBusy); }}
+              onToggleRun={() => {
+                controller.setNotice('');
+                if (active) controller.togglePaused();
+                else controller.start(mode, plannedMinutes, pending?.kind === 'task' ? pending.id : null);
+              }}
+              onFinish={() => void finish()}
+              onAbandon={() => void abandon()}
+              onAddManual={() => setManual(true)} isMobile={isMobile} />
 
-        <div className="min-w-0 lg:min-h-0 lg:overflow-y-auto">
-          {active
-            ? <FocusLivePane session={active} now={now} tasks={tasks} sessions={sessions} habits={habits} habitLinks={links} note={liveNote} onNoteChange={setLiveNote} onOpen={(session) => setOpenId(session.id)} />
-            : <FocusOverviewPane sessions={sessions} tasks={tasks} habits={habits} habitLinks={links} onOpen={(session) => setOpenId(session.id)} />}
-        </div>
-      </div>
+            <div className="min-w-0 lg:min-h-0 lg:overflow-y-auto">
+              <AnimatePresence mode="wait" initial={false}>
+                {active ? (
+                  <motion.div
+                    key="live"
+                    initial={viewInitial}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={viewExit}
+                    transition={viewTransition}
+                    className="h-full"
+                  >
+                    <FocusLivePane session={active} now={now} tasks={tasks} sessions={sessions} habits={habits} habitLinks={links} note={liveNote} onNoteChange={setLiveNote} onOpen={(session) => setOpenId(session.id)} />
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="overview"
+                    initial={viewInitial}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={viewExit}
+                    transition={viewTransition}
+                    className="h-full"
+                  >
+                    <FocusOverviewPane sessions={sessions} tasks={tasks} habits={habits} habitLinks={links} onOpen={(session) => setOpenId(session.id)} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {open && <FocusRecordModal key={open.id} session={open} target={targetOf(open)} tasks={tasks} habits={habits} busy={isBusy}
         onClose={() => setOpenId(null)} onSaveNote={(note) => controller.updateNote(open.id, note)}

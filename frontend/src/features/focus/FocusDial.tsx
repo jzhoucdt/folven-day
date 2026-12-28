@@ -30,7 +30,6 @@ export function FocusDial({ mode, seconds, plannedMinutes, active, paused, busy,
   const radius = center - 10;
   const total = plannedMinutes * 60;
   const progress = mode === 'pomodoro' ? (total > 0 ? Math.max(0, Math.min(1, 1 - seconds / total)) : 0) : 0;
-  const angle = progress * 2 * Math.PI - Math.PI / 2;
   const circumference = 2 * Math.PI * radius;
   const litTicks = mode === 'stopwatch' && active ? (seconds % 60) + 1 : 0;
   const minuteOfHour = Math.floor(seconds / 60) % 60;
@@ -39,6 +38,7 @@ export function FocusDial({ mode, seconds, plannedMinutes, active, paused, busy,
   const idleCountdown = mode === 'pomodoro' && !active;
   const reduceMotion = useReducedMotion();
   const readoutTransition = reduceMotion ? { duration: 0 } : READOUT_SPRING;
+  const dialTransition = { duration: reduceMotion ? 0 : 0.5, ease: 'easeOut' as const };
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -93,10 +93,15 @@ export function FocusDial({ mode, seconds, plannedMinutes, active, paused, busy,
         {mode === 'pomodoro' ? (
           <>
             <circle cx={center} cy={center} r={radius} fill="none" strokeWidth="2.5" className="stroke-[color:var(--border-hairline)]" />
-            <circle data-testid="dial-arc" cx={center} cy={center} r={radius} fill="none" strokeWidth="2.5" strokeLinecap="round" transform={`rotate(-90 ${center} ${center})`}
-              strokeDasharray={circumference} strokeDashoffset={circumference * (1 - progress)}
-              className="stroke-[color:var(--accent)] transition-[stroke-dashoffset] duration-500 ease-out" />
-            {active && <circle cx={center + radius * Math.cos(angle)} cy={center + radius * Math.sin(angle)} r="4" className="fill-[color:var(--accent)]" />}
+            <motion.circle data-testid="dial-arc" cx={center} cy={center} r={radius} fill="none" strokeWidth="2.5" strokeLinecap="round" transform={`rotate(-90 ${center} ${center})`}
+              strokeDasharray={circumference} initial={false} animate={{ strokeDashoffset: circumference * (1 - progress) }} transition={dialTransition}
+              className="stroke-[color:var(--accent)]" />
+            {active && (
+              <motion.g data-testid="dial-head-group" initial={false} animate={{ rotate: progress * 360 }} transition={dialTransition}
+                style={{ transformOrigin: `${center}px ${center}px`, transformBox: 'view-box' }}>
+                <circle data-testid="dial-head" cx={center} cy={center - radius} r="4" className="fill-[color:var(--accent)]" />
+              </motion.g>
+            )}
           </>
         ) : (
           Array.from({ length: TICKS }, (_, index) => {
