@@ -1,4 +1,4 @@
-"""Check GitHub and Gitee releases for newer stable CLI versions."""
+"""Check GitHub releases and the official China mirror for newer stable CLI versions."""
 
 import json
 import os
@@ -14,11 +14,11 @@ from .config import write_private_json
 
 RELEASE_API_URLS = {
     "github": "https://api.github.com/repos/jzhoucdt/folven-day/releases/latest",
-    "gitee": "https://gitee.com/api/v5/repos/jzhoucdt/DailyOS/releases/latest",
+    "mirror": "https://dl.jzhou.zj.cn/dailyos/latest.json",
 }
 RELEASE_PAGE_URLS = {
     "github": "https://github.com/jzhoucdt/folven-day/releases/latest",
-    "gitee": "https://gitee.com/jzhoucdt/DailyOS/releases",
+    "mirror": "https://www.znovel.xyz/zh/download/",
 }
 CACHE_TTL_SECONDS = 24 * 60 * 60
 RELEASE_VERSION = re.compile(r"v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -69,9 +69,11 @@ def fetch_latest_version(timeout: float) -> tuple[str | None, str | None]:
             release = response.json()
         except (httpx.HTTPError, OSError, ValueError):
             continue
-        tag = release.get("tag_name") if isinstance(release, dict) else None
-        if isinstance(tag, str) and version_parts(tag) is not None:
-            return tag.removeprefix("v"), source
+        if not isinstance(release, dict):
+            continue
+        version = release.get("tag_name" if source == "github" else "version")
+        if isinstance(version, str) and version_parts(version) is not None:
+            return version.removeprefix("v"), source
     return None, None
 
 
