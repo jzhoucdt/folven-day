@@ -55,6 +55,7 @@ import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
 import { dayKey, formatDay, lunarDay, shiftDay, toFocusLogs } from './utils/viewData';
+import { useShowChineseCalendar } from './features/calendar/lunarPreference';
 
 const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ className?: string }> }[] = [
   { id: 'tasks', labelKey: 'app.nav.tasks', icon: CheckCircle2 },
@@ -108,6 +109,7 @@ function getGreeting(hour: number, name: string) {
 
 function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const { t } = useI18n();
+  const showChineseCalendar = useShowChineseCalendar();
   const userId = useUserId();
   const preferences = usePreferences();
   const navPrefs = useNavPrefs();
@@ -773,12 +775,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                         setProfileMenuOpen(true);
                       }}
                       title={t('app.profile.editDisplayName')}
-                      className="text-left min-w-0 group"
+                      className="text-left flex-1 min-w-0 group"
                     >
-                      <div className="text-15 font-semibold tracking-tight text-[color:var(--text-primary)] truncate group-hover:text-[color:var(--accent)] transition-colors">
+                      <div className="text-15 font-semibold tracking-tight leading-snug break-words text-[color:var(--text-primary)] group-hover:text-[color:var(--accent)] transition-colors">
                         {greeting.headline}
                       </div>
-                      <div className="text-11 text-[#8C8880] dark:text-[#8E8A82] truncate mt-0.5">
+                      <div className="text-11 leading-snug break-words text-[#8C8880] dark:text-[#8E8A82] mt-0.5">
                         {greeting.subtitle}
                       </div>
                     </button>
@@ -975,7 +977,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   <div className="font-medium text-[color:var(--text-primary)] dark:text-[#E2E0D8] tabular-nums">
                     {formatDay(now)}
                   </div>
-                  <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>
+                  {showChineseCalendar && <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>}
                 </div>
                 {!inDemoShell && <button type="button" className="sidebar-sync-card" onClick={openSyncSettings}>
                   <strong>{sidebarStatus}</strong>

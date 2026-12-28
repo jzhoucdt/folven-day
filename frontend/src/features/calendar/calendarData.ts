@@ -15,8 +15,6 @@ const anchor = Date.UTC(2026, 10, 30);
 const dayMs = 86_400_000;
 const priorityColors = [NEUTRAL_TASK_COLOR, morandiColors.mistBlue, morandiColors.warmApricot, morandiColors.dustyRose] as const;
 
-const lunarDays = '初一 初二 初三 初四 初五 初六 初七 初八 初九 初十 十一 十二 十三 十四 十五 十六 十七 十八 十九 二十 廿一 廿二 廿三 廿四 廿五 廿六 廿七 廿八 廿九 三十'.split(' ');
-const lunarDate = new Intl.DateTimeFormat('zh-Hans-u-ca-chinese', { month: 'long', day: 'numeric' });
 const localDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' });
 
 export type CalendarBlock = TimelineTask & { allDay: boolean; dayIndex: number };
@@ -29,17 +27,12 @@ export function calendarOffset(date: Date): number {
   return Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - anchor) / dayMs);
 }
 
-export function calendarDay(offset: number, now: Date) {
-  const reference = referenceDayMeta(offset);
-  const lunar = lunarDate.formatToParts(reference.dateObj);
-  const lunarDay = Number(lunar.find((part) => part.type === 'day')?.value);
+export function calendarDay(offset: number, now: Date, options?: { showChineseCalendar?: boolean }) {
+  const reference = referenceDayMeta(offset, options);
   return {
     ...reference,
     dateStr: localDate.format(reference.dateObj),
     isToday: offset === calendarOffset(now),
-    lunar: lunarDay === 1
-      ? lunar.find((part) => part.type === 'month')?.value ?? '初一'
-      : lunarDays[lunarDay - 1] ?? '',
   };
 }
 
