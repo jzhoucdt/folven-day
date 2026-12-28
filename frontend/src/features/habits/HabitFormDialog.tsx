@@ -1,8 +1,10 @@
 import { useI18n } from '../../i18n';
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { Plus, X } from 'lucide-react';
 import { ColorPicker } from '../../components/ColorPicker';
 import { HalfSheet } from '../../components/HalfSheet';
+import { FormField } from '../../components/ui/FormField';
+import { useFieldErrors } from '../../components/ui/useFieldErrors';
 import { useCloseTopOverlay } from '../../lib/useCloseTopOverlay';
 import { useKeyboardAwareFocus, useVisualViewportInset } from '../../lib/useVisualViewportInset';
 import type { Habit } from '../../types';
@@ -28,7 +30,7 @@ interface DialogProps {
   onDismiss: () => void;
 }
 
-const field = 'px-3 py-1.5 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-sm text-[color:var(--text-primary)] fv-focus-ring focus:border-[color:var(--accent)]';
+const field = 'px-3 py-1.5 rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] aria-[invalid=true]:border-[color:var(--priority-high)] text-sm text-[color:var(--text-primary)] fv-focus-ring focus:border-[color:var(--accent)]';
 const label = 'text-sm text-[color:var(--text-primary)]';
 const chip = (on: boolean) => `px-3 py-1.5 rounded-full text-xs transition-colors ${on ? 'bg-[color:var(--accent)] text-[color:var(--on-accent)]' : 'bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] text-[color:var(--text-secondary)]'}`;
 
@@ -46,6 +48,8 @@ export function HabitFormDialog({ open, habit, onSubmit, onDismiss }: DialogProp
   );
 }
 
+type HabitField = 'name' | 'frequency';
+
 function HabitForm({ habit, title, onSubmit, onCancel }: { habit?: Habit; title: string; onSubmit: DialogProps['onSubmit']; onCancel: () => void }) {
   const { t } = useI18n();
   const [name, setName] = useState(habit?.name ?? '');
@@ -57,41 +61,105 @@ function HabitForm({ habit, title, onSubmit, onCancel }: { habit?: Habit; title:
   const [reminder, setReminder] = useState(habit?.reminderTime?.slice(0, 5) ?? '');
   const [showReminder, setShowReminder] = useState(Boolean(habit?.reminderTime));
   const [color, setColor] = useState<string>(habit?.color ?? HABIT_COLORS[0]);
-  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const errors = useFieldErrors<HabitField>();
+  const frequencyId = useId();
+  const frequencyErrorId = `${frequencyId}-error`;
   const colorRow = useRef<HTMLDivElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
+  const registerName = errors.registerField('name');
   const { keyboardInset, availableHeight } = useVisualViewportInset();
   useKeyboardAwareFocus(nameInput, keyboardInset, !habit);
   useCloseTopOverlay(true, onCancel);
   const patch = (next: Partial<HabitSchedule>) => setSchedule((current) => ({ ...current, ...next }));
 
+  const handleScheduleChange = (next: HabitSchedule) => {
+    setSchedule(next);
+    if (next.type !== 'custom_days' || next.days.length > 0) {
+      errors.clearFieldError('frequency');
+    }
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim() || busy) return;
-    if (schedule.type === 'custom_days' && !schedule.days.length) { setError(t('views.habits.pickWeekday')); return; }
+    if (busy) return;
+    const nextErrors: Partial<Record<HabitField, string>> = {};
+    if (!name.trim()) nextErrors.name = t('views.habits.nameRequired');
+    if (schedule.type === 'custom_days' && !schedule.days.length) {
+      nextErrors.frequency = t('views.habits.pickWeekday');
+    }
+    if (nextErrors.name || nextErrors.frequency) {
+      errors.setFieldErrors(nextErrors);
+      errors.focusFirstError(nextErrors, ['name', 'frequency']);
+      return;
+    }
     setBusy(true);
-    setError('');
+    errors.clearAll();
     try {
       await onSubmit({ id: habit?.id, name: name.trim(), category: habit?.category ?? defaultHabitCategory(), color, targetCount, reminderTime: showReminder && reminder ? reminder : null, schedule });
       onCancel();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('views.habits.saveFailed'));
+      errors.setFormError(err instanceof Error ? err.message : t('views.habits.saveFailed'));
       setBusy(false);
     }
   };
 
   return (
-    <form onSubmit={(event) => void submit(event)} className='px-5 pt-3 pb-5 space-y-3 overflow-y-auto' style={{ paddingBottom: keyboardInset ? keyboardInset + 20 : undefined, maxHeight: availableHeight }}>
+    <form noValidate onSubmit={(event) => void submit(event)} className='px-5 pt-3 pb-5 space-y-3 overflow-y-auto' style={{ paddingBottom: keyboardInset ? keyboardInset + 20 : undefined, maxHeight: availableHeight }}>
       <h2 className='sr-only'>{title}</h2>
-      <div className='flex items-center gap-3'>
+      <div className='flex items-start gap-3'>
         <button type='button' aria-label={t('views.habits.pickColor')} onClick={() => colorRow.current?.scrollIntoView({ block: 'nearest' })}
-          className='size-9 shrink-0 rounded-full ring-2 ring-offset-2 ring-transparent hover:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] dark:ring-offset-[#17181B] transition-shadow' style={{ backgroundColor: color }} />
-        <input ref={nameInput} type='text' value={name} onChange={(e) => setName(e.target.value)} placeholder={t('views.habits.namePlaceholder')} aria-label={t('views.habits.name')}
-          className={`${field} flex-1 min-w-0 !py-2`} />
-        <button type='button' onClick={onCancel} aria-label={t('views.common.close')} className='p-1 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]'><X className='w-4 h-4' /></button>
+          className='mt-0.5 size-9 shrink-0 rounded-full ring-2 ring-offset-2 ring-transparent hover:ring-[color:color-mix(in_srgb,var(--accent)_30%,transparent)] dark:ring-offset-[#17181B] transition-shadow' style={{ backgroundColor: color }} />
+        <FormField
+          label={t('views.habits.name')}
+          srOnly
+          className='flex-1 min-w-0 grid gap-1'
+          error={errors.fieldErrors.name}
+          announceError={errors.isAlertField('name')}
+        >
+          {(_id, controlProps) => (
+            <input
+              {...controlProps}
+              ref={(element) => {
+                nameInput.current = element;
+                registerName(element);
+              }}
+              type='text'
+              value={name}
+              aria-required='true'
+              onChange={(e) => {
+                setName(e.target.value);
+                errors.clearFieldError('name');
+              }}
+              placeholder={t('views.habits.namePlaceholder')}
+              className={`${field} w-full min-w-0 !py-2`}
+            />
+          )}
+        </FormField>
+        <button type='button' onClick={onCancel} aria-label={t('views.common.close')} className='mt-1.5 p-1 text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]'><X className='w-4 h-4' /></button>
       </div>
-      <Row title={t('views.habits.frequency')}><HabitFrequencyPicker schedule={schedule} onChange={setSchedule} /></Row>
+      <div className='space-y-1'>
+        <div className='flex items-center justify-between gap-3 min-h-9'>
+          <label htmlFor={frequencyId} className={label}>{t('views.habits.frequency')}</label>
+          <HabitFrequencyPicker
+            id={frequencyId}
+            buttonRef={errors.registerField('frequency')}
+            aria-invalid={Boolean(errors.fieldErrors.frequency) || undefined}
+            aria-describedby={errors.fieldErrors.frequency ? frequencyErrorId : undefined}
+            schedule={schedule}
+            onChange={handleScheduleChange}
+          />
+        </div>
+        {errors.fieldErrors.frequency && (
+          <p
+            id={frequencyErrorId}
+            role={errors.isAlertField('frequency') ? 'alert' : undefined}
+            className='text-xs text-[color:var(--priority-high)]'
+          >
+            {errors.fieldErrors.frequency}
+          </p>
+        )}
+      </div>
       <Row title={t('views.habits.target')}>
         <div className='flex items-center gap-2'>
           <button type='button' aria-pressed={targetCount === 1} onClick={() => setTargetCount(1)} className={chip(targetCount === 1)}>{t('views.habits.onceDaily')}</button>
@@ -131,10 +199,10 @@ function HabitForm({ habit, title, onSubmit, onCancel }: { habit?: Habit; title:
           <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full transition-transform ${schedule.showInToday ? 'translate-x-4 bg-[color:var(--on-accent)]' : 'bg-white'}`} />
         </button>
       </Row>
-      {error && <p role='alert' className='text-xs text-[color:var(--priority-high)]'>{error}</p>}
+      {errors.formError && <p role='alert' className='text-xs text-[color:var(--priority-high)]'>{errors.formError}</p>}
       <div className='flex justify-end gap-2 pt-1'>
         <button type='button' onClick={onCancel} className='px-4 py-2 rounded-xl text-xs text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]'>{t('views.common.cancel')}</button>
-        <button type='submit' disabled={!name.trim() || busy} className='px-5 py-2 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium disabled:opacity-40 active:scale-[0.97]'>{habit ? t('views.common.save') : t('views.habits.create')}</button>
+        <button type='submit' disabled={busy} className='px-5 py-2 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium disabled:opacity-40 active:scale-[0.97]'>{habit ? t('views.common.save') : t('views.habits.create')}</button>
       </div>
     </form>
   );

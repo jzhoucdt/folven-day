@@ -1168,6 +1168,7 @@ export const zhCN = {
   'views.habits.multipleDaily': '每日多次',
   'views.habits.name': '习惯名称',
   'views.habits.namePlaceholder': '每天进步一点点',
+  'views.habits.nameRequired': '请输入习惯名称',
   'views.habits.newHabit': '新建习惯',
   'views.habits.nextMonth': '下个月',
   'views.habits.onceDaily': '当天完成打卡',

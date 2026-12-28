@@ -5,13 +5,15 @@ import { useI18n, type MessageKey } from '../../i18n';
 import { ApiError } from '../../lib/apiClient';
 import { classifyNetworkError } from '../../lib/networkGuard';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { apiClient } from '../../runtime';
 import { useAliyunCaptcha, type CaptchaConfig } from './useAliyunCaptcha';
 import { openExternalActionUrl } from '../../lib/safeExternalActionUrl';
 import { isTauri } from '../../native/tauriBridge';
 import { Turnstile } from './Turnstile';
 import { AnnouncementBanner } from '../../components/AnnouncementBanner';
+import { FormField } from '../../components/ui/FormField';
+import { useFieldErrors } from '../../components/ui/useFieldErrors';
 import type { Announcement } from '../../lib/announcements';
 import { AuthCredentialsError, storeAuthSession, type LoginResult } from './authSession';
 import { OidcSignIn } from './OidcSignIn';
@@ -25,7 +27,7 @@ const inviteRegistrationUrl = getInviteApplicationUrl({
   allowedOrigins: [folvenIdOrigin],
 });
 const field = 'grid min-w-0 gap-1.5 text-xs font-medium text-[color:var(--fv-ink-secondary)]';
-const input = 'h-10 w-full min-w-0 px-3.5 rounded-lg bg-[color:var(--fv-bg-canvas)] border border-[color:var(--border-hairline)] text-13 font-normal text-[color:var(--fv-ink-primary)] placeholder:text-[color:var(--fv-ink-tertiary)] fv-focus-ring focus:border-[color:var(--fv-accent-fill)] transition-colors';
+const input = 'h-10 w-full min-w-0 px-3.5 rounded-lg bg-[color:var(--fv-bg-canvas)] border border-[color:var(--border-hairline)] aria-[invalid=true]:border-[color:var(--priority-high)] text-13 font-normal text-[color:var(--fv-ink-primary)] placeholder:text-[color:var(--fv-ink-tertiary)] fv-focus-ring focus:border-[color:var(--fv-accent-fill)] transition-colors';
 
 function normalizePhone(value: string): string | null {
   const number = value.trim().replace(/[\s()-]/g, '');
@@ -161,6 +163,54 @@ const authDetails: Record<string, MessageKey> = {
   'Password must be 8–1024 characters': 'auth.passwordLength',
 };
 
+type AuthField =
+  | 'server'
+  | 'username'
+  | 'email'
+  | 'password'
+  | 'confirmPassword'
+  | 'inviteCode'
+  | 'phone'
+  | 'code'
+  | 'acceptedTerms'
+  | 'identifier';
+
+function fieldForAuthError(key: MessageKey, context: { setup: boolean; signup: boolean }): AuthField | undefined {
+  switch (key) {
+    case 'auth.serverRequired':
+    case 'auth.invalidServer':
+      return 'server';
+    case 'auth.usernameRules':
+    case 'auth.accountExists':
+      return 'username';
+    case 'auth.accountIdentifierRequired':
+      return context.setup || context.signup ? 'username' : 'identifier';
+    case 'auth.invalidEmail':
+      return 'email';
+    case 'auth.passwordLength':
+    case 'auth.invalidPassword':
+      return 'password';
+    case 'auth.passwordMismatch':
+      return 'confirmPassword';
+    case 'auth.inviteRequired':
+    case 'auth.inviteInvalid':
+    case 'auth.inviteRevoked':
+    case 'auth.inviteExpired':
+    case 'auth.inviteExhausted':
+      return 'inviteCode';
+    case 'auth.invalidPhone':
+    case 'auth.phoneExists':
+      return 'phone';
+    case 'auth.invalidCode':
+    case 'auth.enterCode':
+      return 'code';
+    case 'auth.termsRequired':
+      return 'acceptedTerms';
+    default:
+      return undefined;
+  }
+}
+
 class AuthInputError extends Error {
   constructor(readonly key: MessageKey) {
     super(key);
@@ -225,7 +275,8 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const [seconds, setSeconds] = useState(0);
   const [captchaToken, setCaptchaToken] = useState('');
   const [captchaReset, setCaptchaReset] = useState(0);
-  const [feedback, setFeedback] = useState<{ error: boolean; message: MessageKey }>();
+  const [statusMessage, setStatusMessage] = useState<MessageKey>();
+  const errors = useFieldErrors<AuthField, MessageKey>();
   const dialog = useRef<HTMLDialogElement>(null);
   const configRequest = useRef<AbortController | undefined>(undefined);
   const formRequest = useRef<AbortController | undefined>(undefined);
@@ -238,10 +289,39 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const signupAllowed = signupMode !== 'closed';
   const inviteRequired = signupMode === 'invite';
   const captchaAction = !setup && !oidcOnly && (sms || signup);
+
+  function clearFeedback() {
+    setStatusMessage(undefined);
+    errors.clearAll();
+  }
+
+  function reportStatus(message: MessageKey) {
+    errors.clearAll();
+    setStatusMessage(message);
+  }
+
+  function reportError(key: MessageKey, explicitField?: AuthField) {
+    setStatusMessage(undefined);
+    const target = explicitField ?? fieldForAuthError(key, { setup, signup });
+    if (target && errors.hasField(target)) {
+      const next: Partial<Record<AuthField, MessageKey>> = { [target]: key };
+      errors.setFieldErrors(next);
+      errors.focusFirstError(next);
+      return;
+    }
+    errors.clearAll();
+    errors.setFormError(key);
+  }
+
+  const fieldError = (name: AuthField): string | undefined => {
+    const key = errors.fieldErrors[name];
+    return key ? t(key) : undefined;
+  };
+
   const aliyun = useAliyunCaptcha(captchaAction && config?.provider === 'aliyun', async (token, meta) => {
     const { ok, errorKey } = await authenticate(sms ? 'send' : 'signup', token, meta);
     return { captchaResult: errorKey !== 'auth.captchaRequired' && errorKey !== 'auth.captchaFailed', bizResult: ok };
-  }, config?.aliyunCaptcha, () => setFeedback({ error: true, message: 'auth.captchaFailed' }));
+  }, config?.aliyunCaptcha, () => reportError('auth.captchaFailed'));
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -283,7 +363,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     if (navigator.onLine === false) return;
     void connect(value, selfHosted).catch((error: unknown) => {
       if (!isAbortError(error)) {
-        setFeedback({ error: true, message: authErrorKey(error) });
+        reportError(authErrorKey(error));
       }
     });
   }
@@ -308,7 +388,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     setSeconds(0);
     setCode('');
     setPassword('');
-    setFeedback(undefined);
+    clearFeedback();
   }
 
   function toggleSelfHosted() {
@@ -319,7 +399,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
 
   async function authenticate(action: 'send' | 'login' | 'signup', token?: string, options?: { silentCaptchaFail?: boolean }): Promise<{ ok: boolean; errorKey?: MessageKey }> {
     setBusy(true);
-    setFeedback(undefined);
+    clearFeedback();
     let useFolvenId = folvenId;
     try {
       const settings = config ?? await connect(server);
@@ -362,12 +442,12 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
       request.signal.throwIfAborted();
       if (action === 'send') {
         setSeconds(60);
-        setFeedback({ error: false, message: 'auth.smsSent' });
+        reportStatus('auth.smsSent');
       } else if (action === 'signup' && !useFolvenId) {
         setIdentifier(username.trim() || email.trim());
         setSignup(false);
         setPassword('');
-        setFeedback({ error: false, message: 'auth.accountCreated' });
+        reportStatus('auth.accountCreated');
       } else {
         if (!result?.user?.id || (useFolvenId && !result.access_token)) throw new AuthCredentialsError();
         storeAuthSession(result);
@@ -379,7 +459,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
       const isPhoneExists = useFolvenId && action === 'signup' && key === 'auth.accountExists';
       const errorKey = isPhoneExists ? 'auth.phoneExists' : key;
       if (!(errorKey === 'auth.captchaFailed' && options?.silentCaptchaFail === true)) {
-        setFeedback({ error: true, message: errorKey });
+        reportError(errorKey);
       }
       return { ok: false, errorKey };
     } finally {
@@ -393,7 +473,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
 
   async function setupAdmin() {
     setBusy(true);
-    setFeedback(undefined);
+    clearFeedback();
     try {
       if (!config) await connect(server);
       if (!username.trim() && !email.trim()) throw new AuthInputError('auth.accountIdentifierRequired');
@@ -416,8 +496,8 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
         setConfirmPassword('');
         setIdentifier(username.trim() || email.trim());
         try { await connect(server); } catch { setConfig((current) => current && { ...current, needs_setup: false }); }
-        setFeedback({ error: false, message: 'auth.setupAlreadyDone' });
-      } else setFeedback({ error: true, message: authErrorKey(error) });
+        reportStatus('auth.setupAlreadyDone');
+      } else reportError(authErrorKey(error));
     } finally {
       setBusy(false);
     }
@@ -428,9 +508,9 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     if (oidcOnly || oidcBusy) return;
     if (!config) {
       setBusy(true);
-      setFeedback(undefined);
+      clearFeedback();
       try { await connect(server); }
-      catch (error) { setFeedback({ error: true, message: authErrorKey(error) }); }
+      catch (error) { reportError(authErrorKey(error)); }
       finally { setBusy(false); }
       return;
     }
@@ -440,7 +520,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     }
     if (signup && !sms && aliyun.enabled) {
       const error = await aliyun.open();
-      if (error) setFeedback({ error: true, message: error });
+      if (error) reportError(error);
       return;
     }
     await authenticate(signup ? 'signup' : 'login', captchaToken);
@@ -448,21 +528,21 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
 
   async function sendCode() {
     if (!normalizePhone(phone)) {
-      setFeedback({ error: true, message: 'auth.invalidPhone' });
+      reportError('auth.invalidPhone', 'phone');
       return;
     }
     if (folvenId && signup && inviteRequired && !inviteCode.trim()) {
-      setFeedback({ error: true, message: 'auth.inviteRequired' });
+      reportError('auth.inviteRequired', 'inviteCode');
       return;
     }
     let current = config;
     if (!current) {
       setBusy(true);
-      setFeedback(undefined);
+      clearFeedback();
       try {
         current = await connect(server);
       } catch (error) {
-        setFeedback({ error: true, message: authErrorKey(error) });
+        reportError(authErrorKey(error));
         return;
       } finally {
         setBusy(false);
@@ -470,17 +550,43 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     }
     if (current.provider === 'aliyun') {
       const error = await aliyun.open(current.aliyunCaptcha);
-      if (error) setFeedback({ error: true, message: error });
+      if (error) reportError(error);
     } else {
       await authenticate('send', captchaToken);
     }
   }
 
-  const inviteCodeInput = <input className={input} name="invite_code" autoComplete="off" spellCheck={false} autoCapitalize="characters" required
-    placeholder="DAILY-XXXX-XXXX" value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} />;
+  const renderInviteField = (footer?: ReactNode) => (
+    <FormField
+      label={t('auth.inviteCode')}
+      className={field}
+      error={fieldError('inviteCode')}
+      announceError={errors.isAlertField('inviteCode')}
+      footer={footer}
+    >
+      {(_id, controlProps) => (
+        <input
+          {...controlProps}
+          ref={errors.registerField('inviteCode')}
+          className={input}
+          name="invite_code"
+          autoComplete="off"
+          spellCheck={false}
+          autoCapitalize="characters"
+          required
+          placeholder="DAILY-XXXX-XXXX"
+          value={inviteCode}
+          onChange={(event) => {
+            setInviteCode(event.target.value);
+            errors.clearFieldError('inviteCode');
+          }}
+        />
+      )}
+    </FormField>
+  );
   const oidcSignIn = config && !setup && <OidcSignIn variant={oidcOnly ? 'primary' : 'secondary'} server={server} inviteCode={inviteCode}
     discoveredProvider={config.oidc} disabled={busy || oidcBusy || (!oidcOnly && aliyun.opening)}
-    onAuthenticated={onAuthenticated} onError={(key) => setFeedback({ error: true, message: key })}
+    onAuthenticated={onAuthenticated} onError={(key) => reportError(key)}
     onPendingChange={setDesktopOidcPending} />;
 
   const card = (
@@ -506,80 +612,319 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
         </div>}
         <form className="grid gap-3.5" onSubmit={(event) => void submit(event)}>
           <OidcCallbackFeedback error={oidcError} pending={oidcPending} />
-          {native && useSelfHosted && !oidcOnly && <label className={field}>
-            <span>{t('auth.serverAddress')}</span>
-            <input className={input} inputMode="url" autoComplete="url" spellCheck={false} autoCapitalize="none" required
-              placeholder="https://day.example.com" value={server} disabled={busy || aliyun.opening} onChange={(event) => updateServer(event.target.value)} />
-          </label>}
-          {!config ? null : oidcOnly ? inviteRequired && <label className={field}>
-            <span>{t('auth.inviteCode')}</span>
-            {inviteCodeInput}
-          </label> : setup ? <>
-            <label className={field}><span>{t('auth.username')}</span>
-              <input className={input} name="username" autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} />
-            </label>
-            <label className={field}><span>{t('auth.email')}</span>
-              <input className={input} name="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-            </label>
-            <label className={field}><span>{t('auth.password')}</span>
-              <input className={input} name="password" type="password" required minLength={8} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
-            </label>
-            <label className={field}><span>{t('auth.confirmPassword')}</span>
-              <input className={input} name="confirm_password" type="password" required minLength={8} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
-            </label>
+          {native && useSelfHosted && !oidcOnly && (
+            <FormField
+              label={t('auth.serverAddress')}
+              className={field}
+              error={fieldError('server')}
+              announceError={errors.isAlertField('server')}
+            >
+              {(_id, controlProps) => (
+                <input
+                  {...controlProps}
+                  ref={errors.registerField('server')}
+                  className={input}
+                  inputMode="url"
+                  autoComplete="url"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  required
+                  placeholder="https://day.example.com"
+                  value={server}
+                  disabled={busy || aliyun.opening}
+                  onChange={(event) => updateServer(event.target.value)}
+                />
+              )}
+            </FormField>
+          )}
+          {!config ? null : oidcOnly ? inviteRequired && renderInviteField() : setup ? <>
+            <FormField
+              label={t('auth.username')}
+              className={field}
+              error={fieldError('username')}
+              announceError={errors.isAlertField('username')}
+            >
+              {(_id, controlProps) => (
+                <input
+                  {...controlProps}
+                  ref={errors.registerField('username')}
+                  className={input}
+                  name="username"
+                  autoComplete="username"
+                  required
+                  value={username}
+                  onChange={(event) => {
+                    setUsername(event.target.value);
+                    errors.clearFieldError('username');
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField
+              label={t('auth.email')}
+              className={field}
+              error={fieldError('email')}
+              announceError={errors.isAlertField('email')}
+            >
+              {(_id, controlProps) => (
+                <input
+                  {...controlProps}
+                  ref={errors.registerField('email')}
+                  className={input}
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    errors.clearFieldError('email');
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField
+              label={t('auth.password')}
+              className={field}
+              error={fieldError('password')}
+              announceError={errors.isAlertField('password')}
+            >
+              {(_id, controlProps) => (
+                <input
+                  {...controlProps}
+                  ref={errors.registerField('password')}
+                  className={input}
+                  name="password"
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    errors.clearFieldError('password');
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField
+              label={t('auth.confirmPassword')}
+              className={field}
+              error={fieldError('confirmPassword')}
+              announceError={errors.isAlertField('confirmPassword')}
+            >
+              {(_id, controlProps) => (
+                <input
+                  {...controlProps}
+                  ref={errors.registerField('confirmPassword')}
+                  className={input}
+                  name="confirm_password"
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(event) => {
+                    setConfirmPassword(event.target.value);
+                    errors.clearFieldError('confirmPassword');
+                  }}
+                />
+              )}
+            </FormField>
           </> : sms ? <>
-            {signup && inviteRequired && <label className={field}><span>{t('auth.inviteCode')}</span>
-              {inviteCodeInput}
-              {inviteRegistrationUrl && <a href={inviteRegistrationUrl} target="_blank" rel="noopener noreferrer"
-                className="justify-self-start text-xs text-[color:var(--fv-ink-secondary)] underline-offset-4 hover:underline"
-                onClick={(event) => {
-                  if (!isTauri()) return;
-                  event.preventDefault();
-                  void openExternalActionUrl(inviteRegistrationUrl, folvenIdOrigin);
-                }}>{t('auth.applyForInvite')}</a>}
-            </label>}
-            <label className={field}><span>{t('auth.phone')}</span>
-              <input className={input} type="tel" autoComplete="tel" required value={phone} onChange={(event) => setPhone(event.target.value)} />
-            </label>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-end">
-              <label className={field}><span>{t('auth.code')}</span>
-                <input className={input} autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required
-                  value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
-              </label>
-              <button type="button" className={button} disabled={busy || oidcBusy || seconds > 0 || aliyun.opening} onClick={() => void sendCode()}>
-                {seconds > 0 ? t('auth.resendCountdown', { count: seconds }) : t('auth.getCode')}
-              </button>
-            </div>
-            {folvenId && signup && <label className="flex items-start gap-2 text-xs leading-relaxed text-[color:var(--fv-ink-secondary)]">
-              <input className="mt-0.5" type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} />
-              <span>{t('auth.termsConsent', { terms: config?.terms_version || 'v1', privacy: config?.privacy_version || 'v1' })}</span>
-            </label>}
+            {signup && inviteRequired && renderInviteField(
+              inviteRegistrationUrl ? (
+                <a
+                  href={inviteRegistrationUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="justify-self-start text-xs text-[color:var(--fv-ink-secondary)] underline-offset-4 hover:underline"
+                  onClick={(event) => {
+                    if (!isTauri()) return;
+                    event.preventDefault();
+                    void openExternalActionUrl(inviteRegistrationUrl, folvenIdOrigin);
+                  }}
+                >
+                  {t('auth.applyForInvite')}
+                </a>
+              ) : undefined,
+            )}
+            <FormField
+              label={t('auth.phone')}
+              className={field}
+              error={fieldError('phone')}
+              announceError={errors.isAlertField('phone')}
+            >
+              {(_id, controlProps) => (
+                <input
+                  {...controlProps}
+                  ref={errors.registerField('phone')}
+                  className={input}
+                  type="tel"
+                  autoComplete="tel"
+                  required
+                  value={phone}
+                  onChange={(event) => {
+                    setPhone(event.target.value);
+                    errors.clearFieldError('phone');
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField
+              label={t('auth.code')}
+              className={field}
+              error={fieldError('code')}
+              announceError={errors.isAlertField('code')}
+            >
+              {(_id, controlProps) => (
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-start">
+                  <input
+                    {...controlProps}
+                    ref={errors.registerField('code')}
+                    className={input}
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    required
+                    value={code}
+                    onChange={(event) => {
+                      setCode(event.target.value.replace(/\D/g, '').slice(0, 6));
+                      errors.clearFieldError('code');
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={busy || oidcBusy || seconds > 0 || aliyun.opening}
+                    onClick={() => void sendCode()}
+                  >
+                    {seconds > 0 ? t('auth.resendCountdown', { count: seconds }) : t('auth.getCode')}
+                  </button>
+                </div>
+              )}
+            </FormField>
+            {folvenId && signup && (
+              <FormField
+                label={t('auth.termsConsent', { terms: config?.terms_version || 'v1', privacy: config?.privacy_version || 'v1' })}
+                className="grid gap-1"
+                inline
+                inlineRowClassName="flex items-start gap-2 text-xs leading-relaxed text-[color:var(--fv-ink-secondary)]"
+                error={fieldError('acceptedTerms')}
+                announceError={errors.isAlertField('acceptedTerms')}
+              >
+                {(_id, controlProps) => (
+                  <input
+                    {...controlProps}
+                    ref={errors.registerField('acceptedTerms')}
+                    className="mt-0.5"
+                    type="checkbox"
+                    checked={acceptedTerms}
+                    onChange={(event) => {
+                      setAcceptedTerms(event.target.checked);
+                      errors.clearFieldError('acceptedTerms');
+                    }}
+                  />
+                )}
+              </FormField>
+            )}
           </> : <>
             {signup ? <>
-              <label className={field}><span>{t('auth.username')}</span>
-                <input className={input} autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} />
-              </label>
-              <label className={field}><span>{t('auth.email')}</span>
-                <input className={input} type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-              </label>
-              {inviteRequired && <label className={field}><span>{t('auth.inviteCode')}</span>
-                {inviteCodeInput}
-              </label>}
-            </> :<label className={field}><span>{t('auth.usernameOrEmail')}</span>
-              <input className={input} autoComplete="username" required value={identifier} onChange={(event) => setIdentifier(event.target.value)} />
-            </label>}
-            <label className={field}><span>{t('auth.password')}</span>
-              <input className={input} type="password" required minLength={signup ? 8 : undefined}
-                autoComplete={signup ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} />
-            </label>
+              <FormField
+                label={t('auth.username')}
+                className={field}
+                error={fieldError('username')}
+                announceError={errors.isAlertField('username')}
+              >
+                {(_id, controlProps) => (
+                  <input
+                    {...controlProps}
+                    ref={errors.registerField('username')}
+                    className={input}
+                    autoComplete="username"
+                    value={username}
+                    onChange={(event) => {
+                      setUsername(event.target.value);
+                      errors.clearFieldError('username');
+                    }}
+                  />
+                )}
+              </FormField>
+              <FormField
+                label={t('auth.email')}
+                className={field}
+                error={fieldError('email')}
+                announceError={errors.isAlertField('email')}
+              >
+                {(_id, controlProps) => (
+                  <input
+                    {...controlProps}
+                    ref={errors.registerField('email')}
+                    className={input}
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(event) => {
+                      setEmail(event.target.value);
+                      errors.clearFieldError('email');
+                    }}
+                  />
+                )}
+              </FormField>
+              {inviteRequired && renderInviteField()}
+            </> : (
+              <FormField
+                label={t('auth.usernameOrEmail')}
+                className={field}
+                error={fieldError('identifier')}
+                announceError={errors.isAlertField('identifier')}
+              >
+                {(_id, controlProps) => (
+                  <input
+                    {...controlProps}
+                    ref={errors.registerField('identifier')}
+                    className={input}
+                    autoComplete="username"
+                    required
+                    value={identifier}
+                    onChange={(event) => {
+                      setIdentifier(event.target.value);
+                      errors.clearFieldError('identifier');
+                    }}
+                  />
+                )}
+              </FormField>
+            )}
+            <FormField
+              label={t('auth.password')}
+              className={field}
+              error={fieldError('password')}
+              announceError={errors.isAlertField('password')}
+            >
+              {(_id, controlProps) => (
+                <input
+                  {...controlProps}
+                  ref={errors.registerField('password')}
+                  className={input}
+                  type="password"
+                  required
+                  minLength={signup ? 8 : undefined}
+                  autoComplete={signup ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    errors.clearFieldError('password');
+                  }}
+                />
+              )}
+            </FormField>
           </>}
           {captchaAction && config?.provider === 'aliyun' && <>
             <div id="aliyun-captcha-element" />
             <button id="aliyun-captcha-trigger" type="button" hidden tabIndex={-1} aria-hidden="true" />
           </>}
           {captchaAction && config?.provider === 'turnstile' && <Turnstile key={captchaReset} siteKey={config.site_key} onToken={setCaptchaToken} />}
-          {feedback && <p className={'text-xs ' + (feedback.error ? 'text-[color:var(--priority-high)]' : 'text-[color:var(--text-secondary)]')}
-            role={feedback.error ? 'alert' : 'status'}>{t(feedback.message)}</p>}
+          {errors.formError && <p className="text-xs text-[color:var(--priority-high)]" role="alert">{t(errors.formError)}</p>}
+          {!errors.formError && statusMessage && <p className="text-xs text-[color:var(--text-secondary)]" role="status">{t(statusMessage)}</p>}
           {oidcOnly ? oidcSignIn : <button className={button} type="submit" disabled={busy || aliyun.opening || oidcBusy}>
             {busy ? t('auth.working') : useSelfHosted && !config ? t('auth.applyServer') : setup ? t('auth.setupSubmit') : signup ? t('auth.signUp') : t('auth.signIn')}
           </button>}
@@ -588,16 +933,16 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
             {t(useSelfHosted ? 'auth.useOfficialServer' : 'auth.useSelfHosted')}
           </button>}
           {!oidcOnly && !setup && folvenId && signup && <button type="button" className="justify-self-start text-xs text-[color:var(--text-secondary)]"
-            disabled={busy || aliyun.opening || oidcBusy} onClick={() => { setSignup(false); setCode(''); setCaptchaToken(''); setFeedback(undefined); setAcceptedTerms(false); }}>
+            disabled={busy || aliyun.opening || oidcBusy} onClick={() => { setSignup(false); setCode(''); setCaptchaToken(''); clearFeedback(); setAcceptedTerms(false); }}>
             {t('auth.backToSignIn')}
           </button>}
           {!oidcOnly && !setup && folvenId && !signup && signupAllowed && <button type="button" className="justify-self-start text-xs text-[color:var(--text-secondary)]"
-            disabled={busy || aliyun.opening || oidcBusy} onClick={() => { setSignup(true); setCode(''); setCaptchaToken(''); setFeedback(undefined); }}>
+            disabled={busy || aliyun.opening || oidcBusy} onClick={() => { setSignup(true); setCode(''); setCaptchaToken(''); clearFeedback(); }}>
             {t('auth.createAccount')}
           </button>}
           {!oidcOnly && !setup && folvenId && !signup && !signupAllowed && <p className="text-xs text-[color:var(--text-tertiary)]">{t('auth.signupDisabled')}</p>}
           {!oidcOnly && !setup && !sms && signupAllowed && <button type="button" className="text-xs text-[color:var(--text-secondary)]"
-            disabled={busy || aliyun.opening || oidcBusy} onClick={() => { setSignup(!signup); setCaptchaToken(''); setFeedback(undefined); }}>
+            disabled={busy || aliyun.opening || oidcBusy} onClick={() => { setSignup(!signup); setCaptchaToken(''); clearFeedback(); }}>
             {signup ? t('auth.backToSignIn') : t('auth.createAccount')}
           </button>}
           {!oidcOnly && oidcSignIn}

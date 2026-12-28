@@ -1170,6 +1170,7 @@ export const enUS: Record<MessageKey, string> = {
   'views.habits.multipleDaily': 'Multiple times per day',
   'views.habits.name': 'Habit name',
   'views.habits.namePlaceholder': 'A little progress every day',
+  'views.habits.nameRequired': 'Enter a habit name.',
   'views.habits.newHabit': 'New habit',
   'views.habits.nextMonth': 'Next month',
   'views.habits.onceDaily': 'Once per day',

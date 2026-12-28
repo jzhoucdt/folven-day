@@ -121,4 +121,42 @@ describe('SyncServerSection cross-server switch', () => {
     await waitFor(() => expect(mocks.notify).toHaveBeenCalledWith('settings.sync.exportMayBeStale'));
     expect(URL.createObjectURL).toHaveBeenCalled();
   });
+
+  it('shows inline error inside sync-server-address for whitespace or invalid URLs without affecting backup alerts', () => {
+    mocks.mode = 'local';
+    mocks.setBaseUrl.mockImplementation((value: string) => {
+      if (value === 'not-a-url') throw new Error('invalid');
+    });
+    render(<SyncServerSection notify={mocks.notify} onSignIn={mocks.onSignIn} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /settings\.sync\.selfHosted/ }));
+    const serverInput = screen.getByLabelText('settings.sync.server') as HTMLInputElement;
+    const card = document.getElementById('sync-server-address');
+    expect(card).toBeTruthy();
+
+    // Whitespace-only URL
+    fireEvent.change(serverInput, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'settings.sync.saveAndSignIn' }));
+
+    expect(serverInput.getAttribute('aria-invalid')).toBe('true');
+    expect(serverInput.getAttribute('aria-required')).toBe('true');
+    const errorId = serverInput.getAttribute('aria-describedby');
+    expect(errorId).toBeTruthy();
+    const errorEl = errorId ? document.getElementById(errorId) : null;
+    expect(errorEl?.textContent).toBe('error.serverAddress');
+    expect(errorEl?.getAttribute('role')).toBe('alert');
+    expect(card?.contains(errorEl)).toBe(true);
+    expect(document.activeElement).toBe(serverInput);
+
+    // Editing clears the error
+    fireEvent.change(serverInput, { target: { value: 'not-a-url' } });
+    expect(serverInput.getAttribute('aria-invalid')).toBeNull();
+    expect(serverInput.getAttribute('aria-describedby')).toBeNull();
+
+    // Invalid URL throws from setBaseUrl -> inline error inside card
+    fireEvent.click(screen.getByRole('button', { name: 'settings.sync.saveAndSignIn' }));
+    expect(serverInput.getAttribute('aria-invalid')).toBe('true');
+    expect(card?.querySelector('[role="alert"]')?.textContent).toBe('error.serverAddress');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
 });

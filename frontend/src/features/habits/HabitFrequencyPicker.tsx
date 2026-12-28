@@ -1,6 +1,6 @@
 import { useI18n } from '../../i18n';
 import { useBackdropDismiss } from '../../lib/useBackdropDismiss';
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { ChevronDown, Minus, Plus } from 'lucide-react';
 import { formatSchedule, formatWeeklyFrequency, weekdayLabel, weekdayLabels, type HabitSchedule } from './habitSchedule';
 
@@ -35,7 +35,23 @@ function withDays(s: HabitSchedule, days: number[]): HabitSchedule {
   return { ...s, type, days: type === 'custom_days' ? days : [] };
 }
 
-export function HabitFrequencyPicker({ schedule, onChange }: { schedule: HabitSchedule; onChange: (next: HabitSchedule) => void }) {
+export interface HabitFrequencyPickerProps {
+  schedule: HabitSchedule;
+  onChange: (next: HabitSchedule) => void;
+  id?: string;
+  buttonRef?: Ref<HTMLButtonElement>;
+  'aria-invalid'?: boolean;
+  'aria-describedby'?: string;
+}
+
+export function HabitFrequencyPicker({
+  schedule,
+  onChange,
+  id,
+  buttonRef,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
+}: HabitFrequencyPickerProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const backdrop = useBackdropDismiss(open, () => setOpen(false));
@@ -51,8 +67,16 @@ export function HabitFrequencyPicker({ schedule, onChange }: { schedule: HabitSc
 
   return (
     <div className='relative'>
-      <button type='button' aria-haspopup='dialog' aria-expanded={open} onClick={() => setOpen((v) => !v)}
-        className='inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-sm text-[color:var(--text-primary)] bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] hover:border-[color:var(--accent)] transition-colors'>
+      <button
+        id={id}
+        ref={buttonRef}
+        type='button'
+        aria-haspopup='dialog'
+        aria-expanded={open}
+        aria-invalid={ariaInvalid || undefined}
+        aria-describedby={ariaDescribedBy}
+        onClick={() => setOpen((v) => !v)}
+        className='inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-sm text-[color:var(--text-primary)] bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] aria-[invalid=true]:border-[color:var(--priority-high)] fv-focus-ring hover:border-[color:var(--accent)] transition-colors'>
         {formatSchedule(schedule)}<ChevronDown className='w-3.5 h-3.5 text-[color:var(--text-muted)]' />
       </button>
       {open && (

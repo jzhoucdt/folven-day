@@ -6,6 +6,8 @@ import { disconnectForServerSwitch, getPendingSyncCounts } from '../../../sessio
 import { exportWorkspaceBackup, importLocalWorkspaceBackup, importWorkspaceBackupForAccount, type BackupFormat } from '../../../storage/workspaceBackup';
 import type { AuthUser } from '../admin/useCurrentUser';
 import { messageFor, type SettingsResult } from '../common';
+import { FormField } from '../../../components/ui/FormField';
+import { useFieldErrors } from '../../../components/ui/useFieldErrors';
 import { SettingsCard } from '../components/SettingsCard';
 import { SafeOfflineModal } from '../components/SafeOfflineModal';
 import { caption, field, heading, input, primaryButton, quietButton } from '../styles';
@@ -29,6 +31,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
     return configured === apiClient.getOfficialBaseUrl?.() ? '' : configured;
   });
   const [error, setError] = useState('');
+  const serverErrors = useFieldErrors<'server'>();
   const [busy, setBusy] = useState(false);
   const [confirmOffline, setConfirmOffline] = useState(false);
   const [switchTarget, setSwitchTarget] = useState<string | null>(null);
@@ -58,17 +61,38 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
 
   function submitServer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!native || !server.trim()) return;
+    if (!native) return;
+    const trimmed = server.trim();
+    if (!trimmed) {
+      const message = t('error.serverAddress');
+      serverErrors.setFieldError('server', message);
+      serverErrors.focusFirstError({ server: message });
+      return;
+    }
     if (accountUserId) {
-      openServerSwitch(server.trim());
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('invalid');
+      } catch {
+        const message = t('error.serverAddress');
+        serverErrors.setFieldError('server', message);
+        serverErrors.focusFirstError({ server: message });
+        return;
+      }
+      serverErrors.clearAll();
+      openServerSwitch(trimmed);
       return;
     }
     if (!local) return;
     try {
-      apiClient.setBaseUrl(server);
+      apiClient.setBaseUrl(trimmed);
+      serverErrors.clearAll();
       onSignIn?.(apiClient.getConfiguredBaseUrl());
-      setError('');
-    } catch { setError(t('error.serverAddress')); }
+    } catch {
+      const message = t('error.serverAddress');
+      serverErrors.setFieldError('server', message);
+      serverErrors.focusFirstError({ server: message });
+    }
   }
 
   async function download(format: BackupFormat) {
@@ -116,7 +140,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
                 if (id === 'local') setConfirmOffline(true);
                 if (id === 'cloud') openServerSwitch('');
                 if (id === 'self-hosted') {
-                  if (native) { setError(''); setShowServer((open) => !open); }
+                  if (native) { serverErrors.clearAll(); setShowServer((open) => !open); }
                   else openServerSwitch(server || apiClient.getConfiguredBaseUrl());
                 }
               }}>{id === 'local' ? t('settings.sync.localAction') : t('settings.sync.select')}</button>}
@@ -136,11 +160,33 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
       onSignIn?.(apiClient.getConfiguredBaseUrl());
     }} />}
     {native && showServer && <SettingsCard id="sync-server-address">
-      <form className="grid gap-3" onSubmit={submitServer}>
-        <label className={field}>{t('settings.sync.server')}
-          <input autoFocus className={input} required type="text" inputMode="url" autoComplete="url" placeholder="https://day.example.com" value={server}
-            onChange={(event) => { setServer(event.target.value); setError(''); }} />
-        </label>
+      <form className="grid gap-3" noValidate onSubmit={submitServer}>
+        <FormField
+          label={t('settings.sync.server')}
+          className={field}
+          error={serverErrors.fieldErrors.server}
+          announceError={serverErrors.isAlertField('server')}
+        >
+          {(_id, controlProps) => (
+            <input
+              {...controlProps}
+              ref={serverErrors.registerField('server')}
+              autoFocus
+              className={input}
+              required
+              aria-required="true"
+              type="text"
+              inputMode="url"
+              autoComplete="url"
+              placeholder="https://day.example.com"
+              value={server}
+              onChange={(event) => {
+                setServer(event.target.value);
+                serverErrors.clearFieldError('server');
+              }}
+            />
+          )}
+        </FormField>
         <button type="submit" className={quietButton}>{t('settings.sync.saveAndSignIn')}</button>
       </form>
     </SettingsCard>}
@@ -157,7 +203,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
           notify(t('settings.sync.syncDone'));
         })}>{t('settings.sync.syncNow')}</button>
         {native && mode === 'self-hosted' && <button type="button" className={quietButton} disabled={busy}
-          aria-expanded={showServer} onClick={() => { setError(''); setShowServer((open) => !open); }}>
+          aria-expanded={showServer} onClick={() => { serverErrors.clearAll(); setShowServer((open) => !open); }}>
           {t('settings.sync.changeServer')}
         </button>}
       </div>
