@@ -31,6 +31,8 @@ import { useHashTagAutocomplete } from '../features/tasks/HashTagAutocomplete';
 import { resolveTagColor } from '../utils/colorUtils';
 import { DateTimeRangeSheet, type DateTimeRangeValue } from './DateTimeRangeSheet';
 import { HalfSheet } from './HalfSheet';
+import { ModalDialog } from './ModalDialog';
+import { getTopSheetDialog } from './sheetFocus';
 import { PRIORITY_CONFIG } from './taskPresentation';
 import { TaskCheckbox } from './TaskCheckbox';
 import { FormField } from './ui/FormField';
@@ -248,7 +250,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   useEffect(() => {
     if (!docked) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || overlayOpen) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || overlayOpen || getTopSheetDialog()) return;
       const target = event.target as HTMLElement | null;
       if (target?.matches?.('input, textarea')) target.blur();
       onClose();
@@ -902,29 +904,28 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
 
       {/* Image Lightbox Modal */}
       {previewImage && (
-        <div
-          onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-6"
+        <ModalDialog
+          onClose={() => setPreviewImage(null)}
+          label={t('tasks.attachmentPreview')}
+          layer={60}
+          portal
+          overlayClassName="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-6"
+          panelClassName="relative max-w-2xl w-full rounded-2xl overflow-hidden bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-2xl"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative max-w-2xl w-full rounded-2xl overflow-hidden bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-2xl"
-          >
-            <img
-              src={previewImage}
-              alt={t('tasks.attachmentPreview')}
-              referrerPolicy="no-referrer"
-              className="w-full h-auto max-h-[75vh] object-contain"
-            />
-            <IconButton
-              onClick={() => setPreviewImage(null)}
-              label={t('tasks.close')}
-              icon={<X className="w-4 h-4" />}
-              showTooltip={false}
-              className="absolute top-3 right-3 p-2 rounded-full bg-[color:color-mix(in_srgb,var(--text-primary)_70%,transparent)] text-white hover:bg-[color:var(--text-primary)] transition-colors"
-            />
-          </div>
-        </div>
+          <img
+            src={previewImage}
+            alt={t('tasks.attachmentPreview')}
+            referrerPolicy="no-referrer"
+            className="w-full h-auto max-h-[75vh] object-contain"
+          />
+          <IconButton
+            onClick={() => setPreviewImage(null)}
+            label={t('tasks.close')}
+            icon={<X className="w-4 h-4" />}
+            showTooltip={false}
+            className="absolute top-3 right-3 p-2 rounded-full bg-[color:color-mix(in_srgb,var(--text-primary)_70%,transparent)] text-white hover:bg-[color:var(--text-primary)] transition-colors"
+          />
+        </ModalDialog>
       )}
     </>
   );

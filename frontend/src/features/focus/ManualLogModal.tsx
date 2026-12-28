@@ -1,6 +1,7 @@
 import { useI18n } from '../../i18n';
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link2, X } from 'lucide-react';
+import { ModalDialog } from '../../components/ModalDialog';
 import type { Habit, Task } from '../../types';
 import { currentDate, toIso } from '../tasks/taskData';
 import { formatDuration } from './focusStats';
@@ -48,13 +49,8 @@ export function ManualLogModal({ tasks, habits, initialTarget, busy, onClose, on
   const [target, setTarget] = useState<FocusTarget>(initialTarget);
   const [note, setNote] = useState('');
   const [picking, setPicking] = useState(false);
+  const pickerTrigger = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
-  }, [onClose]);
 
   const startIso = toIso(`${date}T${start}`);
   const endIso = toIso(`${date}T${end}`);
@@ -69,8 +65,12 @@ export function ManualLogModal({ tasks, habits, initialTarget, busy, onClose, on
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/50" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label={t('views.focus.logSession')} className="relative w-full max-w-sm rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 space-y-3.5 animate-fade-in">
+    <ModalDialog
+      onClose={onClose}
+      label={t('views.focus.logSession')}
+      overlayClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/50"
+      panelClassName="relative w-full max-w-sm rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 space-y-3.5 animate-fade-in"
+    >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">{t('views.focus.logSession')}</h2>
           <button type="button" onClick={onClose} aria-label={t('views.common.close')} className="p-1 rounded-lg text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]"><X className="w-4 h-4" /></button>
@@ -82,15 +82,14 @@ export function ManualLogModal({ tasks, habits, initialTarget, busy, onClose, on
         </div>
         <p className="text-xs tabular-nums text-[color:var(--text-secondary)]">{t('views.focus.duration', { duration: seconds >= 60 ? formatDuration(seconds) : '—' })}</p>
         <div className="relative">
-          <button type="button" onClick={() => setPicking((open) => !open)} className={`${field} flex items-center justify-between text-left`}>
+          <button ref={pickerTrigger} type="button" onClick={() => setPicking((open) => !open)} className={`${field} flex items-center justify-between text-left`}>
             <span className="truncate">{label ?? t('views.focus.optionalLink')}</span><Link2 className="w-3.5 h-3.5 shrink-0 text-[color:var(--text-muted)]" />
           </button>
-          {picking && <FocusTargetPicker className="absolute left-0 top-full mt-1" tasks={tasks} habits={habits} target={target} onPick={setTarget} onClose={() => setPicking(false)} />}
+          {picking && <FocusTargetPicker className="absolute left-0 top-full mt-1" tasks={tasks} habits={habits} target={target} onPick={setTarget} onClose={() => setPicking(false)} triggerRef={pickerTrigger} />}
         </div>
         <textarea aria-label={t('views.focus.note')} value={note} onChange={(event) => setNote(event.target.value)} rows={3} placeholder={t('views.focus.notePlaceholder')} className={`${field} resize-none`} />
         {error && <p role="alert" className="text-xs text-[color:var(--priority-high)]">{error}</p>}
         <button type="button" disabled={busy} onClick={() => void submit()} className="w-full h-10 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium disabled:opacity-40 hover:opacity-95 active:scale-[0.97] transition-all">{t('views.focus.saveSession')}</button>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
