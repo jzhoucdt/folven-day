@@ -50,26 +50,81 @@
 
 .task-welcome-action:hover { background: var(--fv-accent-fill-hover); }
 
-.task-welcome-discovery {
+.task-welcome-starters {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.task-welcome-starters-label {
+  margin-bottom: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.task-welcome-starters-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.task-welcome-chips {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 8px;
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-hairline);
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.5;
+  gap: 8px;
 }
 
-.task-welcome-discovery button {
+.task-welcome-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 5px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 9999px;
+  background: var(--surface-subtle);
   color: var(--text-secondary);
-  font-weight: 600;
-  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.4;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
-.task-welcome-discovery button:hover { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
+.task-welcome-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.task-welcome-chip:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.task-welcome-sample {
+  margin-inline-start: auto;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 150ms ease;
+}
+
+.task-welcome-sample:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.task-welcome-sample:hover:not(:disabled) {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 .sidebar-sync-card {
   width: 100%;

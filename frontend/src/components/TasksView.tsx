@@ -143,7 +143,6 @@ export const TasksView: React.FC<TasksViewProps> = ({
   isSyncHydrating = false,
   showWelcome,
   onDismissWelcome,
-  onOpenSync,
 }) => {
   const { t, locale } = useI18n();
   const [quickTitle, setQuickTitle] = useState('');
@@ -169,6 +168,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const rolledTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(rolledTimer.current), []);
   const [quickBusy, setQuickBusy] = useState(false);
+  const [starterBusy, setStarterBusy] = useState(false);
+  const starterBusyRef = useRef(false);
+  const [quickAddHighlight, setQuickAddHighlight] = useState(false);
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -328,6 +330,53 @@ export const TasksView: React.FC<TasksViewProps> = ({
       setError(t('tasks.addFailed'));
     } finally {
       setQuickBusy(false);
+    }
+  };
+
+  const starterTaskTitles = useMemo(
+    () => [t('tasks.welcomeStarter1'), t('tasks.welcomeStarter2'), t('tasks.welcomeStarter3')],
+    [t],
+  );
+
+  const handleWelcomeAdd = () => {
+    if (isMobile) {
+      setShowQuickAdd(true);
+      return;
+    }
+    setQuickAddHighlight(true);
+    quickInput.current?.focus();
+    quickInput.current?.scrollIntoView?.({ block: 'nearest' });
+  };
+
+  const handleAddStarterTasks = async (titles: string[]) => {
+    if (starterBusyRef.current || titles.length === 0) return;
+    starterBusyRef.current = true;
+    setStarterBusy(true);
+    setError('');
+    const starterSchedule = defaultNewTaskRange(activeList === 'today' ? { ...emptyTaskRange, date: today } : emptyTaskRange);
+    const starterListId: Task['listId'] = customLists.some((list) => list.id === activeList) ? activeList : 'inbox';
+    try {
+      for (const title of titles) {
+        await onAddTask({
+          title,
+          description: '',
+          completed: false,
+          priority: 'none',
+          listId: starterListId,
+          dueDate: starterSchedule.date,
+          dueLabel: formatTaskRange(starterSchedule, ''),
+          lunarTag: '',
+          tags: activeTagLabel ? [activeTagLabel] : [],
+          subtasks: [],
+          comments: [],
+          attachments: [],
+        }, starterSchedule);
+      }
+    } catch {
+      setError(t('tasks.addFailed'));
+    } finally {
+      starterBusyRef.current = false;
+      setStarterBusy(false);
     }
   };
 
@@ -636,7 +685,17 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const renderQuickAddForm = (inSheet: boolean) => (
       <form
         onSubmit={(event) => void handleQuickAdd(event)}
-        className="relative mb-5 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] px-4 py-2.5 flex flex-col gap-2 focus-within:border-[color:color-mix(in_srgb,var(--accent)_60%,transparent)] dark:focus-within:border-[color:color-mix(in_srgb,var(--accent)_60%,transparent)] transition-colors"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setQuickAddHighlight(false);
+          }
+        }}
+        data-welcome-focused={quickAddHighlight ? 'true' : undefined}
+        className={`relative mb-5 rounded-2xl bg-[color:var(--surface)] border shadow-[var(--card-shadow)] px-4 py-2.5 flex flex-col gap-2 focus-within:border-[color:var(--accent)] focus-within:ring-[3px] focus-within:ring-[color:var(--accent-muted)] transition-[border-color,box-shadow] ${
+          quickAddHighlight
+            ? 'border-[color:var(--accent)] ring-[3px] ring-[color:var(--accent-muted)]'
+            : 'border-[color:var(--border-hairline)]'
+        }`}
       >
         <div className="flex items-center gap-3">
         <Plus className="w-4 h-4 text-[color:var(--accent)] shrink-0" aria-hidden="true" />
@@ -920,15 +979,38 @@ export const TasksView: React.FC<TasksViewProps> = ({
           </div>
         ) : noActiveRows && showWelcome ? (
           <section className="task-welcome">
-            <button type="button" className="task-welcome-dismiss" onClick={onDismissWelcome} aria-label={t('app.notice.dismiss')}><X size={16} aria-hidden="true" /></button>
+            <button type="button" className="task-welcome-dismiss fv-focus-ring" onClick={onDismissWelcome} aria-label={t('app.notice.dismiss')}><X size={16} aria-hidden="true" /></button>
             <p className="fv-prose">{t(welcomeMessages[syncMode])}</p>
-            <button type="button" className="task-welcome-action" onClick={() => setShowQuickAdd(true)}>
+            <button type="button" className="task-welcome-action fv-focus-ring" onClick={handleWelcomeAdd}>
               <Plus size={14} aria-hidden="true" />{t('tasks.welcomeAdd')}
             </button>
-            {syncMode === 'local' && onOpenSync && <div className="task-welcome-discovery">
-              <span>{t('tasks.welcomeDiscovery')}</span>
-              <button type="button" onClick={onOpenSync}>{t('tasks.welcomeDiscoveryAction')}</button>
-            </div>}
+            <div className="task-welcome-starters">
+              <div className="task-welcome-starters-label">{t('tasks.welcomeStarterPrompt')}</div>
+              <div className="task-welcome-starters-row">
+                <div className="task-welcome-chips">
+                  {starterTaskTitles.map((title) => (
+                    <button
+                      key={title}
+                      type="button"
+                      disabled={starterBusy}
+                      onClick={() => void handleAddStarterTasks([title])}
+                      className="task-welcome-chip fv-focus-ring"
+                    >
+                      <Plus size={12} aria-hidden="true" />
+                      <span>{title}</span>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={starterBusy}
+                  onClick={() => void handleAddStarterTasks(starterTaskTitles)}
+                  className="task-welcome-sample fv-focus-ring"
+                >
+                  {t('tasks.welcomeSampleDay')}
+                </button>
+              </div>
+            </div>
           </section>
         ) : noActiveRows ? (
           <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] py-14 px-6 text-center">
@@ -936,7 +1018,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
               {t('tasks.empty')}
             </p>
             <p className="text-xs text-[color:var(--text-muted)] mt-1.5">
-              {t('tasks.emptyDescription')}
+              {t(isMobile ? 'tasks.emptyDescriptionMobile' : 'tasks.emptyDescription')}
             </p>
           </div>
         ) : currentTasks.length ? renderCurrentTaskList(currentTasks) : null}

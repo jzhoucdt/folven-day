@@ -344,3 +344,228 @@ describe('quick-add reminder defaults', () => {
     expect(captured[0]?.schedule?.reminderOffsets).toEqual([]);
   });
 });
+
+describe('welcome card CTA, starter chips, and mobile empty state', () => {
+  let container: HTMLElement;
+  let root: Root;
+
+  beforeEach(() => {
+    useI18nStore.getState().setLanguage('en-US');
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    environment.IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    delete environment.IS_REACT_ACT_ENVIRONMENT;
+    vi.restoreAllMocks();
+  });
+
+  it('focuses and highlights the desktop quick-add input when clicking Add a task on the welcome card', async () => {
+    await act(async () => root.render(
+      <TasksView
+        tasks={[]}
+        activeList="today"
+        selectedTaskId={null}
+        onSelectTask={() => {}}
+        onAddTask={() => {}}
+        onToggleTask={() => {}}
+        showWelcome
+      />,
+    ));
+
+    const addBtn = within(container).getByRole('button', { name: 'Add a task' });
+    const quickInput = within(container).getByRole('textbox', { name: /Add a task to/i }) as HTMLInputElement;
+    const quickForm = quickInput.closest('form');
+    expect(quickForm).toBeTruthy();
+
+    await act(async () => { addBtn.click(); });
+
+    expect(document.activeElement).toBe(quickInput);
+    expect(quickForm?.getAttribute('data-welcome-focused')).toBe('true');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    await act(async () => { quickInput.blur(); });
+    expect(quickForm?.getAttribute('data-welcome-focused')).toBeNull();
+  });
+
+  it('opens the mobile HalfSheet quick-add drawer when clicking Add a task on mobile', async () => {
+    await act(async () => root.render(
+      <TasksView
+        tasks={[]}
+        activeList="today"
+        selectedTaskId={null}
+        onSelectTask={() => {}}
+        onAddTask={() => {}}
+        onToggleTask={() => {}}
+        isMobile
+        showWelcome
+      />,
+    ));
+
+    const addBtn = within(container).getByRole('button', { name: 'Add a task' });
+    await act(async () => { addBtn.click(); });
+
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).toBeTruthy();
+    expect(dialog?.textContent).toContain('New task');
+  });
+
+  it('renders starter chips instead of Sync & AI MCP discovery and guards against rapid double-clicks', async () => {
+    const added: { title: string; dueDate: string; listId: string }[] = [];
+    let releaseFirst!: () => void;
+    const onAddTask = vi.fn((newTask: { title: string; dueDate: string; listId: string }) => {
+      added.push({ title: newTask.title, dueDate: newTask.dueDate, listId: newTask.listId });
+      return new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+    });
+
+    await act(async () => root.render(
+      <TasksView
+        tasks={[]}
+        activeList="today"
+        selectedTaskId={null}
+        onSelectTask={() => {}}
+        onAddTask={onAddTask}
+        onToggleTask={() => {}}
+        syncMode="local"
+        onOpenSync={() => {}}
+        showWelcome
+      />,
+    ));
+
+    expect(container.textContent).not.toContain('Set up sync & AI');
+    expect(container.textContent).not.toContain('Claude / ChatGPT MCP');
+    expect(container.textContent).toContain("it's up to you.");
+    expect(container.textContent).not.toContain('it\u2019s');
+
+    const chip1 = within(container).getByRole('button', { name: "Plan today's top 3 priorities" });
+    const chip2 = within(container).getByRole('button', { name: 'Review inbox for 10 min' });
+    const chip3 = within(container).getByRole('button', { name: 'Take a 15-min walk' });
+    const sampleBtn = within(container).getByRole('button', { name: 'Try a sample day →' });
+    expect(chip1).toBeTruthy();
+    expect(chip2).toBeTruthy();
+    expect(chip3).toBeTruthy();
+    expect(sampleBtn).toBeTruthy();
+
+    await act(async () => {
+      chip1.click();
+      chip1.click();
+    });
+    expect(onAddTask).toHaveBeenCalledTimes(1);
+    expect(chip1.hasAttribute('disabled')).toBe(true);
+    expect(sampleBtn.hasAttribute('disabled')).toBe(true);
+    expect(added[0]).toEqual({
+      title: "Plan today's top 3 priorities",
+      dueDate: currentDate(),
+      listId: 'inbox',
+    });
+
+    await act(async () => {
+      releaseFirst();
+      await Promise.resolve();
+    });
+    expect(chip1.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('creates all three starter tasks once when clicking Try a sample day', async () => {
+    const addedTitles: string[] = [];
+    const resolvers: (() => void)[] = [];
+    const onAddTask = vi.fn((newTask: { title: string }) => {
+      addedTitles.push(newTask.title);
+      return new Promise<void>((resolve) => {
+        resolvers.push(resolve);
+      });
+    });
+
+    await act(async () => root.render(
+      <TasksView
+        tasks={[]}
+        activeList="inbox"
+        selectedTaskId={null}
+        onSelectTask={() => {}}
+        onAddTask={onAddTask}
+        onToggleTask={() => {}}
+        showWelcome
+      />,
+    ));
+
+    const sampleBtn = within(container).getByRole('button', { name: 'Try a sample day →' });
+    await act(async () => {
+      sampleBtn.click();
+      sampleBtn.click();
+    });
+
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        resolvers.shift()?.();
+        await Promise.resolve();
+      });
+    }
+
+    expect(addedTitles).toEqual([
+      "Plan today's top 3 priorities",
+      'Review inbox for 10 min',
+      'Take a 15-min walk',
+    ]);
+  });
+
+  it('renders mobile empty-state copy on mobile and desktop copy on desktop', async () => {
+    await act(async () => root.render(
+      <TasksView
+        tasks={[]}
+        activeList="today"
+        selectedTaskId={null}
+        onSelectTask={() => {}}
+        onAddTask={() => {}}
+        onToggleTask={() => {}}
+        isMobile
+        showWelcome={false}
+      />,
+    ));
+    expect(container.textContent).toContain('Tap + below to add a task.');
+    expect(container.textContent).not.toContain('Use the field above to add a task.');
+
+    await act(async () => root.render(
+      <TasksView
+        tasks={[]}
+        activeList="today"
+        selectedTaskId={null}
+        onSelectTask={() => {}}
+        onAddTask={() => {}}
+        onToggleTask={() => {}}
+        isMobile={false}
+        showWelcome={false}
+      />,
+    ));
+    expect(container.textContent).toContain('Use the field above to add a task.');
+    expect(container.textContent).not.toContain('Tap + below to add a task.');
+  });
+
+  it('uses ASCII apostrophes in English welcome variants', async () => {
+    for (const syncMode of ['local', 'cloud', 'self-hosted'] as const) {
+      await act(async () => root.render(
+        <TasksView
+          tasks={[]}
+          activeList="today"
+          selectedTaskId={null}
+          onSelectTask={() => {}}
+          onAddTask={() => {}}
+          onToggleTask={() => {}}
+          syncMode={syncMode}
+          showWelcome
+        />,
+      ));
+      expect(container.textContent).toContain("it's up to you.");
+      expect(container.textContent).not.toContain('\u2019');
+      if (syncMode === 'self-hosted') {
+        expect(container.textContent).toContain("You're connected");
+      }
+    }
+  });
+});
