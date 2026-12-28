@@ -35,7 +35,9 @@ class MainActivity : BridgeActivity() {
         registerPlugin(DailyNotificationPlugin::class.java)
         registerPlugin(AndroidUpdateBridge::class.java)
         registerPlugin(HapticsPlugin::class.java)
+        registerPlugin(OidcBrowserPlugin::class.java)
         super.onCreate(savedInstanceState)
+        OidcBrowserPlugin.captureIntent(intent)
 
         if (Build.VERSION.SDK_INT >= 31 && getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == false) {
             ReminderSchedule.restore(this)
@@ -89,6 +91,12 @@ class MainActivity : BridgeActivity() {
         }
 
         checkWebViewVersion()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        OidcBrowserPlugin.captureIntent(intent)
     }
 
     internal fun notificationPermissionPermanentlyDenied(): Boolean =
