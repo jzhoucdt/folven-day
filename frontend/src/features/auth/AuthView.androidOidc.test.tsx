@@ -59,6 +59,7 @@ describe('Android OIDC sign-in', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup(); window.history.replaceState(null, '', '/'); localStorage.clear();
     listeners.clear(); pendingCallback = null; vi.unstubAllGlobals(); vi.restoreAllMocks();
   });
@@ -123,10 +124,10 @@ describe('Android OIDC sign-in', () => {
   });
 
   it('treats browser resume without a callback as cancellation after the grace period', async () => {
-    vi.useFakeTimers();
     render(<OidcSignIn server="https://daily.example.test" disabled={false} discoveredProvider={provider} />);
     fireEvent.click(screen.getByRole('button', { name: /Folven ID/ }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await vi.waitFor(() => expect(startAuth).toHaveBeenCalledOnce());
+    vi.useFakeTimers();
     await act(async () => { listeners.get('browserResumed')?.(); await vi.advanceTimersByTimeAsync(600); });
     expect(localStorage.getItem(storageKey)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
