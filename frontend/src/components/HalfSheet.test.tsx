@@ -124,3 +124,26 @@ describe('HalfSheet viewport height fallback', () => {
     expect(dialog.style.height).toContain('52dvh');
   });
 });
+
+describe('HalfSheet Windows titlebar clearance', () => {
+  it('applies window-titlebar-side-sheet to desktop right-side drawers', () => {
+    vi.stubGlobal('innerWidth', 1024);
+    vi.stubGlobal('innerHeight', 720);
+    render(<HalfSheet open onDismiss={vi.fn()}><span>Body</span></HalfSheet>);
+    expect(screen.getByRole('dialog').classList.contains('window-titlebar-side-sheet')).toBe(true);
+  });
+
+  it('omits window-titlebar-side-sheet on desktop centered modals', () => {
+    vi.stubGlobal('innerWidth', 1024);
+    vi.stubGlobal('innerHeight', 720);
+    render(<HalfSheet open placement="bottom" onDismiss={vi.fn()}><span>Body</span></HalfSheet>);
+    expect(screen.getByRole('dialog').classList.contains('window-titlebar-side-sheet')).toBe(false);
+  });
+
+  it('omits window-titlebar-side-sheet on mobile bottom sheets', () => {
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 800);
+    render(<HalfSheet open onDismiss={vi.fn()}><span>Body</span></HalfSheet>);
+    expect(screen.getByRole('dialog').classList.contains('window-titlebar-side-sheet')).toBe(false);
+  });
+});

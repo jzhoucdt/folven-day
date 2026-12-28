@@ -245,7 +245,7 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
         ? 'my-auto w-full max-h-[86dvh] max-w-[440px] rounded-2xl shadow-2xl'
         : bottomPlacement
         ? 'inset-x-0 bottom-0 mx-auto w-full max-h-[92dvh] max-w-[640px] rounded-t-2xl border-b-0'
-        : 'inset-y-0 right-0 w-[min(30rem,calc(100vw-3rem))] rounded-tl-2xl'} ${className ?? ''}`}
+        : 'inset-y-0 right-0 w-[min(30rem,calc(100vw-3rem))] rounded-tl-2xl window-titlebar-side-sheet'} ${className ?? ''}`}
       initial={reduced ? false : offscreen} animate={{ x: 0, y: 0, opacity: 1, scale: 1 }} exit={reduced ? { opacity: 0 } : offscreen}
       transition={reduced ? { duration: 0 } : spring}
       style={compact ? { height, bottom } : centered ? undefined : bottomPlacement ? { height: `min(82${vhUnit}, 740px)` } : undefined}>

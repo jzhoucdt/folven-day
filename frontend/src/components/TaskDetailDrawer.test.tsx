@@ -256,4 +256,14 @@ describe('docked task detail panel', () => {
     expect(headings.map((el) => el.tagName)).toEqual(['H2', 'H3', 'H3', 'H3']);
     expect(headings[0]?.textContent).toBe('任务详情');
   });
+
+  it('omits window-titlebar-safe-header on the docked top action bar', async () => {
+    await render(makeTask('a', '任务 A'));
+    const pin = container.querySelector<HTMLButtonElement>('button[aria-label="置顶"]');
+    expect(pin).toBeTruthy();
+    const actionBar = pin?.closest('div.border-b');
+    expect(actionBar).toBeTruthy();
+    expect(actionBar?.classList.contains('window-titlebar-safe-header')).toBe(false);
+    expect(aside()?.querySelector('.window-titlebar-safe-header')).toBeNull();
+  });
 });

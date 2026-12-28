@@ -105,6 +105,9 @@ describe('WindowControls', () => {
       height: 'var(--window-drag-height, 34px)', 'app-region': 'no-drag', '-webkit-app-region': 'no-drag',
     });
     expect(declarationsFor("[data-windows-titlebar='true'] .window-titlebar-safe-header")['padding-right']).toBe('calc(var(--window-controls-width) + 8px)');
+    expect(declarationsFor("body:has([data-windows-titlebar='true']) .window-titlebar-side-sheet")).toMatchObject({
+      top: 'var(--window-drag-height, 34px)',
+    });
     expect(chrome?.querySelectorAll('.window-controls button')).toHaveLength(3);
     expect(container.querySelector('[data-tauri-drag-region]')).toBeNull();
     expect(screen.getByRole('group', { name: '窗口控制' })).toBeDefined();
