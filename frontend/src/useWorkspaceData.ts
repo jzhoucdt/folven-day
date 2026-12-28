@@ -1,6 +1,6 @@
 import { t, useI18nStore } from './i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { apiClient, db, describeError, syncEngine, useEntities, useTaskEntities, useUserId } from './runtime';
+import { apiClient, describeError, getDb, getSyncEngine, useEntities, useTaskEntities, useUserId } from './runtime';
 import { currentDate, logTaskStatusActivity, nextSortOrder, tagLabel, taskDraft } from './features/tasks/taskData';
 import { emptyTaskRange, rescheduleTaskDay, timingPatch } from './features/tasks/taskTiming';
 import { createHabitViewIndex, createTaskViewIndex, dayKey, habitCheckin, habitView, priorities, recentDays, toTaskView } from './utils/viewData';
@@ -39,8 +39,8 @@ function mapRecordsSafely<TInput extends { id?: unknown }, TOutput>(
 export function useWorkspaceData(now: Date) {
   const userId = useUserId();
   const locale = useI18nStore((state) => state.locale);
-  const database = db;
-  const sync = syncEngine;
+  const database = getDb();
+  const sync = getSyncEngine();
   const workspace = apiClient.getWorkspaceKey();
   function upsertEntity<T extends SyncEntityType>(entityType: T, entityId: string, patch: Partial<SyncEntities[T]>) {
     return sync.enqueueMutation({ entityType, entityId, op: 'upsert', payload: { ...patch, userId } });
