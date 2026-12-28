@@ -228,10 +228,10 @@ export function useI18n() {
   return { preference, locale, isZh: locale === 'zh-CN', isEn: locale === 'en-US', setLanguage, t: translators[locale], intlLocale: locale };
 }
 
-export function initializeI18n(title: MessageKey = 'app.title'): () => void {
+export function initializeI18n(title: MessageKey | null = 'app.title'): () => void {
   const syncDocument = () => {
     document.documentElement.lang = getLocale() === 'zh-CN' ? 'zh-CN' : 'en';
-    document.title = t(title);
+    if (title !== null) document.title = t(title);
   };
   const updateSystemLanguage = () => {
     const state = useI18nStore.getState();
@@ -261,6 +261,8 @@ export function initializeI18n(title: MessageKey = 'app.title'): () => void {
   };
   updateSystemLanguage();
   syncDocument();
+  // The workspace supplies its own section title once it mounts.
+  if (title === null) document.title = t('app.title');
   const unsubscribe = useI18nStore.subscribe((state, previous) => {
     if (state.locale !== previous.locale || state.loadedVersion !== previous.loadedVersion) syncDocument();
   });

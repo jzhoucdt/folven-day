@@ -44,6 +44,8 @@ import type { CloudSyncRestriction } from './lib/serverActionError';
 import { useActiveAnnouncements } from './lib/useActiveAnnouncements';
 import { ReminderLayer } from './components/ReminderLayer';
 import { DesktopUpdatePill } from './components/DesktopUpdatePill';
+import { LiveAnnouncer, announce } from './components/LiveAnnouncer';
+import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useFlipList } from './lib/useFlipList';
 import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
@@ -68,6 +70,13 @@ const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ class
   { id: 'filters', labelKey: 'app.nav.filters', icon: Filter },
   { id: 'settings', labelKey: 'app.nav.settings', icon: Settings2 },
 ];
+const listTitleKeys = new Map<ListId, MessageKey>([
+  ['today', 'app.lists.today'],
+  ['next7', 'app.lists.next7'],
+  ['inbox', 'app.lists.inbox'],
+  ['filter', 'app.lists.filter'],
+  ['abandoned', 'app.lists.abandoned'],
+]);
 declare global { interface Window { __dailyosHandleBack?: () => boolean } }
 
 const getActiveTab = () => railItems.find(({ id }) => id === window.location.hash.slice(2).split('/')[0])?.id ?? resolveHome(readLocalNavPrefs() ?? defaultNavPrefs);
@@ -167,6 +176,17 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     : t(syncMode === 'cloud' ? 'sidebar.sync.cloud' : 'sidebar.sync.selfHosted');
   const railSyncStatus = connected ? sidebarStatus : t('sidebar.sync.localRail');
   const SyncIcon = connected ? Cloud : CloudOff;
+  const syncPhase = !connected ? 'local'
+    : syncStatus.conflicts ? `conflicts:${syncStatus.conflicts}`
+    : !syncStatus.online ? `offline:${syncStatus.pending}`
+    : syncStatus.pending || !data.tasksReady ? 'syncing' : 'synced';
+  const syncStateKey = `${syncMode}:${syncPhase}`;
+  const previousSyncState = useRef(syncStateKey);
+  useEffect(() => {
+    if (previousSyncState.current === syncStateKey) return;
+    previousSyncState.current = syncStateKey;
+    if (connected && !inDemoShell) announce(sidebarStatus);
+  }, [syncStateKey, sidebarStatus, connected, inDemoShell]);
   const announcements = useActiveAnnouncements();
   const [syncRestriction, setSyncRestriction] = useState<CloudSyncRestriction | null>(null);
   const [dismissedRestrictionAt, setDismissedRestrictionAt] = useState<string | null>(null);
@@ -476,6 +496,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     void updatePreferences({ tagOrder: order }).catch(report);
   };
   const activeTagLabel = activeList.startsWith('tag:') ? activeList.slice(4) : undefined;
+  const listTitleKey = listTitleKeys.get(activeList);
+  const sectionTitle = mobileMoreOpen ? t('app.nav.more')
+    : activeTab !== 'tasks' ? t(railItems.find((item) => item.id === activeTab)?.labelKey ?? 'app.nav.tasks')
+    : listTitleKey ? t(listTitleKey)
+    : activeTagLabel || activeFilter?.name || customLists.find((list) => list.id === activeList)?.name || t('app.nav.tasks');
+  useDocumentTitle(inDemoShell ? undefined : sectionTitle);
   const editingTag = data.tags.find(({ id }) => id === editingTagId);
   const requestDeleteTag = (id: string) => {
     const tag = tagItems.find((item) => item.id === id);
@@ -1163,6 +1189,7 @@ export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) 
     </div>}
   </>;
   const appContent = <>
+    <LiveAnnouncer />
     {content}
     {revoked && <div role="alert" className="fixed inset-x-4 top-4 z-[100] mx-auto max-w-xl rounded-xl border border-[color:var(--priority-high)] bg-[color:var(--surface)] px-4 py-3 text-sm text-[color:var(--priority-high)] shadow-lg">{t('auth.sessionRevoked')}</div>}
   </>;
