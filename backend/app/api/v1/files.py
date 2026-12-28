@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field, ValidationError
@@ -25,7 +25,13 @@ from app.core.config import Settings
 from app.db.models import Attachment, Task, User
 from app.db.session import get_session
 from app.schemas.common import ApiResponseModel
-from app.services.avatar_image import AVATAR_MAX_BYTES, sanitize_avatar
+from app.services.avatar_image import (
+    AVATAR_INPUT_MIME_TYPES,
+    AVATAR_MAX_BYTES,
+    AVATAR_OUTPUT_MIME,
+    sanitize_avatar,
+    sanitize_avatar_with_source,
+)
 from app.services.avatar_oss import (
     AVATAR_EXTENSIONS,
     avatar_cdn_url,
@@ -67,6 +73,18 @@ _AVATAR_TOO_LARGE = "Avatar exceeds the 5 MiB size limit"
 _FILE_PRESIGN_PURPOSE = "file_presign_upload"
 _AVATAR_PRESIGN_PURPOSE = "avatar_presign_upload"
 _UPLOAD_TOKEN_AUDIENCE = "dailyos-object-storage"
+_IMMUTABLE_PRIVATE_CACHE = "private, max-age=31536000, immutable"
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    target = etag.removeprefix("W/").strip()
+    for candidate in if_none_match.split(","):
+        token = candidate.strip()
+        if token == "*" or token.removeprefix("W/").strip() == target:
+            return True
+    return False
 
 
 class UploadPresignResponse(ApiResponseModel):
@@ -558,7 +576,7 @@ async def download_file(
         if url is None:
             raise HTTPException(502, "Avatar CDN unavailable")
         return RedirectResponse(
-            url, status_code=302, headers={"Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff"},
+            url, status_code=302, headers={"Cache-Control": _IMMUTABLE_PRIVATE_CACHE, "X-Content-Type-Options": "nosniff"},
         )
     parsed = parse_storage_path(attachment.storage_path)
     if parsed is not None:
@@ -570,6 +588,7 @@ async def download_file(
         cdn_url = remote_avatar_url(settings, attachment.storage_path, user.id, attachment.id) if is_avatar else None
         if cdn_url is not None:
             url = cdn_url
+            cache_control = _IMMUTABLE_PRIVATE_CACHE
         else:
             if not settings.files_storage_enabled:
                 raise HTTPException(502, "File storage unavailable")
@@ -581,16 +600,22 @@ async def download_file(
                 content_type=attachment.mime_type,
                 avatar=is_avatar,
             )
+            cache_control = "private, no-cache"
         return RedirectResponse(
-            url, status_code=302, headers={"Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff"},
+            url, status_code=302, headers={"Cache-Control": cache_control, "X-Content-Type-Options": "nosniff"},
         )
-    headers = {"Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff"}
+    headers = {"Cache-Control": _IMMUTABLE_PRIVATE_CACHE, "X-Content-Type-Options": "nosniff"}
+    etag = f'"{attachment.sha256}"' if attachment.sha256 else None
+    if etag is not None:
+        headers["ETag"] = etag
     extension = AVATAR_EXTENSIONS.get(attachment.mime_type)
     if extension and attachment.storage_path == _local_avatar_path(user.id, file_id, extension):
         headers["Content-Disposition"] = avatar_disposition(attachment.mime_type)
     path = _safe_storage_path(settings.files_root, attachment.storage_path)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
+    if etag is not None and _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
     return FileResponse(
         path, media_type=attachment.mime_type,
         filename=None if "Content-Disposition" in headers else attachment.filename,
@@ -609,7 +634,7 @@ async def presign_avatar_upload(
     settings: Settings = Depends(_avatar_storage_settings),
 ):
     mime_type = body.mime_type.split(";", 1)[0].strip().lower()
-    if mime_type not in AVATAR_EXTENSIONS:
+    if mime_type not in AVATAR_INPUT_MIME_TYPES:
         raise HTTPException(status_code=400, detail="Avatar must be a valid PNG, JPEG, or WebP image")
     if body.size_bytes > AVATAR_MAX_BYTES:
         raise HTTPException(413, _AVATAR_TOO_LARGE)
@@ -619,13 +644,13 @@ async def presign_avatar_upload(
 
     file_id = uuid4()
     if settings.avatar_oss_enabled:
-        object_key = avatar_object_key(settings, user.id, file_id, mime_type)
+        object_key = avatar_object_key(settings, user.id, file_id, AVATAR_OUTPUT_MIME)
         storage_path = f"oss:{object_key}"
         upload_url = presign_avatar_url(settings, "PUT", upload_staging_key(user.id, file_id), mime_type)
         headers = {"Content-Type": mime_type}
         expires_in = settings.files_storage_presign_ttl_seconds
     else:
-        object_key = storage_avatar_object_key(settings, user.id, file_id, mime_type)
+        object_key = storage_avatar_object_key(settings, user.id, file_id, AVATAR_OUTPUT_MIME)
         storage_path = encode_storage_path(settings.files_storage_provider, object_key)
         presigned = presign_put_url(
             settings, upload_staging_key(user.id, file_id), content_type=mime_type,
@@ -640,7 +665,7 @@ async def presign_avatar_upload(
             "sub": str(user.id),
             "file_id": str(file_id),
             "storage_path": storage_path,
-            "filename": f"avatar.{AVATAR_EXTENSIONS[mime_type]}",
+            "filename": f"avatar.{AVATAR_EXTENSIONS[AVATAR_OUTPUT_MIME]}",
             "mime_type": mime_type,
             "size_bytes": body.size_bytes,
             "sha256": body.sha256.lower() if body.sha256 else "",
@@ -661,7 +686,7 @@ async def presign_avatar_upload(
 async def confirm_avatar_upload(body: AvatarConfirmRequest, user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session), settings: Settings = Depends(_avatar_storage_settings)):
     claims = _decode_upload_token(settings, body.upload_token, _AVATAR_PRESIGN_PURPOSE, user.id)
-    if claims.mime_type not in AVATAR_EXTENSIONS:
+    if claims.mime_type not in AVATAR_INPUT_MIME_TYPES:
         raise HTTPException(400, "Avatar must be a valid PNG, JPEG, or WebP image")
     parsed = parse_storage_path(claims.storage_path)
     use_avatar_oss = claims.storage_path.startswith("oss:")
@@ -687,13 +712,12 @@ async def confirm_avatar_upload(body: AvatarConfirmRequest, user: User = Depends
         head = object_head(await head_avatar_object(settings, stage_key)) if use_avatar_oss else await head_storage_object(settings, stage_key)
         if not head.exists:
             raise HTTPException(400, "Uploaded object not found in storage")
-        max_bytes = min(AVATAR_MAX_BYTES, settings.max_upload_bytes or AVATAR_MAX_BYTES)
+        max_bytes = min(AVATAR_MAX_BYTES, settings.max_upload_bytes) if settings.max_upload_bytes is not None else AVATAR_MAX_BYTES
         _check_uploaded_metadata(head, claims, max_bytes, _AVATAR_TOO_LARGE)
         url = presign_avatar_url(settings, "GET", stage_key) if use_avatar_oss else presign_get_url(settings, stage_key)
         raw = await read_staged_avatar(url, claims.size_bytes)
-        from app.services.avatar_image import sanitize_avatar
-        clean, clean_mime = await run_in_threadpool(sanitize_avatar, raw)
-        if clean_mime != claims.mime_type or not head.etag:
+        clean, clean_mime, source_mime = await run_in_threadpool(sanitize_avatar_with_source, raw)
+        if source_mime != claims.mime_type or not head.etag:
             raise HTTPException(400, "Uploaded avatar metadata is invalid")
         if claims.sha256 and hashlib.sha256(raw).hexdigest() != claims.sha256:
             raise HTTPException(400, "Upload checksum does not match the request")
@@ -712,7 +736,7 @@ async def confirm_avatar_upload(body: AvatarConfirmRequest, user: User = Depends
     file_id = claims.file_id
     avatar_url = remote_avatar_url(settings, storage_path, user.id, file_id)
     attachment = Attachment(id=file_id, user_id=user.id, task_id=None,
-        filename=f"avatar.{AVATAR_EXTENSIONS[claims.mime_type]}", mime_type=claims.mime_type,
+        filename=f"avatar.{AVATAR_EXTENSIONS[clean_mime]}", mime_type=clean_mime,
         size_bytes=len(clean), sha256=hashlib.sha256(clean).hexdigest(), storage_path=storage_path)
     old_path: str | None = None
     old_avatar_id: UUID | None = None
