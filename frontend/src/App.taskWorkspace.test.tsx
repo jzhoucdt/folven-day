@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { resetLiveAnnouncer } from './components/LiveAnnouncer';
 import { currentDate } from './features/tasks/taskData';
 import { useI18nStore, type ResolvedLocale } from './i18n';
 import { detectUpdatePlatform } from './lib/appUpdater';
@@ -22,13 +23,13 @@ vi.mock('./runtime', () => ({
     resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
     subscribeSession: () => () => undefined,
   },
-  db: {
+  getDb: () => ({
     outbox: { toArray: async () => [] },
     taskAttachmentUploads: { where: () => ({ equals: () => ({ sortBy: async () => [] }) }) },
-  },
+  }),
   refreshProfile: async () => undefined,
   startNativeWorkspace: () => () => undefined,
-  syncEngine: { subscribeEvents: () => () => undefined },
+  getSyncEngine: () => ({ subscribeEvents: () => () => undefined }),
   syncPendingPreferences: async () => undefined,
   useEntities: (type: string) => type === 'task' ? fixtures.tasks.slice() : [],
   usePreferences: () => ({}),
@@ -82,6 +83,7 @@ const drawerQuery = () => screen.queryByRole('dialog', { name: detailName });
 
 afterEach(() => {
   cleanup();
+  resetLiveAnnouncer();
   fixtures.workspaceKey = 'layout-workspace';
   fixtures.syncMode = 'cloud';
   fixtures.tasksReady = true;
@@ -90,6 +92,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   window.history.replaceState(null, '', window.location.pathname);
+});
+
+it('sets the localized document title across task lists and top-level views', async () => {
+  await renderWorkspace('tasks', 1280, 'en-US', []);
+  expect(document.title).toBe('Today — Folven Day');
+
+  const sidebar = screen.getByRole('complementary', { name: 'Task list navigation' });
+  fireEvent.click(within(sidebar).getByRole('button', { name: /^Inbox/ }));
+  expect(document.title).toBe('Inbox — Folven Day');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Habits' }));
+  await waitFor(() => expect(document.title).toBe('Habits — Folven Day'));
+
+  act(() => useI18nStore.getState().setLanguage('zh-CN'));
+  await waitFor(() => expect(document.title).toBe('习惯打卡 — 行板 · Folven Day'));
+});
+
+it('announces a cloud sync transition in the polite region', async () => {
+  fixtures.tasksReady = false;
+  const view = await renderWorkspace('tasks', 1280, 'en-US', []);
+  const announcer = document.querySelector('[data-live-announcer] [role="status"]');
+  expect(announcer?.textContent).toBe('');
+
+  fixtures.tasksReady = true;
+  view.rerender(<App />);
+  await waitFor(() => expect(announcer?.textContent).toBe('Folven Cloud synced · MCP ready'));
 });
 
 const localWelcome = '欢迎。数据始终归你，默认留在本地。先设一条任务，或者记点什么——随你。';
@@ -398,4 +426,34 @@ it('returns to the previous tab when mobile Settings is opened from the drawer',
   await screen.findByRole('button', { name: 'Open navigation menu' });
   expect(window.location.hash).toBe('#/filters');
   expect(screen.queryByRole('dialog', { name: 'Navigation menu' })).toBeNull();
+});
+
+it.each([
+  {
+    locale: 'en-US',
+    openProfile: 'Open profile settings',
+    resetAvatar: 'Restore default avatar',
+    displayName: 'Display name / username',
+    save: 'Save',
+  },
+  {
+    locale: 'zh-CN',
+    openProfile: '打开个人资料设置',
+    resetAvatar: '恢复默认头像',
+    displayName: '称呼 / 用户名',
+    save: '保存',
+  },
+] as const)('names the profile popover controls in $locale', async ({ locale, openProfile, resetAvatar, displayName, save }) => {
+  const avatarKey = 'dailyos-avatar:layout-user';
+  localStorage.setItem(avatarKey, 'data:image/png;base64,iVBORw0KGgo=');
+  try {
+    await renderWorkspace('tasks', 1280, locale);
+
+    fireEvent.click(screen.getByRole('button', { name: openProfile }));
+    expect(screen.getByRole('button', { name: resetAvatar })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: displayName })).toBe(screen.getByLabelText(displayName));
+    expect(screen.getByRole('button', { name: save }).getAttribute('type')).toBe('submit');
+  } finally {
+    localStorage.removeItem(avatarKey);
+  }
 });

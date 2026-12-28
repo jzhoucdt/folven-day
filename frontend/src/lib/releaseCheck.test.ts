@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkLatestReleaseFromHosts, GITEE_LATEST_API, GITHUB_LATEST_API, RELEASE_CACHE_KEY, RELEASE_CACHE_TTL_MS } from './releaseCheck';
+import { checkLatestReleaseFromHosts, CN_MIRROR_LATEST_API, CN_MIRROR_RELEASES_PAGE, GITHUB_LATEST_API, RELEASE_CACHE_KEY, RELEASE_CACHE_TTL_MS } from './releaseCheck';
 
 const json = (body: unknown, ok = true) => ({ ok, json: async () => body }) as Response;
 const github = { tag_name: 'v0.1.11', html_url: 'https://github.com/jzhoucdt/folven-day/releases/tag/v0.1.11', body: 'notes' };
-const gitee = { tag_name: 'v0.1.11', body: 'gitee notes' };
+const mirror = { version: '1.0.3', notes: 'mirror notes', platforms: {} };
 
 function router(handlers: Record<string, () => Promise<Response>>) {
   return vi.fn(async (input: RequestInfo | URL) => {
@@ -28,10 +28,10 @@ describe('checkLatestReleaseFromHosts', () => {
     ['non-200', async () => json({}, false)],
     ['network error', async () => { throw new Error('blocked'); }],
     ['malformed body', async () => json({ nope: true })],
-  ])('falls back to Gitee when GitHub returns %s', async (_name, failing) => {
-    const fetcher = router({ [GITHUB_LATEST_API]: failing, [GITEE_LATEST_API]: async () => json(gitee) });
+  ])('falls back to the China mirror when GitHub returns %s', async (_name, failing) => {
+    const fetcher = router({ [GITHUB_LATEST_API]: failing, [CN_MIRROR_LATEST_API]: async () => json(mirror) });
     const { release } = await checkLatestReleaseFromHosts({ fetcher });
-    expect(release).toMatchObject({ version: '0.1.11', source: 'gitee', url: 'https://gitee.com/jzhoucdt/DailyOS/releases/tag/v0.1.11' });
+    expect(release).toMatchObject({ version: mirror.version, source: 'mirror', url: CN_MIRROR_RELEASES_PAGE, notes: mirror.notes });
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
@@ -40,14 +40,14 @@ describe('checkLatestReleaseFromHosts', () => {
       if (String(input) === GITHUB_LATEST_API) {
         return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
       }
-      return json(gitee);
+      return json(mirror);
     }) as unknown as typeof globalThis.fetch;
     const { release } = await checkLatestReleaseFromHosts({ fetcher, timeoutMs: 20 });
-    expect(release?.source).toBe('gitee');
+    expect(release?.source).toBe('mirror');
   });
 
   it('stays silent (null, no throw, no cache) when both sources fail', async () => {
-    const fetcher = router({ [GITHUB_LATEST_API]: async () => { throw new Error('offline'); }, [GITEE_LATEST_API]: async () => json({}, false) });
+    const fetcher = router({ [GITHUB_LATEST_API]: async () => { throw new Error('offline'); }, [CN_MIRROR_LATEST_API]: async () => json({}, false) });
     await expect(checkLatestReleaseFromHosts({ fetcher })).resolves.toEqual({ release: null, fromCache: false });
     expect(localStorage.getItem(RELEASE_CACHE_KEY)).toBeNull();
   });
@@ -60,6 +60,18 @@ describe('checkLatestReleaseFromHosts', () => {
     expect(fromCache).toBe(true);
     expect(release?.version).toBe('0.1.11');
     expect(second).not.toHaveBeenCalled();
+  });
+
+  it('refreshes a fresh cache entry from a retired source', async () => {
+    localStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify({
+      release: { version: '0.1.10', source: 'retired-source', url: '', notes: '' },
+      checkedAt: 1_000,
+    }));
+    const fetcher = router({ [GITHUB_LATEST_API]: async () => json(github) });
+    const { release, fromCache } = await checkLatestReleaseFromHosts({ fetcher, now: () => 2_000 });
+    expect(fromCache).toBe(false);
+    expect(release).toMatchObject({ version: '0.1.11', source: 'github' });
+    expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it('refetches once the cache is 24h old', async () => {

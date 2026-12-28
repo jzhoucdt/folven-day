@@ -6,7 +6,8 @@ import * as bridge from '../src/native/tauriBridge';
 if (bridge.isTauri()) bridge.setTauriDesktopWindow(getCurrentWindow());
 
 async function mountDesktop() {
-  await import('../src/main');
+  const { appReady } = await import('../src/main');
+  await appReady;
 
   const { getLocale, useI18nStore } = await import('../src/i18n');
   const syncLocale = () => { void bridge.setDesktopLocale(getLocale()).catch(() => undefined); };

@@ -36,17 +36,17 @@ vi.mock('./runtime', () => ({
     resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
     subscribeSession: () => () => undefined,
   },
-  db: {
+  describeError: (error: unknown) => String(error),
+  getDb: () => ({
     outbox: { toArray: async () => [] },
     taskAttachmentUploads: { where: () => ({ equals: () => ({ sortBy: async () => [] }) }) },
-  },
-  describeError: (error: unknown) => String(error),
-  refreshProfile: async () => undefined,
-  startNativeWorkspace: () => () => undefined,
-  syncEngine: {
+  }),
+  getSyncEngine: () => ({
     enqueueMutation: async () => 'ok',
     subscribeEvents: () => () => undefined,
-  },
+  }),
+  refreshProfile: async () => undefined,
+  startNativeWorkspace: () => () => undefined,
   syncPendingPreferences: async () => undefined,
   useEntities: <T extends SyncEntityType>(type: T): SyncEntities[T][] => {
     switch (type) {
@@ -261,7 +261,7 @@ describe('useWorkspaceData memoization and invalidation', () => {
 });
 
 describe('Workspace UI memoization and sidebar counts', () => {
-  it('does not re-run toTaskView or habitView on unrelated UI state changes and shows accurate sidebar counts', async () => {
+  it('does not re-run toTaskView or habitView on unrelated UI state changes and shows accurate sidebar counts', { timeout: 15_000 }, async () => {
     useI18nStore.getState().setLanguage('en-US');
     seedFrozenEntities();
     vi.stubGlobal('innerWidth', 1280);

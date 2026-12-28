@@ -2,14 +2,18 @@ import hashlib
 import re
 import shutil
 from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import httpx
+import jwt
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, RedirectResponse
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers, UploadFile as MultipartUploadFile
@@ -20,6 +24,7 @@ from app.api.v1.preferences import avatar_storage_path, commit_profile
 from app.core.config import Settings
 from app.db.models import Attachment, Task, User
 from app.db.session import get_session
+from app.schemas.common import ApiResponseModel
 from app.services.avatar_image import AVATAR_MAX_BYTES, sanitize_avatar
 from app.services.avatar_oss import (
     AVATAR_EXTENSIONS,
@@ -27,7 +32,29 @@ from app.services.avatar_oss import (
     avatar_disposition,
     avatar_object_key,
     delete_avatar_object,
+    head_avatar_object,
+    presign_avatar_url,
     upload_avatar_object,
+)
+from app.services.object_storage import (
+    MAX_DIRECT_ATTACHMENT_BYTES,
+    ObjectHead,
+    attachment_object_key,
+    copy_uploaded_attachment,
+    delete_storage_object,
+    encode_storage_path,
+    head_storage_object,
+    is_remote_avatar_path,
+    object_head,
+    parse_storage_path,
+    presign_get_url,
+    presign_put_url,
+    read_staged_avatar,
+    remote_avatar_url,
+    storage_avatar_object_key,
+    upload_storage_object,
+    upload_staging_key,
+    validate_attachment_metadata,
 )
 from app.services.sync_engine import acquire_user_sync_lock, commit_entity
 
@@ -37,6 +64,179 @@ _CHUNK_SIZE = 1024 * 1024
 _UPLOAD_MULTIPART_OVERHEAD_BYTES = 64 * 1024
 _AVATAR_BODY_MAX_BYTES = AVATAR_MAX_BYTES + _UPLOAD_MULTIPART_OVERHEAD_BYTES
 _AVATAR_TOO_LARGE = "Avatar exceeds the 5 MiB size limit"
+_FILE_PRESIGN_PURPOSE = "file_presign_upload"
+_AVATAR_PRESIGN_PURPOSE = "avatar_presign_upload"
+_UPLOAD_TOKEN_AUDIENCE = "dailyos-object-storage"
+
+
+class UploadPresignResponse(ApiResponseModel):
+    file_id: str
+    upload_url: str
+    method: Literal["PUT"]
+    headers: dict[str, str]
+    expires_in: int
+    upload_token: str
+
+
+class AttachmentUploadResponse(ApiResponseModel):
+    id: str
+    filename: str
+    mime_type: str
+    size_bytes: int
+    sha256: str
+
+
+class AvatarUploadResponse(ApiResponseModel):
+    avatar_file_id: str
+    avatar_url: str | None = None
+
+
+class AttachmentPresignRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    mime_type: str = Field(default="application/octet-stream", max_length=255)
+    size_bytes: int = Field(ge=0)
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
+    task_id: UUID | None = None
+
+
+class AttachmentConfirmRequest(BaseModel):
+    upload_token: str = Field(min_length=1)
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
+
+
+class AvatarPresignRequest(BaseModel):
+    mime_type: str = Field(min_length=1, max_length=64)
+    size_bytes: int = Field(ge=1)
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
+
+
+class AvatarConfirmRequest(BaseModel):
+    upload_token: str = Field(min_length=1)
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
+
+
+class UploadClaims(BaseModel):
+    file_id: UUID
+    storage_path: str
+    filename: str
+    mime_type: str
+    size_bytes: int = Field(ge=0)
+    sha256: str = ""
+    task_id: UUID | None = None
+
+
+def _file_storage_settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    if not settings.files_storage_enabled:
+        raise HTTPException(501, "Direct object storage upload is not configured")
+    return settings
+
+
+def _avatar_storage_settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    if not (settings.avatar_oss_enabled or settings.files_storage_enabled):
+        raise HTTPException(501, "Direct object storage upload is not configured")
+    return settings
+
+
+def _encode_upload_token(settings: Settings, payload: dict[str, Any], ttl_seconds: int) -> str:
+    now = datetime.now(UTC)
+    claims = {
+        **payload,
+        "aud": _UPLOAD_TOKEN_AUDIENCE,
+        "iat": now,
+        "exp": now + timedelta(seconds=ttl_seconds + 60),
+    }
+    return jwt.encode(claims, settings.jwt_secret.get_secret_value(), algorithm="HS256")
+
+
+def _decode_upload_token(settings: Settings, token: str, expected_purpose: str, user_id: UUID) -> UploadClaims:
+    try:
+        claims = jwt.decode(
+            token, settings.jwt_secret.get_secret_value(), algorithms=["HS256"], audience=_UPLOAD_TOKEN_AUDIENCE,
+            options={"require": ["exp", "iat", "sub", "purpose"]},
+        )
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=400, detail="Invalid or expired upload token") from None
+    if claims.get("purpose") != expected_purpose:
+        raise HTTPException(status_code=400, detail="Invalid upload token purpose")
+    if claims.get("sub") != str(user_id):
+        raise HTTPException(status_code=403, detail="Upload token does not belong to current user")
+    try:
+        return UploadClaims.model_validate(claims)
+    except ValidationError:
+        raise HTTPException(400, "Malformed upload token") from None
+
+
+def _expected_upload_hash(claims: UploadClaims, confirmed_hash: str | None) -> str:
+    if claims.sha256 and confirmed_hash and claims.sha256 != confirmed_hash.lower():
+        raise HTTPException(400, "Upload checksum does not match the request")
+    return claims.sha256 or (confirmed_hash or "").lower()
+
+
+def _check_uploaded_metadata(head: ObjectHead, claims: UploadClaims, max_bytes: int, too_large: str) -> None:
+    if head.content_length is not None and head.content_length > max_bytes:
+        raise HTTPException(413, too_large)
+    if head.content_length != claims.size_bytes:
+        raise HTTPException(400, "Uploaded object size does not match the request")
+    if head.content_type != claims.mime_type:
+        raise HTTPException(400, "Uploaded object MIME type does not match the request")
+
+
+async def _existing_upload(session: AsyncSession, user_id: UUID, claims: UploadClaims) -> Attachment | None:
+    existing = await session.get(Attachment, claims.file_id)
+    if existing is not None and (
+        existing.user_id != user_id or existing.storage_path != claims.storage_path or existing.deleted_at is not None
+    ):
+        raise HTTPException(409, "Upload was already used")
+    return existing
+
+
+async def _verify_task_ownership(session: AsyncSession, user_id: UUID, task_id: UUID | None) -> None:
+    if task_id is None:
+        return
+    task = await session.scalar(
+        select(Task.id).where(
+            Task.id == task_id,
+            Task.user_id == user_id,
+            Task.deleted_at.is_(None),
+        )
+    )
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+
+async def _check_user_storage_limit(
+    session: AsyncSession, settings: Settings, user_id: UUID, additional_bytes: int,
+) -> None:
+    max_user_storage_bytes = settings.max_user_storage_bytes
+    if max_user_storage_bytes is None:
+        return
+    stored_bytes = await session.scalar(select(func.coalesce(func.sum(Attachment.size_bytes), 0)).where(
+        Attachment.user_id == user_id, Attachment.deleted_at.is_(None),
+    )) or 0
+    if stored_bytes + additional_bytes > max_user_storage_bytes:
+        raise HTTPException(413, "User attachment storage limit exceeded")
+
+
+async def _delete_stored_object(settings: Settings, storage_path: str) -> None:
+    if storage_path.startswith("oss:"):
+        await delete_avatar_object(settings, storage_path.removeprefix("oss:"))
+        return
+    parsed = parse_storage_path(storage_path)
+    if parsed is not None:
+        provider, object_key = parsed
+        await delete_storage_object(settings, object_key, provider=provider)
+        return
+    await _remove_file(settings, storage_path)
+
+
+async def _discard_stage(settings: Settings, key: str, *, avatar_oss: bool = False) -> None:
+    with suppress(httpx.HTTPError, OSError, HTTPException):
+        if avatar_oss:
+            await delete_avatar_object(settings, key)
+        else:
+            await delete_storage_object(settings, key)
 
 
 class _AvatarTooLarge(MultiPartException):
@@ -124,16 +324,7 @@ async def _save_upload(
     request: Request, file: UploadFile, user: User, session: AsyncSession, task_id: UUID | None,
     *, avatar: bool = False,
 ):
-    if task_id is not None:
-        task = await session.scalar(
-            select(Task.id).where(
-                Task.id == task_id,
-                Task.user_id == user.id,
-                Task.deleted_at.is_(None),
-            )
-        )
-        if task is None:
-            raise HTTPException(status_code=404, detail="Task not found")
+    await _verify_task_ownership(session, user.id, task_id)
     digest = hashlib.sha256()
     size = 0
     async for chunk in _chunks(file):
@@ -147,13 +338,7 @@ async def _save_upload(
     settings: Settings = request.app.state.settings
     # Keep accounting and persistence in the same per-user write transaction.
     await acquire_user_sync_lock(session, user.id)
-    max_user_storage_bytes = settings.max_user_storage_bytes
-    if max_user_storage_bytes is not None:
-        stored_bytes = await session.scalar(select(func.coalesce(func.sum(Attachment.size_bytes), 0)).where(
-            Attachment.user_id == user.id, Attachment.deleted_at.is_(None),
-        )) or 0
-        if stored_bytes + size > max_user_storage_bytes:
-            raise HTTPException(413, "User attachment storage limit exceeded")
+    await _check_user_storage_limit(session, settings, user.id, size)
     content_type = file.content_type or "application/octet-stream"
     file_id = uuid4()
     if avatar and settings.avatar_oss_enabled:
@@ -165,6 +350,23 @@ async def _save_upload(
         return Attachment(
             id=file_id, user_id=user.id, task_id=None, filename=original, mime_type=content_type,
             size_bytes=size, sha256=digest.hexdigest(), storage_path=f"oss:{object_key}",
+        )
+    if settings.files_storage_enabled:
+        if avatar:
+            object_key = storage_avatar_object_key(settings, user.id, file_id, content_type)
+        else:
+            object_key = attachment_object_key(settings, user.id, file_id, original)
+        try:
+            await upload_storage_object(
+                settings, object_key, _chunks(file), content_type, size,
+                filename=original, avatar=avatar,
+            )
+        except (httpx.HTTPError, OSError):
+            raise HTTPException(502, "File storage unavailable") from None
+        return Attachment(
+            id=file_id, user_id=user.id, task_id=None if avatar else task_id, filename=original,
+            mime_type=content_type, size_bytes=size, sha256=digest.hexdigest(),
+            storage_path=encode_storage_path(settings.files_storage_provider, object_key),
         )
     if avatar:
         relative = _local_avatar_path(user.id, file_id, AVATAR_EXTENSIONS[content_type])
@@ -200,7 +402,116 @@ def _attachment_json(attachment: Attachment) -> dict:
     }
 
 
-@router.post("/upload")
+@router.post("/presign", response_model=UploadPresignResponse)
+async def presign_file_upload(
+    body: AttachmentPresignRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(_file_storage_settings),
+):
+    await _verify_task_ownership(session, user.id, body.task_id)
+    filename, mime_type = validate_attachment_metadata(body.filename, body.mime_type)
+    if settings.max_upload_bytes is not None and body.size_bytes > settings.max_upload_bytes:
+        raise HTTPException(413, "Upload exceeds the configured per-file size limit")
+    if body.size_bytes > MAX_DIRECT_ATTACHMENT_BYTES:
+        raise HTTPException(413, "Upload exceeds the direct transfer size limit")
+    await _check_user_storage_limit(session, settings, user.id, body.size_bytes)
+
+    file_id = uuid4()
+    object_key = attachment_object_key(settings, user.id, file_id, filename)
+    storage_path = encode_storage_path(settings.files_storage_provider, object_key)
+    presigned = presign_put_url(
+        settings, upload_staging_key(user.id, file_id), content_type=mime_type,
+        size=body.size_bytes, filename=filename,
+    )
+    upload_token = _encode_upload_token(
+        settings,
+        {
+            "purpose": _FILE_PRESIGN_PURPOSE,
+            "sub": str(user.id),
+            "file_id": str(file_id),
+            "storage_path": storage_path,
+            "filename": filename,
+            "mime_type": mime_type,
+            "size_bytes": body.size_bytes,
+            "sha256": body.sha256.lower() if body.sha256 else "",
+            "task_id": str(body.task_id) if body.task_id is not None else None,
+        },
+        presigned.expires_in,
+    )
+    return {
+        "file_id": str(file_id),
+        "upload_url": presigned.url,
+        "method": "PUT",
+        "headers": presigned.headers,
+        "expires_in": presigned.expires_in,
+        "upload_token": upload_token,
+    }
+
+
+@router.post("/confirm", response_model=AttachmentUploadResponse)
+async def confirm_file_upload(
+    body: AttachmentConfirmRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(_file_storage_settings),
+):
+    claims = _decode_upload_token(settings, body.upload_token, _FILE_PRESIGN_PURPOSE, user.id)
+    parsed = parse_storage_path(claims.storage_path)
+    if parsed is None or parsed[0] != settings.files_storage_provider:
+        raise HTTPException(status_code=400, detail="Invalid upload storage target")
+    _, final_key = parsed
+    stage_key = upload_staging_key(user.id, claims.file_id)
+    await acquire_user_sync_lock(session, user.id)
+    existing = await _existing_upload(session, user.id, claims)
+    if existing is not None:
+        return _attachment_json(existing)
+    await _verify_task_ownership(session, user.id, claims.task_id)
+    sha256_value = _expected_upload_hash(claims, body.sha256)
+    try:
+        head = await head_storage_object(settings, stage_key)
+    except (httpx.HTTPError, OSError):
+        raise HTTPException(502, "File storage unavailable") from None
+    if not head.exists:
+        raise HTTPException(400, "Uploaded object not found in storage")
+
+    max_bytes = min(settings.max_upload_bytes, MAX_DIRECT_ATTACHMENT_BYTES) if settings.max_upload_bytes is not None else MAX_DIRECT_ATTACHMENT_BYTES
+    try:
+        _check_uploaded_metadata(head, claims, max_bytes, "Upload exceeds the configured per-file size limit")
+        await _check_user_storage_limit(session, settings, user.id, claims.size_bytes)
+    except HTTPException:
+        await _discard_stage(settings, stage_key)
+        raise
+    if not head.etag:
+        raise HTTPException(502, "Missing uploaded object ETag")
+    try:
+        await copy_uploaded_attachment(settings, stage_key, final_key, head.etag, claims.filename, claims.mime_type)
+    except (httpx.HTTPError, OSError):
+        raise HTTPException(502, "File storage unavailable") from None
+
+    attachment = Attachment(
+        id=claims.file_id,
+        user_id=user.id,
+        task_id=claims.task_id,
+        filename=claims.filename,
+        mime_type=claims.mime_type,
+        size_bytes=claims.size_bytes,
+        sha256=sha256_value,
+        storage_path=claims.storage_path,
+    )
+    try:
+        session.add(attachment)
+        await commit_entity(session, attachment)
+    except Exception:
+        if session.in_transaction():
+            with suppress(httpx.HTTPError, OSError, HTTPException):
+                await delete_storage_object(settings, final_key)
+        raise
+    await _discard_stage(settings, stage_key)
+    return _attachment_json(attachment)
+
+
+@router.post("/upload", response_model=AttachmentUploadResponse)
 async def upload_file(
     request: Request,
     file: UploadFile = File(...),
@@ -222,8 +533,9 @@ async def upload_file(
         session.add(attachment)
         await commit_entity(session, attachment)
     except Exception:
-        with suppress(OSError):
-            await _remove_file(request.app.state.settings, attachment.storage_path)
+        if session.in_transaction():
+            with suppress(httpx.HTTPError, OSError, HTTPException):
+                await _delete_stored_object(request.app.state.settings, attachment.storage_path)
         raise
     return _attachment_json(attachment)
 
@@ -248,6 +560,30 @@ async def download_file(
         return RedirectResponse(
             url, status_code=302, headers={"Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff"},
         )
+    parsed = parse_storage_path(attachment.storage_path)
+    if parsed is not None:
+        provider, object_key = parsed
+        is_avatar = (
+            user.avatar_file_id == attachment.id and attachment.mime_type in AVATAR_EXTENSIONS
+            and is_remote_avatar_path(attachment.storage_path, user.id, attachment.id)
+        )
+        cdn_url = remote_avatar_url(settings, attachment.storage_path, user.id, attachment.id) if is_avatar else None
+        if cdn_url is not None:
+            url = cdn_url
+        else:
+            if not settings.files_storage_enabled:
+                raise HTTPException(502, "File storage unavailable")
+            url = presign_get_url(
+                settings,
+                object_key,
+                provider=provider,
+                filename=attachment.filename,
+                content_type=attachment.mime_type,
+                avatar=is_avatar,
+            )
+        return RedirectResponse(
+            url, status_code=302, headers={"Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff"},
+        )
     headers = {"Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff"}
     extension = AVATAR_EXTENSIONS.get(attachment.mime_type)
     if extension and attachment.storage_path == _local_avatar_path(user.id, file_id, extension):
@@ -265,6 +601,145 @@ async def download_file(
 avatar_router = APIRouter(prefix="/me", tags=["profile"])
 
 
+@avatar_router.post("/avatar/presign", response_model=UploadPresignResponse)
+async def presign_avatar_upload(
+    body: AvatarPresignRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(_avatar_storage_settings),
+):
+    mime_type = body.mime_type.split(";", 1)[0].strip().lower()
+    if mime_type not in AVATAR_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Avatar must be a valid PNG, JPEG, or WebP image")
+    if body.size_bytes > AVATAR_MAX_BYTES:
+        raise HTTPException(413, _AVATAR_TOO_LARGE)
+    if settings.max_upload_bytes is not None and body.size_bytes > settings.max_upload_bytes:
+        raise HTTPException(413, "Upload exceeds the configured per-file size limit")
+    await _check_user_storage_limit(session, settings, user.id, body.size_bytes)
+
+    file_id = uuid4()
+    if settings.avatar_oss_enabled:
+        object_key = avatar_object_key(settings, user.id, file_id, mime_type)
+        storage_path = f"oss:{object_key}"
+        upload_url = presign_avatar_url(settings, "PUT", upload_staging_key(user.id, file_id), mime_type)
+        headers = {"Content-Type": mime_type}
+        expires_in = settings.files_storage_presign_ttl_seconds
+    else:
+        object_key = storage_avatar_object_key(settings, user.id, file_id, mime_type)
+        storage_path = encode_storage_path(settings.files_storage_provider, object_key)
+        presigned = presign_put_url(
+            settings, upload_staging_key(user.id, file_id), content_type=mime_type,
+            size=body.size_bytes, avatar=True,
+        )
+        upload_url, headers, expires_in = presigned.url, presigned.headers, presigned.expires_in
+
+    upload_token = _encode_upload_token(
+        settings,
+        {
+            "purpose": _AVATAR_PRESIGN_PURPOSE,
+            "sub": str(user.id),
+            "file_id": str(file_id),
+            "storage_path": storage_path,
+            "filename": f"avatar.{AVATAR_EXTENSIONS[mime_type]}",
+            "mime_type": mime_type,
+            "size_bytes": body.size_bytes,
+            "sha256": body.sha256.lower() if body.sha256 else "",
+        },
+        expires_in,
+    )
+    return {
+        "file_id": str(file_id),
+        "upload_url": upload_url,
+        "method": "PUT",
+        "headers": headers,
+        "expires_in": expires_in,
+        "upload_token": upload_token,
+    }
+
+
+@avatar_router.post("/avatar/confirm", response_model=AvatarUploadResponse, response_model_exclude_unset=True)
+async def confirm_avatar_upload(body: AvatarConfirmRequest, user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session), settings: Settings = Depends(_avatar_storage_settings)):
+    claims = _decode_upload_token(settings, body.upload_token, _AVATAR_PRESIGN_PURPOSE, user.id)
+    if claims.mime_type not in AVATAR_EXTENSIONS:
+        raise HTTPException(400, "Avatar must be a valid PNG, JPEG, or WebP image")
+    parsed = parse_storage_path(claims.storage_path)
+    use_avatar_oss = claims.storage_path.startswith("oss:")
+    if use_avatar_oss and settings.avatar_oss_enabled:
+        final_key = claims.storage_path.removeprefix("oss:")
+    elif parsed is not None and parsed[0] == settings.files_storage_provider:
+        final_key = parsed[1]
+    else:
+        raise HTTPException(400, "Invalid upload storage target")
+    await acquire_user_sync_lock(session, user.id)
+    existing = await _existing_upload(session, user.id, claims)
+    if existing is not None:
+        if user.avatar_file_id != existing.id:
+            raise HTTPException(409, "Avatar upload was already used")
+        result = {"avatar_file_id": str(existing.id)}
+        url = remote_avatar_url(settings, existing.storage_path, user.id, existing.id)
+        if url is not None:
+            result["avatar_url"] = url
+        return result
+    stage_key = upload_staging_key(user.id, claims.file_id)
+    _expected_upload_hash(claims, body.sha256)
+    try:
+        head = object_head(await head_avatar_object(settings, stage_key)) if use_avatar_oss else await head_storage_object(settings, stage_key)
+        if not head.exists:
+            raise HTTPException(400, "Uploaded object not found in storage")
+        max_bytes = min(AVATAR_MAX_BYTES, settings.max_upload_bytes or AVATAR_MAX_BYTES)
+        _check_uploaded_metadata(head, claims, max_bytes, _AVATAR_TOO_LARGE)
+        url = presign_avatar_url(settings, "GET", stage_key) if use_avatar_oss else presign_get_url(settings, stage_key)
+        raw = await read_staged_avatar(url, claims.size_bytes)
+        from app.services.avatar_image import sanitize_avatar
+        clean, clean_mime = await run_in_threadpool(sanitize_avatar, raw)
+        if clean_mime != claims.mime_type or not head.etag:
+            raise HTTPException(400, "Uploaded avatar metadata is invalid")
+        if claims.sha256 and hashlib.sha256(raw).hexdigest() != claims.sha256:
+            raise HTTPException(400, "Upload checksum does not match the request")
+        async def clean_chunks():
+            yield clean
+        if use_avatar_oss:
+            await upload_avatar_object(settings, final_key, clean_chunks(), clean_mime, len(clean))
+        else:
+            await upload_storage_object(settings, final_key, clean_chunks(), clean_mime, len(clean), avatar=True)
+    except HTTPException:
+        await _discard_stage(settings, stage_key, avatar_oss=use_avatar_oss)
+        raise
+    except (httpx.HTTPError, OSError):
+        raise HTTPException(502, "File storage unavailable") from None
+    storage_path = claims.storage_path
+    file_id = claims.file_id
+    avatar_url = remote_avatar_url(settings, storage_path, user.id, file_id)
+    attachment = Attachment(id=file_id, user_id=user.id, task_id=None,
+        filename=f"avatar.{AVATAR_EXTENSIONS[claims.mime_type]}", mime_type=claims.mime_type,
+        size_bytes=len(clean), sha256=hashlib.sha256(clean).hexdigest(), storage_path=storage_path)
+    old_path: str | None = None
+    old_avatar_id: UUID | None = None
+    try:
+        await _check_user_storage_limit(session, settings, user.id, len(clean))
+        await session.refresh(user)
+        old_avatar_id = user.avatar_file_id
+        old_path = await avatar_storage_path(session, user)
+        session.add(attachment)
+        await session.flush()
+        user.avatar_file_id = attachment.id
+        user.version += 1
+        await commit_profile(session, user, avatar_url=avatar_url)
+    except Exception:
+        if session.in_transaction():
+            with suppress(Exception):
+                await _delete_stored_object(settings, storage_path)
+        raise
+    await _discard_stage(settings, stage_key, avatar_oss=use_avatar_oss)
+    if old_path and old_avatar_id is not None and is_remote_avatar_path(old_path, user.id, old_avatar_id) and old_path != storage_path:
+        with suppress(Exception):
+            await _delete_stored_object(settings, old_path)
+    result = {"avatar_file_id": str(attachment.id)}
+    if avatar_url is not None:
+        result["avatar_url"] = avatar_url
+    return result
+
 @avatar_router.post(
     "/avatar",
     openapi_extra={"requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {
@@ -277,35 +752,35 @@ async def upload_avatar(
     session: AsyncSession = Depends(get_session),
 ):
     settings: Settings = request.app.state.settings
-    use_oss = settings.avatar_oss_enabled
+    use_remote = settings.avatar_oss_enabled or settings.files_storage_enabled
     file = await _read_avatar(request)
     try:
         attachment = await _save_upload(request, file, user, session, None, avatar=True)
     finally:
         await file.close()
     path = attachment.storage_path
-    avatar_url = avatar_cdn_url(settings, path)
+    avatar_url = remote_avatar_url(settings, path, user.id, attachment.id)
     try:
         await acquire_user_sync_lock(session, user.id)
         await session.refresh(user)
-        old_path = await avatar_storage_path(session, user) if use_oss else None
+        old_path = await avatar_storage_path(session, user) if use_remote else None
         session.add(attachment)
         await session.flush()
         user.avatar_file_id = attachment.id
         user.version += 1
         await commit_profile(session, user, avatar_url=avatar_url)
     except Exception:
-        if use_oss:
+        if use_remote:
             if session.in_transaction() or attachment not in session:
                 with suppress(Exception):
-                    await delete_avatar_object(settings, path.removeprefix("oss:"))
+                    await _delete_stored_object(settings, path)
         else:
             with suppress(httpx.HTTPError, OSError):
                 await _remove_file(settings, path)
         raise
-    if old_path and old_path.startswith("oss:") and old_path != path:
+    if old_path and is_remote_avatar_path(old_path, user.id, user.avatar_file_id) and old_path != path:
         with suppress(Exception):
-            await delete_avatar_object(settings, old_path.removeprefix("oss:"))
+            await _delete_stored_object(settings, old_path)
     result = {"avatar_file_id": str(attachment.id)}
     if avatar_url is not None:
         result["avatar_url"] = avatar_url
