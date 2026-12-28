@@ -1,6 +1,6 @@
 {
   "name": "dailyos-frontend",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build",
     "check:cnipa": "folven-guard cnipa .. --ignore src-tauri/gen --ignore src-tauri/target-diag --ignore .venv --ignore __pycache__",

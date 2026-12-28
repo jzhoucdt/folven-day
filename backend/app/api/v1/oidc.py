@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import re
 import secrets
@@ -29,10 +30,12 @@ from app.services.oidc_service import (
     OIDC_STATE_COOKIE,
     OIDC_STATE_TTL,
     OIDCError,
+    OIDCState,
     begin_oidc_login,
     exchange_oidc_token,
     normalize_issuer,
     read_oidc_state,
+    valid_desktop_oidc_parameters,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -48,6 +51,7 @@ class OIDCExchangeRequest(BaseModel):
     device_name: str = "DailyOS"
     platform: str = Field(default="unknown", max_length=32)
     client_id: str | None = Field(default=None, max_length=128)
+    desktop_verifier: str | None = Field(default=None, min_length=32, max_length=128)
 
 
 def _enabled(settings: Settings) -> bool:
@@ -60,6 +64,10 @@ def _cookie_options(request: Request, path: str) -> dict:
 
 def _exchange_hash(code: str, browser_secret: str) -> str:
     return hashlib.sha256(f"{code}.{browser_secret}".encode()).hexdigest()
+
+
+def _desktop_exchange_hash(code: str, desktop_challenge: str) -> str:
+    return hashlib.sha256(f"desktop.{code}.{desktop_challenge}".encode("ascii")).hexdigest()
 
 
 async def _new_oidc_user(
@@ -121,20 +129,26 @@ async def _resolve_user(
 
 
 async def _issue_exchange(
-    db: AsyncSession, settings: Settings, claims: dict[str, Any], invite: str | None,
-) -> tuple[str, str]:
-    code, browser_secret = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    db: AsyncSession, settings: Settings, claims: dict[str, Any], state: OIDCState,
+) -> tuple[str, str | None]:
+    code = secrets.token_urlsafe(32)
+    if state.desktop_challenge is None:
+        browser_secret = secrets.token_urlsafe(32)
+        code_hash = _exchange_hash(code, browser_secret)
+    else:
+        browser_secret = None
+        code_hash = _desktop_exchange_hash(code, state.desktop_challenge)
     for attempt in range(2):
         try:
             async with db.begin():
                 if db.get_bind().dialect.name == "sqlite":
                     await db.execute(text("BEGIN IMMEDIATE"))
                 async with seat_limit_guard(db, settings.max_seats):
-                    user = await _resolve_user(db, settings, claims, invite)
+                    user = await _resolve_user(db, settings, claims, state.invite_code)
                     now = datetime.now(UTC)
                     await db.execute(delete(OIDCExchangeCode).where(OIDCExchangeCode.expires_at <= now))
                     db.add(OIDCExchangeCode(
-                        code_hash=_exchange_hash(code, browser_secret),
+                        code_hash=code_hash,
                         user_id=user.id,
                         expires_at=now + timedelta(seconds=EXCHANGE_TTL),
                     ))
@@ -154,15 +168,33 @@ async def providers(request: Request, response: Response) -> dict:
 
 
 @router.get("/oidc/login")
-async def login(request: Request, invite: Annotated[str | None, Query(max_length=64)] = None) -> RedirectResponse:
+async def login(
+    request: Request,
+    invite: Annotated[str | None, Query(max_length=64)] = None,
+    desktop_redirect: str | None = None,
+    desktop_state: str | None = None,
+    desktop_challenge: str | None = None,
+) -> RedirectResponse:
+    if not valid_desktop_oidc_parameters(desktop_redirect, desktop_state, desktop_challenge):
+        raise HTTPException(400, "Invalid desktop OIDC parameters")
     settings = request.app.state.settings
     if not _enabled(settings):
         raise HTTPException(404, "OIDC is disabled")
     redirect_uri = settings.oidc_redirect_uri.strip() or f"{request.url.scheme}://{request.url.netloc}{CALLBACK_PATH}"
     try:
-        url, cookie = await begin_oidc_login(settings, redirect_uri, invite)
+        url, cookie = await begin_oidc_login(
+            settings,
+            redirect_uri,
+            invite,
+            desktop_redirect=desktop_redirect,
+            desktop_state=desktop_state,
+            desktop_challenge=desktop_challenge,
+        )
     except OIDCError as exc:
-        return RedirectResponse(f"/?{urlencode({'oidc_error': exc.code})}", status_code=302, headers=NO_STORE)
+        query = {"oidc_error": exc.code}
+        if desktop_redirect is not None:
+            query["desktop_state"] = desktop_state
+        return RedirectResponse(f"{desktop_redirect or '/'}?{urlencode(query)}", status_code=302, headers=NO_STORE)
     response = RedirectResponse(url, status_code=302, headers=NO_STORE)
     response.set_cookie(
         OIDC_STATE_COOKIE, cookie, max_age=OIDC_STATE_TTL, **_cookie_options(request, CALLBACK_PATH),
@@ -180,6 +212,7 @@ async def callback(
 ) -> RedirectResponse:
     settings = request.app.state.settings
     browser_secret = None
+    saved_state = None
     try:
         if not _enabled(settings):
             raise OIDCError("login_failed")
@@ -187,12 +220,16 @@ async def callback(
         if error or not code:
             raise OIDCError("login_failed")
         claims = await exchange_oidc_token(settings, code, saved_state)
-        exchange_code, browser_secret = await _issue_exchange(db, settings, claims, saved_state.invite_code)
+        exchange_code, browser_secret = await _issue_exchange(db, settings, claims, saved_state)
         query = {"oidc_code": exchange_code}
     except OIDCError as exc:
         query = {"oidc_error": exc.code}
 
-    response = RedirectResponse(f"/?{urlencode(query)}", status_code=302, headers=NO_STORE)
+    target = "/"
+    if saved_state is not None and saved_state.desktop_redirect is not None:
+        target = saved_state.desktop_redirect
+        query["desktop_state"] = saved_state.desktop_state
+    response = RedirectResponse(f"{target}?{urlencode(query)}", status_code=302, headers=NO_STORE)
     response.delete_cookie(OIDC_STATE_COOKIE, **_cookie_options(request, CALLBACK_PATH))
     if browser_secret:
         response.set_cookie(
@@ -210,12 +247,24 @@ async def exchange(
 ) -> dict:
     if not _enabled(request.app.state.settings):
         raise HTTPException(404, "OIDC is disabled")
-    cookie = request.cookies.get(EXCHANGE_COOKIE)
-    if not cookie:
+    # Keep both exchange inputs in the generated alphabet so a web code cannot
+    # carry the desktop hash prefix.
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", payload.code):
         raise HTTPException(401, "Invalid or expired OIDC exchange code")
+    if payload.desktop_verifier is not None:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", payload.desktop_verifier):
+            raise HTTPException(401, "Invalid or expired OIDC exchange code")
+        verifier_digest = hashlib.sha256(payload.desktop_verifier.encode("ascii")).digest()
+        challenge = base64.urlsafe_b64encode(verifier_digest).decode("ascii").rstrip("=")
+        code_hash = _desktop_exchange_hash(payload.code, challenge)
+    else:
+        cookie = request.cookies.get(EXCHANGE_COOKIE)
+        if not cookie:
+            raise HTTPException(401, "Invalid or expired OIDC exchange code")
+        code_hash = _exchange_hash(payload.code, cookie)
     user_id = await db.scalar(
         delete(OIDCExchangeCode).where(
-            OIDCExchangeCode.code_hash == _exchange_hash(payload.code, cookie),
+            OIDCExchangeCode.code_hash == code_hash,
             OIDCExchangeCode.expires_at > datetime.now(UTC),
         ).returning(OIDCExchangeCode.user_id),
     )
@@ -228,5 +277,6 @@ async def exchange(
         request, db, user, payload.device_name, payload.platform, _request_ip(request), payload.client_id,
     )
     response.headers.update(NO_STORE)
-    response.delete_cookie(EXCHANGE_COOKIE, **_cookie_options(request, EXCHANGE_PATH))
+    if payload.desktop_verifier is None:
+        response.delete_cookie(EXCHANGE_COOKIE, **_cookie_options(request, EXCHANGE_PATH))
     return result

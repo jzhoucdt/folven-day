@@ -20,7 +20,7 @@ def test_health_routes_and_cors() -> None:
 
     with TestClient(create_app(settings)) as client:
         for route, payload in (
-            ("/api/v1/healthz", {"status": "ok", "version": "1.0.2", "server_version": "1.0.2", "api_version": "v1"}),
+            ("/api/v1/healthz", {"status": "ok", "version": "1.0.3", "server_version": "1.0.3", "api_version": "v1"}),
             ("/healthz", {"status": "ok"}),
         ):
             response = client.get(route, headers={"Origin": origin})
