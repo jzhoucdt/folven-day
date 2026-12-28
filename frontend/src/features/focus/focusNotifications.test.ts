@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useI18nStore } from '../../i18n';
 import { requestNotificationPermission, showBreakEndNotification, showFocusCompleteNotification } from './focusNotifications';
 
 describe('focusNotifications', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useI18nStore.getState().setLanguage('zh-CN');
   });
 
   describe('requestNotificationPermission', () => {
@@ -75,7 +77,7 @@ describe('focusNotifications', () => {
   });
 
   describe('showFocusCompleteNotification', () => {
-    it('should show notification when permission is granted', () => {
+    it('should show localized zh-CN notification when permission is granted', () => {
       const mockNotificationInstance = { close: vi.fn() };
       const MockNotificationClass = vi.fn(function() { return mockNotificationInstance; }) as unknown as typeof Notification;
       (MockNotificationClass as typeof Notification & { permission: NotificationPermission }).permission = 'granted';
@@ -84,7 +86,7 @@ describe('focusNotifications', () => {
 
       showFocusCompleteNotification('Task A', '25分钟');
 
-      expect(MockNotificationClass).toHaveBeenCalledWith('专注完成 · Focus Complete', {
+      expect(MockNotificationClass).toHaveBeenCalledWith('专注完成', {
         body: 'Task A\n25分钟',
         tag: 'dailyos-focus-complete',
         requireInteraction: false,
@@ -95,6 +97,23 @@ describe('focusNotifications', () => {
       expect(mockNotificationInstance.close).toHaveBeenCalled();
 
       vi.useRealTimers();
+    });
+
+    it('should show localized en-US notification without Chinese text', () => {
+      useI18nStore.getState().setLanguage('en-US');
+      const mockNotificationInstance = { close: vi.fn() };
+      const MockNotificationClass = vi.fn(function() { return mockNotificationInstance; }) as unknown as typeof Notification;
+      (MockNotificationClass as typeof Notification & { permission: NotificationPermission }).permission = 'granted';
+      globalThis.Notification = MockNotificationClass;
+
+      showFocusCompleteNotification('Task A', '25 min');
+
+      expect(MockNotificationClass).toHaveBeenCalledWith('Focus complete', {
+        body: 'Task A\n25 min',
+        tag: 'dailyos-focus-complete',
+        requireInteraction: false,
+        silent: false,
+      });
     });
 
     it('should not show notification when permission is not granted', () => {
@@ -126,7 +145,7 @@ describe('focusNotifications', () => {
   });
 
   describe('showBreakEndNotification', () => {
-    it('should show notification when permission is granted', () => {
+    it('should show localized zh-CN notification when permission is granted', () => {
       const mockNotificationInstance = { close: vi.fn() };
       const MockNotificationClass = vi.fn(function() { return mockNotificationInstance; }) as unknown as typeof Notification;
       (MockNotificationClass as typeof Notification & { permission: NotificationPermission }).permission = 'granted';
@@ -135,7 +154,7 @@ describe('focusNotifications', () => {
 
       showBreakEndNotification();
 
-      expect(MockNotificationClass).toHaveBeenCalledWith('休息结束 · Break Complete', {
+      expect(MockNotificationClass).toHaveBeenCalledWith('休息结束', {
         body: '休息时间到，准备开始新一轮专注吧',
         tag: 'dailyos-break-end',
         requireInteraction: false,
@@ -146,6 +165,23 @@ describe('focusNotifications', () => {
       expect(mockNotificationInstance.close).toHaveBeenCalled();
 
       vi.useRealTimers();
+    });
+
+    it('should show localized en-US notification without Chinese text', () => {
+      useI18nStore.getState().setLanguage('en-US');
+      const mockNotificationInstance = { close: vi.fn() };
+      const MockNotificationClass = vi.fn(function() { return mockNotificationInstance; }) as unknown as typeof Notification;
+      (MockNotificationClass as typeof Notification & { permission: NotificationPermission }).permission = 'granted';
+      globalThis.Notification = MockNotificationClass;
+
+      showBreakEndNotification();
+
+      expect(MockNotificationClass).toHaveBeenCalledWith('Break complete', {
+        body: 'Break is over. Ready to start your next focus session?',
+        tag: 'dailyos-break-end',
+        requireInteraction: false,
+        silent: false,
+      });
     });
 
     it('should not show notification when permission is not granted', () => {
