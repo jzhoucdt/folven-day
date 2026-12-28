@@ -10,13 +10,13 @@ export type ListId = string;
 
 export type Priority = 'high' | 'medium' | 'low' | 'none';
 
-export interface Subtask {
+export interface SubtaskView {
   id: string;
   title: string;
   completed: boolean;
 }
 
-export interface TaskComment {
+export interface TaskCommentView {
   id: string;
   author: string;
   content: string;
@@ -32,7 +32,7 @@ export interface TaskAttachment {
   url?: string;
 }
 
-export interface Task {
+export interface TaskView {
   id: string;
   title: string;
   description: string;
@@ -45,8 +45,8 @@ export interface Task {
   dueLabel: string; // e.g., '今天 · 18:00'
   lunarTag: string; // e.g., '周三 · 农历十月廿二 · 法定工作日'
   tags: string[];
-  subtasks: Subtask[];
-  comments: TaskComment[];
+  subtasks: SubtaskView[];
+  comments: TaskCommentView[];
   attachments: TaskAttachment[];
   rrule?: Record<string, unknown> | null;
   reminderOffsets?: number[];
@@ -89,7 +89,7 @@ export interface CalendarDayCell {
   events: { title: string; color: string }[];
 }
 
-export interface Habit {
+export interface HabitView {
   id: string;
   name: string;
   category: string;

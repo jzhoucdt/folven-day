@@ -27,15 +27,26 @@ vi.mock('../../sessionLifecycle', () => ({
   getPendingSyncCounts: async () => ({ outboxCount: 2, attachmentUploadCount: 0 }),
   getLocalTaskCount: async () => 12,
 }));
-vi.mock('../../runtime', () => ({
+vi.mock('../../storage/syncEngine', () => ({
   getSyncEngine: () => ({ refreshSnapshot: mocks.refreshSnapshot }),
-  apiClient: { request: mocks.request, requestBlob: mocks.requestBlob, revokeSession: mocks.revokeSession, getSessionId: () => undefined, getUserId: () => 'user-1', getSyncMode: () => mocks.syncMode, isNative: () => mocks.desktop || mocks.android, resolveUrl: (path: string) => new URL(path, 'http://localhost') },
+}));
+vi.mock('../../lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/apiClient')>(),
+  apiClient: { request: mocks.request, requestBlob: mocks.requestBlob, revokeSession: mocks.revokeSession, getAccessToken: () => undefined, getSessionId: () => undefined, getUserId: () => 'user-1', getSyncMode: () => mocks.syncMode, isNative: () => mocks.desktop || mocks.android, resolveUrl: (path: string) => new URL(path, 'http://localhost'), subscribeRevocation: () => () => undefined },
+}));
+vi.mock('../../lib/describeError', () => ({
   describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+}));
+vi.mock('../../storage/profileStore', () => ({
   refreshProfile: async () => undefined,
   saveProfile: async () => undefined,
+}));
+vi.mock('../../storage/preferencesStore', () => ({
   updatePreferences: async () => '',
-  useEntities: () => [],
   usePreferences: () => ({ weekViewOpacity: 0.85, weekColorMode: 'tag', defaultPomodoroMin: 25 }),
+}));
+vi.mock('../../storage/entityHooks', () => ({
+  useEntities: () => [],
   useUserId: () => 'u1',
 }));
 vi.mock('../../native/androidBridge', () => ({

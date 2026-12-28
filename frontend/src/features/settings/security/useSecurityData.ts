@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
 
 export const authPath = '/api/v1/auth';
 

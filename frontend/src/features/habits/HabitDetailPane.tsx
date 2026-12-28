@@ -1,20 +1,20 @@
 import { formatDate, useI18n } from '../../i18n';
 import { useState } from 'react';
 import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Pencil, Trash2, X } from 'lucide-react';
-import type { Habit } from '../../types';
+import type { HabitView } from '../../types';
 import type { HabitCheckin } from '../../types/domain';
 import { dayKey } from '../../utils/viewData';
 import { formatHabitDays, weekdayLabels } from './habitSchedule';
 import { checkinDates, monthStats } from './habitStats';
 
 interface Props {
-  habit: Habit;
+  habit: HabitView;
   checkins: HabitCheckin[];
   now: Date;
   onToggleDate: (id: string, date: string) => void;
-  onToggleArchive: (habit: Habit) => void;
-  onEdit: (habit: Habit) => void;
-  onDelete: (habit: Habit) => void;
+  onToggleArchive: (habit: HabitView) => void;
+  onEdit: (habit: HabitView) => void;
+  onDelete: (habit: HabitView) => void;
   onClose?: () => void;
 }
 

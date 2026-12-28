@@ -15,7 +15,8 @@ const mocks = vi.hoisted(() => ({
   setTokens: vi.fn(),
 }));
 
-vi.mock('../../runtime', () => ({
+vi.mock('../../lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/apiClient')>(),
   apiClient: {
     request: mocks.request,
     setTokens: mocks.setTokens,

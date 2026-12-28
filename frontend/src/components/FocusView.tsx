@@ -1,8 +1,9 @@
 import { useI18n } from '../i18n';
 import { useEffect, useState, useRef } from 'react';
-import type { Habit, Task } from '../types';
+import type { HabitView, TaskView } from '../types';
 import type { FocusSession } from '../types/domain';
-import { deleteEntity, describeError, upsertEntity } from '../runtime';
+import { deleteEntity, upsertEntity } from '../storage/entityHooks';
+import { describeError } from '../lib/describeError';
 import { focusDisplaySeconds } from '../features/focus/focusClock';
 import { useFocusNow, type useFocusSession } from '../features/focus/useFocusSession';
 import { logTaskActivity } from '../features/tasks/taskData';
@@ -19,8 +20,8 @@ import type { FocusTarget } from '../features/focus/FocusTargetPicker';
 
 interface ProductionFocusViewProps {
   controller: ReturnType<typeof useFocusSession>;
-  tasks: Task[];
-  habits: Habit[];
+  tasks: TaskView[];
+  habits: HabitView[];
   initialTaskId?: string | null;
   defaultPomodoroMinutes?: number;
   isMobile?: boolean;

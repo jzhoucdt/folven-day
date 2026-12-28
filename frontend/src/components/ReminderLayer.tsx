@@ -4,7 +4,7 @@ import {
   clearReminderCardsForTask, dismissReminderCard, getReminderCards, snoozeReminderCard, subscribeReminderCards,
 } from '../native/reminderBus';
 import { taskReminderTiming } from '../native/reminderTiming';
-import { upsertEntity, useEntities } from '../runtime';
+import { upsertEntity, useEntities } from '../storage/entityHooks';
 import { ReminderToastCard } from './ReminderToastCard';
 
 /** Renders the oldest pending reminder as the floating reminder card; the rest queue behind it. */

@@ -26,28 +26,47 @@ const store = vi.hoisted(() => ({
   checkins: [] as readonly HabitCheckin[],
 }));
 
-vi.mock('./runtime', () => ({
+vi.mock('./lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./lib/apiClient')>(),
   apiClient: {
+    getAccessToken: () => undefined,
     getSessionId: () => undefined,
     getSyncMode: () => 'local',
     getUserId: () => 'user-1',
     getWorkspaceKey: () => '',
     request: async () => [],
     resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
+    subscribeRevocation: () => () => undefined,
     subscribeSession: () => () => undefined,
   },
+}));
+vi.mock('./lib/describeError', () => ({
   describeError: (error: unknown) => String(error),
+}));
+vi.mock('./storage/db', () => ({
   getDb: () => ({
     outbox: { toArray: async () => [] },
     taskAttachmentUploads: { where: () => ({ equals: () => ({ sortBy: async () => [] }) }) },
   }),
+}));
+vi.mock('./storage/syncEngine', () => ({
   getSyncEngine: () => ({
     enqueueMutation: async () => 'ok',
     subscribeEvents: () => () => undefined,
   }),
+  setSessionRevokedHandler: () => undefined,
+}));
+vi.mock('./storage/profileStore', () => ({
   refreshProfile: async () => undefined,
+}));
+vi.mock('./native/nativeWorkspace', () => ({
   startNativeWorkspace: () => () => undefined,
+}));
+vi.mock('./storage/preferencesStore', () => ({
   syncPendingPreferences: async () => undefined,
+  usePreferences: () => ({}),
+}));
+vi.mock('./storage/entityHooks', () => ({
   useEntities: <T extends SyncEntityType>(type: T): SyncEntities[T][] => {
     switch (type) {
       case 'project': return store.projects as unknown as SyncEntities[T][];
@@ -61,7 +80,6 @@ vi.mock('./runtime', () => ({
       default: return [] as SyncEntities[T][];
     }
   },
-  usePreferences: () => ({}),
   useTaskEntities: () => ({ entities: store.tasks as Task[], ready: true }),
   useUserId: () => 'user-1',
 }));

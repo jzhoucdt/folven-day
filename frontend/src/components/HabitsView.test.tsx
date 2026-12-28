@@ -2,13 +2,13 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HabitsView } from './HabitsView';
 import { useI18nStore } from '../i18n';
-import type { Habit } from '../types';
+import type { HabitView } from '../types';
 import { recentDays } from '../utils/viewData';
 
 const NOW = new Date(2026, 11, 21, 9, 0, 0);
 const DAYS = recentDays(NOW, 7);
 
-function makeHabit(overrides: Partial<Habit> = {}): Habit {
+function makeHabit(overrides: Partial<HabitView> = {}): HabitView {
   return {
     id: 'habit-1',
     name: 'Read 20 minutes',
@@ -25,7 +25,7 @@ function makeHabit(overrides: Partial<Habit> = {}): Habit {
   };
 }
 
-function renderHabits(habits: Habit[]) {
+function renderHabits(habits: HabitView[]) {
   return render(
     <HabitsView habits={habits} days={DAYS} checkins={[]} now={NOW} onToggleDate={vi.fn()}
       onSaveHabit={vi.fn()} onSetArchived={vi.fn()} onDeleteHabit={vi.fn()} />,

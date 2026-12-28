@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
 import { messageFor } from '../common';
 import type { LoadStatus } from '../security/useSecurityData';
 import { adminPath } from './adminTypes';

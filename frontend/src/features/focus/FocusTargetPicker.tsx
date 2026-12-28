@@ -1,15 +1,15 @@
 import { useI18n } from '../../i18n';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Check, Search } from 'lucide-react';
-import type { Habit, Task } from '../../types';
+import type { HabitView, TaskView } from '../../types';
 import { TaskPinIndicator } from '../../components/TaskPin';
 import { compareTaskPins } from '../tasks/taskPinning';
 
 export type FocusTarget = { kind: 'task' | 'habit'; id: string } | null;
 
 interface Props {
-  tasks: Task[];
-  habits: Habit[];
+  tasks: TaskView[];
+  habits: HabitView[];
   target: FocusTarget;
   onPick: (target: FocusTarget) => void;
   onClose: () => void;

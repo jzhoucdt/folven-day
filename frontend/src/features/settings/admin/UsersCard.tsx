@@ -2,7 +2,7 @@ import { useI18n } from '../../../i18n';
 import { UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { openCompatDialog } from '../../../lib/domCompat';
-import { apiClient } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
 import { dateLabel, messageFor, type SettingsResult } from '../common';
 import { InlineConfirm } from '../components/InlineConfirm';
 import { SettingsCard } from '../components/SettingsCard';

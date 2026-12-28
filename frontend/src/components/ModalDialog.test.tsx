@@ -8,7 +8,7 @@ import { FocusCompletionModal } from '../features/focus/FocusCompletionModal';
 import { FocusRecordModal } from '../features/focus/FocusRecordModal';
 import { ManualLogModal } from '../features/focus/ManualLogModal';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
-import type { Task } from '../types';
+import type { TaskView } from '../types';
 import type { FocusSession } from '../types/domain';
 
 beforeEach(() => {
@@ -274,7 +274,7 @@ describe('Migrated modal overlays', () => {
   });
 
   it('TaskDetailDrawer image lightbox exposes dialog semantics, labeled close button, and Escape dismissal', () => {
-    const task: Task = {
+    const task: TaskView = {
       id: 'task-1',
       title: 'Inspect mockup',
       description: '',

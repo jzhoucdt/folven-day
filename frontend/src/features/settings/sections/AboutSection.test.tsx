@@ -4,7 +4,10 @@ import { t, useI18nStore } from '../../../i18n';
 import { isTauri, openExternalActionUrl } from '../../../native/tauriBridge';
 import { AboutSection } from './AboutSection';
 
-vi.mock('../../../runtime', () => ({ apiClient: {} }));
+vi.mock('../../../lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../lib/apiClient')>(),
+  apiClient: {},
+}));
 vi.mock('../../../native/tauriBridge', () => ({ isTauri: vi.fn(), openExternalActionUrl: vi.fn() }));
 
 const url = 'https://github.com/jzhoucdt/folven-day/blob/main/THIRD_PARTY_NOTICES.md';

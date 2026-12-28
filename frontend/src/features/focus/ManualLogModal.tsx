@@ -2,7 +2,7 @@ import { useI18n } from '../../i18n';
 import { useRef, useState } from 'react';
 import { Link2, X } from 'lucide-react';
 import { ModalDialog } from '../../components/ModalDialog';
-import type { Habit, Task } from '../../types';
+import type { HabitView, TaskView } from '../../types';
 import { currentDate, toIso } from '../tasks/taskData';
 import { formatDuration } from './focusStats';
 import { FocusTargetPicker, type FocusTarget } from './FocusTargetPicker';
@@ -16,8 +16,8 @@ export interface ManualLogInput {
 }
 
 interface Props {
-  tasks: Task[];
-  habits: Habit[];
+  tasks: TaskView[];
+  habits: HabitView[];
   initialTarget: FocusTarget;
   busy?: boolean;
   onClose: () => void;

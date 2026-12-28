@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ request: vi.fn() }));
 
-vi.mock('../../../runtime', () => ({
+vi.mock('../../../lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../lib/apiClient')>(),
   apiClient: { request: mocks.request },
+}));
+vi.mock('../../../lib/describeError', () => ({
   describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 

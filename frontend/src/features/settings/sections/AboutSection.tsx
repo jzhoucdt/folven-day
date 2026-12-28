@@ -5,7 +5,7 @@ import { APP_VERSION, checkLatestRelease, compareSemver, detectUpdatePlatform, o
 import { useVersionCheck } from '../../../lib/useVersionCheck';
 import { describeServer, describeVersion } from '../../../lib/versionMessages';
 import { copyText } from '../../../lib/versionStatus';
-import { apiClient } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
 import { messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { caption, heading, primaryButton, quietButton, subsection } from '../styles';

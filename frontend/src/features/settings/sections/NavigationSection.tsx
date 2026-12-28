@@ -5,7 +5,7 @@ import { messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { caption, field, iconButton, quietButton, useIconScale } from '../styles';
 import { CustomSelect } from '../../../components/ui/CustomSelect';
-import { updatePreferences } from '../../../runtime';
+import { updatePreferences } from '../../../storage/preferencesStore';
 import {
   defaultNavPrefs, homeOptions, maxPinned, minPinned, moveNav, navLabels, togglePinned, writeLocalNavPrefs,
   type HomePage, type NavPrefs,

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { ResolvedLocale } from '../../i18n';
-import { useEntities, usePreferences } from '../../runtime';
+import { useEntities } from '../../storage/entityHooks';
+import { usePreferences } from '../../storage/preferencesStore';
 import { generateYearCalendar, getDayMeta as referenceDayMeta } from '../../utils/calendarLayout';
 import { localDateTime, timezone } from '../tasks/taskData';
 import { compareTaskStatusAndPins } from '../tasks/taskPinning';

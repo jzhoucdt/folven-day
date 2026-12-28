@@ -1,7 +1,7 @@
 import { useI18n } from '../../i18n';
 import { useMemo } from 'react';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEntities } from '../../runtime';
+import { useEntities } from '../../storage/entityHooks';
 import { localDateTime, timezone } from '../tasks/taskData';
 import { compareTaskStatusAndPins } from '../tasks/taskPinning';
 import { TaskPinIndicator } from '../../components/TaskPin';

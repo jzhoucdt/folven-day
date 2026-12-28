@@ -1,7 +1,7 @@
 import { APP_VERSION } from '../lib/appUpdater';
 import { sha256Digest } from '../polyfills';
 import { isLanguagePreference } from '../i18n/types';
-import { decodeEntity, domainEntityTypes, encodeEntity, wireEntityTypes } from '../storage/syncWire';
+import { decodeEntityPayload, encodeEntity, encodeWireRecord, toDomainEntityType, toWireEntityType } from '../storage/syncWire';
 import type { Attachment, SyncChange, SyncEntities, SyncEntityType, UserPreferences } from '../types/domain';
 import { DEMO_EMAIL, DEMO_USER_ID } from './demoSeed';
 import { putDemoEntity, readDemoState, recordDemoChange, saveDemoState, type DemoPushResult, type DemoState } from './demoStore';
@@ -37,15 +37,15 @@ function failure(status: number, detail: string): Response {
 
 const empty = () => new Response(null, { status: 204 });
 
-function wireChange(change: SyncChange & { seq?: number; createdAt?: string }): unknown {
+function wireChange(change: SyncChange & { seq?: number; createdAt?: string }): Record<string, unknown> {
   const { entityType, ...fields } = change;
   const version = change.op === 'upsert' ? change.payload.version : change.version;
-  return { ...asRecord(encodeEntity({ ...fields, version })), entity_type: wireEntityTypes[entityType] ?? entityType };
+  return { ...encodeWireRecord({ ...fields, version }), entity_type: toWireEntityType(entityType) };
 }
 
 function snapshot(state: DemoState): Response {
-  const entities = Object.entries(state.entities).map(([type, rows]) => [
-    wireEntityTypes[type] ?? type, rows.filter((row) => !row.deletedAt).map(encodeEntity),
+  const entities = (Object.entries(state.entities) as [SyncEntityType, SyncEntities[SyncEntityType][]][]).map(([type, rows]) => [
+    toWireEntityType(type), rows.filter((row) => !row.deletedAt).map((row) => encodeEntity(type, row)),
   ]);
   return json({ entities: Object.fromEntries(entities), latest_seq: state.latestSeq });
 }
@@ -69,15 +69,14 @@ function applyMutation(state: DemoState, mutation: Mutation): DemoPushResult {
   const prior = Object.hasOwn(state.results, client_mutation_id) ? state.results[client_mutation_id] : undefined;
   if (prior) return prior.status === 'applied' ? { ...prior, status: 'duplicate' } : prior;
 
-  const name = entity_type.replace(/s$/, '');
-  const entityType = (domainEntityTypes[name] ?? name) as SyncEntityType;
-  if (!Object.hasOwn(state.entities, entityType)) return { ...result, status: 'invalid_entity' };
+  const entityType = toDomainEntityType(entity_type);
+  if (!entityType || !Object.hasOwn(state.entities, entityType)) return { ...result, status: 'invalid_entity' };
   if (op !== 'upsert' && op !== 'delete') return { ...result, status: 'invalid_op' };
 
   const current = state.entities[entityType].find((row) => row.id === entity_id);
   if (!current && op === 'delete') return { ...result, status: 'not_found' };
   if (!current && base_version) return { ...result, status: 'conflict', reason: 'missing' };
-  const { restore, recurrenceHandled: _recurrenceHandled, ...patch } = asRecord(decodeEntity(mutation.payload));
+  const { restore, recurrenceHandled: _recurrenceHandled, ...patch } = decodeEntityPayload(entityType, asRecord(mutation.payload));
   if (current?.deletedAt && (restore !== true || op === 'delete')) {
     return { ...result, status: 'conflict', reason: 'deleted', version: current.version };
   }
@@ -108,7 +107,7 @@ function applyMutation(state: DemoState, mutation: Mutation): DemoPushResult {
   const change = recordDemoChange(state, op === 'delete'
     ? { entityType, entityId: entity_id, op, version: row.version, deletedAt: now }
     : { entityType, entityId: entity_id, op, payload: row } as SyncChange, now);
-  return { ...result, status: 'applied', seq: change.seq, version: row.version, entity: encodeEntity(row), change: wireChange(change) };
+  return { ...result, status: 'applied', seq: change.seq, version: row.version, entity: encodeEntity(entityType, row), change: wireChange(change) };
 }
 
 function push(state: DemoState, body: JsonRecord): Response {
@@ -164,7 +163,7 @@ function preferencesRoute(state: DemoState, method: string, body: JsonRecord): R
 function profileRoute(state: DemoState, method: string, body: JsonRecord): Response {
   const current = state.entities.userProfile[0];
   if (!current) return failure(404, 'Profile not found');
-  if (method === 'GET') return json({ ...asRecord(encodeEntity(current)), email: DEMO_EMAIL, is_admin: false });
+  if (method === 'GET') return json({ ...encodeEntity('userProfile', current), email: DEMO_EMAIL, is_admin: false });
   const { nickname = current.nickname, bio = current.bio, avatar_file_id = current.avatarFileId } = body;
   if (typeof avatar_file_id === 'string' && !state.files[avatar_file_id]) return failure(404, 'File not found');
   if (![nickname, bio, avatar_file_id].every((value) => typeof value === 'string' || value === null)) {

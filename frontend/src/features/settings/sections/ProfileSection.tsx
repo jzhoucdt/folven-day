@@ -5,9 +5,10 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { dangerButton, field, input, primaryButton, quietButton, subsection, useIconScale } from '../styles';
-import { saveProfile, useEntities, useUserId } from '../../../runtime';
+import { saveProfile } from '../../../storage/profileStore';
+import { useEntities, useUserId } from '../../../storage/entityHooks';
 import { SafeOfflineModal } from '../components/SafeOfflineModal';
-import { apiClient } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
 import type { AuthUser } from '../admin/useCurrentUser';
 
 export function ProfileSection({ notify, avatarUrl, avatarCustom, onChangeAvatar, connected = true, onSignIn, currentUser }: {

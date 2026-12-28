@@ -10,7 +10,16 @@ import type {
 import { getDb, type DailyOSDB, type OutboxEntry } from './db';
 import { LOCAL_USER_ID } from './localWorkspace';
 import { createLocalSafetyBackup } from './safetyBackup';
-import { decodeEntity, encodeEntity, wireEntityTypes, withTaskWireDefaults } from './syncWire';
+import {
+  decodeEntity,
+  decodePushResult,
+  decodeSyncChange,
+  encodeEntity,
+  toDomainEntityType,
+  toWireEntityType,
+  withTaskWireDefaults,
+  type SyncPushResult,
+} from './syncWire';
 import { WebSocketClient, type SyncSocketEvent } from './webSocketClient';
 import { isDemoMode } from '../demo/demoMode';
 
@@ -23,16 +32,7 @@ type MutationInput<T extends SyncEntityType> = {
   baseVersion?: number | null;
 } & ({ op: 'upsert'; payload: Partial<SyncEntities[T]> } | { op: 'delete'; payload?: null });
 
-interface PushResult {
-  clientMutationId: string;
-  status: 'applied' | 'duplicate' | 'conflict' | 'rejected' | 'retry';
-  version?: number;
-  change?: SyncChange;
-  entity?: Record<string, unknown>;
-  canonicalEntityId?: string;
-  error?: string;
-  reason?: string;
-}
+type PushResult = SyncPushResult;
 
 interface SyncEngineOptions {
   workspace?: string;
@@ -98,13 +98,23 @@ function isRetryable(error: unknown): boolean {
 function toWireMutation({ clientMutationId, entityType, entityId, op, baseVersion, payload, createdAt, recurrenceHandled }: OutboxEntry) {
   return {
     client_mutation_id: clientMutationId,
-    entity_type: wireEntityTypes[entityType] ?? entityType,
+    entity_type: toWireEntityType(entityType),
     entity_id: entityId,
     op,
     base_version: baseVersion,
-    payload: payload ? encodeEntity(recurrenceHandled ? { ...payload, recurrenceHandled } : payload) : op === 'delete' ? {} : null,
+    payload: payload ? encodeEntity(entityType, recurrenceHandled ? { ...payload, recurrenceHandled } : payload) : op === 'delete' ? {} : null,
     created_at: createdAt,
   };
+}
+
+function decodePushResults(rawResults: Record<string, unknown>[], batch: OutboxEntry[]): PushResult[] {
+  return rawResults.map((result) => {
+    const clientMutationId = typeof result.client_mutation_id === 'string'
+      ? result.client_mutation_id
+      : typeof result.clientMutationId === 'string' ? result.clientMutationId : undefined;
+    const entityType = batch.find((entry) => entry.clientMutationId === clientMutationId)?.entityType;
+    return decodePushResult(result, entityType);
+  });
 }
 
 let nativeWork: Promise<void> = Promise.resolve();
@@ -445,12 +455,13 @@ export class SyncEngine {
     if (!isVersion(latestSeq)) throw new Error('Invalid sync snapshot cursor');
     const changes: SyncChange[] = [];
     for (const [entityName, rows] of Object.entries(snapshot.entities)) {
-      const type = entityName.replace(/s$/, '').replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase()) as SyncEntityType;
-      if (!Object.hasOwn(this.db.entityTables, type) || !Array.isArray(rows)) continue;
+      const type = toDomainEntityType(entityName);
+      if (!type || !Object.hasOwn(this.db.entityTables, type) || !Array.isArray(rows)) continue;
       for (const row of rows) {
-        const entity = decodeEntity(row) as VersionedEntity & { id?: string };
-        if (typeof entity?.id === 'string' && isVersion(entity.version)) {
-          changes.push({ entityType: type, entityId: entity.id, op: 'upsert', payload: entity as never });
+        if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+        const entity = decodeEntity(type, row as Record<string, unknown>);
+        if (typeof entity.id === 'string' && isVersion(entity.version)) {
+          changes.push({ entityType: type, entityId: entity.id, op: 'upsert', payload: entity } as SyncChange);
         }
       }
     }
@@ -503,32 +514,14 @@ export class SyncEngine {
       let results: PushResult[];
       try {
         const mutations = batch.map(toWireMutation);
-        const response = await this.api.request<{ results: PushResult[] }>(`${syncPath}/push`, {
+        const response = await this.api.request<{ results: Record<string, unknown>[] }>(`${syncPath}/push`, {
           method: 'POST', json: { mutations }, signal, cache: 'no-store',
         });
         if (!Array.isArray(response?.results)) throw new Error('Sync push response must include results');
-        results = response.results.map((result) => {
-          const decoded = decodeEntity(result) as PushResult & { entity?: Record<string, unknown> };
-          if (decoded.change || !decoded.entity || typeof decoded.entity.id !== 'string') return decoded;
-          const entityType = batch.find((entry) => entry.clientMutationId === decoded.clientMutationId)?.entityType;
-          return entityType ? {
-            ...decoded, change: {
-              entityType, entityId: decoded.entity.id, op: 'upsert', payload: decoded.entity as never,
-            } as SyncChange,
-          } : decoded;
-        });
+        results = decodePushResults(response.results, batch);
       } catch (error) {
         if (error instanceof ApiError && error.status === 409 && Array.isArray((error.body as { results?: unknown } | null)?.results)) {
-          results = (error.body as { results: PushResult[] }).results.map((result) => {
-            const decoded = decodeEntity(result) as PushResult & { entity?: Record<string, unknown> };
-            if (decoded.change || !decoded.entity || typeof decoded.entity.id !== 'string') return decoded;
-            const entityType = batch.find((entry) => entry.clientMutationId === decoded.clientMutationId)?.entityType;
-            return entityType ? {
-              ...decoded, change: {
-                entityType, entityId: decoded.entity.id, op: 'upsert', payload: decoded.entity as never,
-              } as SyncChange,
-            } : decoded;
-          });
+          results = decodePushResults((error.body as { results: Record<string, unknown>[] }).results, batch);
         } else {
           if (!signal?.aborted) await this.recordRetries(batch);
           throw error;
@@ -582,7 +575,7 @@ export class SyncEngine {
     const table = this.db.entityTable(entry.entityType);
     const response = entry.entityType === 'userPreferences'
       ? await this.api.request<{ version?: number }>('/api/v1/preferences', { method: 'PATCH', signal, json: { prefs_json: entry.payload } })
-      : await this.api.request<{ version?: number }>('/api/v1/me', { method: 'PATCH', signal, json: encodeEntity(entry.payload) });
+      : await this.api.request<{ version?: number }>('/api/v1/me', { method: 'PATCH', signal, json: encodeEntity('userProfile', (entry.payload ?? {}) as Partial<SyncEntities['userProfile']>) });
     signal?.throwIfAborted();
     await this.db.transaction('rw', table, this.db.outbox, async () => {
       await this.acknowledge(entry, response?.version ?? 1);
@@ -685,7 +678,7 @@ export class SyncEngine {
   }
 
   private async fetchPage(since: number, signal?: AbortSignal): Promise<SyncPullResponse> {
-    const page = await this.api.request<SyncPullResponse & { last_seq?: number; latest_seq?: number; has_more?: boolean }>(
+    const page = await this.api.request<{ lastSeq?: number; last_seq?: number; latest_seq?: number; hasMore?: boolean; has_more?: boolean; changes?: Record<string, unknown>[] }>(
       `${syncPath}/pull?since_seq=${since}`, { signal, cache: 'no-store' },
     );
     const lastSeq = page?.lastSeq ?? page?.last_seq ?? page?.latest_seq;
@@ -693,7 +686,7 @@ export class SyncEngine {
     if (!isVersion(lastSeq) || lastSeq < since || (hasMore && lastSeq === since) || !Array.isArray(page?.changes)) {
       throw new Error('Invalid sync pull cursor or changes');
     }
-    const changes = page.changes.map((change) => decodeEntity(change) as SyncChange);
+    const changes = page.changes.map((change) => decodeSyncChange(change));
     for (const change of changes) this.validateChange(change);
     return { lastSeq, hasMore, changes };
   }
@@ -837,7 +830,7 @@ export class SyncEngine {
     const latestSeq = body.latest_seq;
     const changes = body.changes.map((value) => {
       if (!value || typeof value !== 'object') throw new Error('Invalid inline sync change');
-      const decoded = decodeEntity(value) as SyncChange & { seq?: unknown };
+      const decoded = decodeSyncChange(value as Record<string, unknown>);
       this.validateChange(decoded);
       if (!isVersion(decoded.seq)) throw new Error('Invalid inline sync sequence');
       return decoded as SyncChange & { seq: number };

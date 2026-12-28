@@ -27,7 +27,7 @@ import {
   RotateCcw,
   Tag,
 } from 'lucide-react';
-import type { CustomList, Priority, Task } from '../types';
+import type { CustomList, Priority, TaskView } from '../types';
 import { emptyTaskRange, formatTaskDetailTiming } from '../features/tasks/taskTiming';
 import { useHashTagAutocomplete } from '../features/tasks/HashTagAutocomplete';
 import { resolveTagColor } from '../utils/colorUtils';
@@ -76,9 +76,9 @@ function ScheduleRow({ icon: Icon, label, value, subtitle, onClick }: {
 }
 
 interface TaskDetailDrawerProps {
-  task: Task | null;
+  task: TaskView | null;
   onClose: () => void;
-  onUpdateTask: (taskId: string, patch: Partial<Task>, schedule?: DateTimeRangeValue, scheduleKind?: 'due' | 'block') => void | Promise<void>;
+  onUpdateTask: (taskId: string, patch: Partial<TaskView>, schedule?: DateTimeRangeValue, scheduleKind?: 'due' | 'block') => void | Promise<void>;
   onDeleteTask: (taskId: string) => void | Promise<void>;
   onUploadAttachments?: (taskId: string, files: File[]) => Promise<void>;
   onRemoveAttachment?: (taskId: string, attachmentId: string) => Promise<void>;
@@ -123,7 +123,7 @@ function DockedDetail({ children }: { children: ReactNode }) {
   </AnimatePresence>;
 }
 
-const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presentation'> & { task: Task; docked: boolean }> = ({
+const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presentation'> & { task: TaskView; docked: boolean }> = ({
   task,
   onClose,
   onUpdateTask: persistTask,
@@ -179,7 +179,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
     }
   }
 
-  const onUpdateTask = (id: string, patch: Partial<Task>, range?: DateTimeRangeValue, kind?: 'due' | 'block') =>
+  const onUpdateTask = (id: string, patch: Partial<TaskView>, range?: DateTimeRangeValue, kind?: 'due' | 'block') =>
     run(() => persistTask(id, patch, range, kind));
 
   const listName =

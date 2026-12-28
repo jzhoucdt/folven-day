@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isDemoMode } from '../../../demo/demoMode';
-import { apiClient } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
 
 export interface AuthUser {
   id: string;

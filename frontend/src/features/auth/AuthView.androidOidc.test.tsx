@@ -20,7 +20,8 @@ const addListener = vi.fn(async (event: string, callback: (payload?: Record<stri
 });
 const plugin = { startAuth, consumePendingCallback, cancelAuth, addListener };
 
-vi.mock('../../runtime', () => ({
+vi.mock('../../lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/apiClient')>(),
   apiClient: {
     request: mocks.request,
     setTokens: mocks.setTokens,

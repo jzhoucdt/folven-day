@@ -1,5 +1,5 @@
 import { t } from '../../i18n';
-import type { Priority, Task } from '../../types';
+import type { Priority, TaskView } from '../../types';
 
 export type DateFilter = 'all' | 'today' | 'tomorrow' | 'next7' | 'overdue' | 'none';
 export type StatusFilter = 'todo' | 'completed' | 'abandoned';
@@ -44,14 +44,14 @@ function matchesDate(due: string, date: DateFilter, { today, tomorrow, weekEnd }
   }
 }
 
-function matchesStatus(task: Task, status: StatusFilter): boolean {
+function matchesStatus(task: TaskView, status: StatusFilter): boolean {
   const abandoned = task.status === 'abandoned';
   if (status === 'abandoned') return abandoned;
   if (status === 'completed') return task.completed && !abandoned;
   return !task.completed && !abandoned;
 }
 
-export function applyTaskFilter(tasks: Task[], filter: TaskFilterState, days: FilterDays): Task[] {
+export function applyTaskFilter(tasks: TaskView[], filter: TaskFilterState, days: FilterDays): TaskView[] {
   return tasks.filter((task) => matchesStatus(task, filter.status)
     && matchesDate(task.dueDate, filter.date, days)
     && (filter.priority === 'all' || task.priority === filter.priority)

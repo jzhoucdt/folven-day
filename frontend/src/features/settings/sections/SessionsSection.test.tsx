@@ -7,11 +7,14 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(), revokeSession: vi.fn(), revokeOtherSessions: vi.fn(), sessionId: undefined as string | undefined,
 }));
 
-vi.mock('../../../runtime', () => ({
+vi.mock('../../../lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../lib/apiClient')>(),
   apiClient: {
     request: mocks.request, revokeSession: mocks.revokeSession, revokeOtherSessions: mocks.revokeOtherSessions,
     getSessionId: () => mocks.sessionId,
   },
+}));
+vi.mock('../../../lib/describeError', () => ({
   describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 

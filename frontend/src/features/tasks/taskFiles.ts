@@ -5,7 +5,7 @@ import { formatUserError } from '../../lib/formatUserError';
 import type { DailyOSDB } from '../../storage/db';
 import type { SyncEngine } from '../../storage/syncEngine';
 import type { Attachment } from '../../types/domain';
-import { apiClient } from '../../runtime';
+import { apiClient } from '../../lib/apiClient';
 
 interface UploadResponse {
   id: string;

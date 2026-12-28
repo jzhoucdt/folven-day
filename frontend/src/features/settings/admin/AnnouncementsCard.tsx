@@ -2,7 +2,7 @@ import { useI18n } from '../../../i18n';
 import { LoaderCircle, Megaphone, Plus, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { Announcement, AnnouncementLevel } from '../../../lib/announcements';
-import { apiClient } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
 import { dateLabel, messageFor, type SettingsResult } from '../common';
 import { InlineConfirm } from '../components/InlineConfirm';
 import { SettingsCard } from '../components/SettingsCard';

@@ -1,6 +1,6 @@
 import { formatDate, formatDatePreset, formatWeekday, getLocale, t } from '../i18n';
 import { sha256Digest } from '../polyfills';
-import type { DailyFocusStat, FocusLog, Habit, Task } from '../types';
+import type { DailyFocusStat, FocusLog, HabitView, TaskView } from '../types';
 import type { Attachment, FocusSession, Habit as HabitRecord, HabitCheckin, Subtask, Tag, Task as TaskRecord, TaskComment } from '../types/domain';
 import { formatTaskActivity, localDateTime, taskDay, tagLabel, timezone } from '../features/tasks/taskData';
 import { formatSchedule, habitCategoryLabel, parseSchedule } from '../features/habits/habitSchedule';
@@ -102,7 +102,7 @@ export function createTaskViewIndex(
 export function toTaskView(
   task: TaskRecord, tags: Tag[], subtasks: Subtask[], comments: TaskComment[], attachments: Attachment[], now: Date,
   index?: TaskViewIndex,
-): Task {
+): TaskView {
   const dueDate = taskDay(task);
   const dueTime = task.isAllDay ? '' : localDateTime(task.dueAt ?? task.startAt).slice(11, 16);
   let dueLabel = '';
@@ -214,7 +214,7 @@ export function createHabitViewIndex(rows: HabitCheckin[], days: Date[]): HabitV
   };
 }
 
-export function habitView(habit: HabitRecord, rows: HabitCheckin[], days: Date[], index?: HabitViewIndex): Habit {
+export function habitView(habit: HabitRecord, rows: HabitCheckin[], days: Date[], index?: HabitViewIndex): HabitView {
   const weekly = habit.frequency?.type === 'weekly';
   const target = Math.max(1, habit.targetCount);
   const counts = new Map<string, number>();

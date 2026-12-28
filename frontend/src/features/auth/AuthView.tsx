@@ -6,7 +6,7 @@ import { ApiError } from '../../lib/apiClient';
 import { classifyNetworkError } from '../../lib/networkGuard';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { apiClient } from '../../runtime';
+import { apiClient } from '../../lib/apiClient';
 import { useAliyunCaptcha, type CaptchaConfig } from './useAliyunCaptcha';
 import { openExternalActionUrl } from '../../lib/safeExternalActionUrl';
 import { isTauri } from '../../native/tauriBridge';

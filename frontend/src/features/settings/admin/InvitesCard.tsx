@@ -1,7 +1,7 @@
 import { useI18n } from '../../../i18n';
 import { Ban, Check, Copy, Link2, LoaderCircle, Plus, Ticket } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { apiClient } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
 import { dateLabel, messageFor, type SettingsResult } from '../common';
 import { InlineConfirm } from '../components/InlineConfirm';
 import { SettingsCard } from '../components/SettingsCard';

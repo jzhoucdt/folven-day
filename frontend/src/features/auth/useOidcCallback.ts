@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { MessageKey } from '../../i18n';
 import { ApiClient } from '../../lib/apiClient';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
-import { apiClient } from '../../runtime';
+import { apiClient } from '../../lib/apiClient';
 import { storeAuthSession, type LoginResult } from './authSession';
 import { isAndroidCapacitor } from '../../native/androidBridge';
 

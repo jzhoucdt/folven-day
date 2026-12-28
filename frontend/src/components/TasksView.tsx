@@ -23,7 +23,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { CustomList, Habit, ListId, Priority, Task } from '../types';
+import type { CustomList, HabitView, ListId, Priority, TaskView } from '../types';
 import { currentDate } from '../features/tasks/taskData';
 import { mergeTagNames } from '../features/tasks/inlineTags';
 import { useHashTagAutocomplete } from '../features/tasks/HashTagAutocomplete';
@@ -45,13 +45,13 @@ import { applyTaskFilter, defaultTaskFilter, type TaskFilterState } from '../fea
 import { compareTaskPins } from '../features/tasks/taskPinning';
 
 interface TasksViewProps {
-  tasks: Task[];
+  tasks: TaskView[];
   activeList: ListId;
   selectedTaskId: string | null;
   onSelectTask: (id: string) => void;
   onToggleTask: (id: string, completed: boolean) => void | Promise<void>;
   onSetTaskPinned?: (id: string, isPinned: boolean) => void | Promise<void>;
-  onAddTask: (task: Omit<Task, 'id'>, schedule?: DateTimeRangeValue) => void | Promise<void>;
+  onAddTask: (task: Omit<TaskView, 'id'>, schedule?: DateTimeRangeValue) => void | Promise<void>;
   onRescheduleTask?: (ids: string[]) => Promise<{ count: number; undo: () => Promise<void> }>;
   customLists?: CustomList[];
   customFilters?: { id: string; name: string }[];
@@ -71,7 +71,7 @@ interface TasksViewProps {
   onEditTag?: (tagId: string) => void;
   onDeleteTag?: (tagId: string) => void;
   /** Active habits scheduled for today (already filtered by schedule and showInToday). */
-  todayHabits?: Habit[];
+  todayHabits?: HabitView[];
   onToggleHabit?: (id: string) => void;
   /** Opens the mobile slide-out navigation drawer. */
   onOpenMenu?: () => void;
@@ -172,7 +172,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const [quickList, setQuickList] = useState<Task['listId']>();
+  const [quickList, setQuickList] = useState<TaskView['listId']>();
   const [filterState, setFilterState] = useState<TaskFilterState>(defaultTaskFilter);
   const hashTags = useHashTagAutocomplete<HTMLInputElement>({
     value: quickTitle,
@@ -331,7 +331,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     }
   };
 
-  const toggleTask = async (task: Task) => {
+  const toggleTask = async (task: TaskView) => {
     if (pendingCompletion.current.has(task.id)) return;
     pendingCompletion.current.add(task.id);
     setError('');
@@ -381,18 +381,18 @@ export const TasksView: React.FC<TasksViewProps> = ({
     catch { setError(t('tasks.undoFailed')); }
   };
 
-  const getListDotColor = (listId: Task['listId']) => {
+  const getListDotColor = (listId: TaskView['listId']) => {
     if (listId === 'inbox') return '#5A4FD8';
     return customLists.find((l) => l.id === listId)?.color || '#5A4FD8';
   };
 
-  const getListLabel = (listId: Task['listId']) => {
+  const getListLabel = (listId: TaskView['listId']) => {
     if (listId === 'inbox') return t('tasks.inbox');
     return customLists.find((l) => l.id === listId)?.name || t('tasks.inbox');
   };
 
   /** The task's first tag drives its primary color; untagged tasks stay a calm neutral slate. */
-  const taskAccent = (task: Task) => {
+  const taskAccent = (task: TaskView) => {
     const first = task.tags[0];
     if (!first) return NEUTRAL_TASK_COLOR;
     const item = tagItems.find((tag) => tag.label === first);
@@ -406,12 +406,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
       : headers[activeList as keyof typeof headers] ?? { title: customList?.name ?? t('tasks.title'), subtitle: customList?.description ?? '' };
   const quickAddLabel = t('tasks.addToList', { list: headerInfo.title });
   const searchLabel = t('tasks.searchPlaceholder');
-  const renderPin = (task: Task) => onSetTaskPinned ? (
+  const renderPin = (task: TaskView) => onSetTaskPinned ? (
     <TaskPinButton pinned={task.isPinned} indicatePinned onChange={(pinned) => void setTaskPinned(task.id, pinned)}
       className={`relative z-10 fv-focus-ring ${!task.isPinned && !isMobile ? 'opacity-0 group-hover:opacity-100' : ''}`} />
   ) : task.isPinned ? <TaskPinIndicator className="size-3.5 text-[color:var(--text-secondary)]" /> : null;
 
-  const renderTaskRow = (task: Task, overdue = false) => {
+  const renderTaskRow = (task: TaskView, overdue = false) => {
     const isSelected = selectedTaskId === task.id;
     const doneSubs = task.subtasks.filter((s) => s.completed).length;
     const hasRepeat = Boolean(task.rrule);
@@ -542,7 +542,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
     );
   };
 
-  const renderCurrentTaskList = (items: Task[]) => (
+  const renderCurrentTaskList = (items: TaskView[]) => (
     <div className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] divide-y divide-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)] overflow-hidden">
       {items.map((task) => {
         const rolledIndex = rolledIds.get(task.id);
@@ -565,7 +565,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
       <button type="button" aria-label={t('tasks.ignoreRecognition')} onClick={() => setIgnoredParse(activeParse.label)} className="grid shrink-0 place-items-center rounded-full hover:opacity-70"><X className="h-3 w-3" /></button>
     </span>
   ) : null;
-  const currentListId: Task['listId'] = quickList ?? (customLists.some((list) => list.id === activeList) ? activeList : 'inbox');
+  const currentListId: TaskView['listId'] = quickList ?? (customLists.some((list) => list.id === activeList) ? activeList : 'inbox');
   const renderMobileQuickAdd = () => (
     <form onSubmit={(event) => void handleQuickAdd(event)} className='flex flex-col gap-3'>
       <div className='relative'>
@@ -601,7 +601,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
           className='inline-flex h-10 max-w-[38%] items-center rounded-xl px-2.5 text-13 font-medium text-[color:var(--accent)] active:bg-[color:var(--surface-hover)] whitespace-nowrap truncate'>{formatTaskRange(schedule, t('tasks.date'))}</button>
         <button type='button' aria-label={t('tasks.changePriority')} onClick={() => { const order: Priority[] = ['none', 'low', 'medium', 'high']; setQuickPriority(order[(order.indexOf(quickPriority) + 1) % order.length] ?? 'none'); }}
           className='grid size-10 shrink-0 place-items-center rounded-xl active:bg-[color:var(--surface-hover)]' style={{ color: PRIORITY_CONFIG[quickPriority].color }}><Flag className='w-[calc(18*var(--u))] h-[calc(18*var(--u))]' /></button>
-        <select value={String(currentListId)} onChange={(event) => setQuickList(event.target.value as Task['listId'])} aria-label={t('tasks.parentList')}
+        <select value={String(currentListId)} onChange={(event) => setQuickList(event.target.value as TaskView['listId'])} aria-label={t('tasks.parentList')}
           className='h-10 min-w-0 max-w-[26%] rounded-xl bg-transparent px-1 text-13 text-[color:var(--text-secondary)] fv-focus-ring'>
           <option value='inbox'>{t('tasks.inbox')}</option>
           {customLists.map((list) => <option key={list.id} value={list.id}>{list.name}</option>)}

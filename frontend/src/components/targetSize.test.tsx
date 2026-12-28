@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../i18n';
-import type { Task } from '../types';
+import type { TaskView } from '../types';
 import { CalendarQuickCreate } from './CalendarQuickCreate';
 import { TaskCheckbox } from './TaskCheckbox';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
@@ -53,7 +53,7 @@ describe('WCAG 2.2 SC 2.5.8 compact pointer targets', () => {
   });
 
   it('expands the tag remove, subtask toggle, and Add file buttons in TaskDetailDrawer', () => {
-    const task: Task = {
+    const task: TaskView = {
       id: 'task-1',
       title: 'Review WCAG targets',
       description: '',

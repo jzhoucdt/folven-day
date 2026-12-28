@@ -1,7 +1,7 @@
 import { normalizeAliyunCaptchaResult } from '@folven/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLocale, useI18n } from '../../i18n';
-import { apiClient } from '../../runtime';
+import { apiClient } from '../../lib/apiClient';
 
 export interface CaptchaConfig { enabled: boolean; prefix: string; scene_id: string; region: string }
 export interface CaptchaOutcome { captchaResult: boolean; bizResult: boolean }

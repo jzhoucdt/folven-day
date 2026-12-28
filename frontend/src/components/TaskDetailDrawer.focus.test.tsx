@@ -1,13 +1,13 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Task } from '../types';
+import type { TaskView } from '../types';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
 import { t, useI18nStore } from '../i18n';
 
 const environment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
 
-const sampleTask: Task = {
+const sampleTask: TaskView = {
   id: 'task-focus-1',
   title: 'Review keyboard focus',
   description: 'Check subtask delete and attachment zoom controls',

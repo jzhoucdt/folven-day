@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp, GripVertical, Plus, RotateCcw, Settings2, Undo2
 import { useFlipList } from '../lib/useFlipList';
 import { ActionMenu } from './ActionMenu';
 import type { SyncMode } from '../lib/apiClient';
-import type { CustomList, FocusLog, Habit, Task } from '../types';
+import type { CustomList, FocusLog, HabitView, TaskView } from '../types';
 import type { HabitCheckin, StatsWidgetConfig, StatsWidgetType } from '../types/domain';
 import { BarWidget, DonutWidget, HeatmapWidget, KpiWidget } from '../features/stats/StatsWidgets';
 import { StatsWidgetEditor } from '../features/stats/StatsWidgetEditor';
@@ -13,8 +13,8 @@ import {
 } from '../features/stats/statsCanvas';
 
 interface StatsViewProps {
-  tasks: Task[];
-  habits: Habit[];
+  tasks: TaskView[];
+  habits: HabitView[];
   focusLogs: FocusLog[];
   customLists: CustomList[];
   checkins: HabitCheckin[];

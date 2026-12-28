@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import type { SyncMode } from '../lib/apiClient';
-import { apiClient } from '../runtime';
+import { apiClient } from '../lib/apiClient';
 import { installPredownloadedUpdate } from '../native/tauriBridge';
 import { isTauri } from '../native/tauriBridge';
 import { stageDesktopUpdate, type SelfHostedGateResult } from '../lib/desktopUpdater';

@@ -1,18 +1,18 @@
 import { t, useI18n } from '../../i18n';
-import type { Habit, Task } from '../../types';
+import type { HabitView, TaskView } from '../../types';
 import type { FocusSession } from '../../types/domain';
 import { focusOverview, formatDuration, groupSessionsByDay, sessionClockRange } from './focusStats';
 
 interface Props {
   sessions: FocusSession[];
-  tasks: Task[];
-  habits: Habit[];
+  tasks: TaskView[];
+  habits: HabitView[];
   /** session id -> habit id (local links). */
   habitLinks: Record<string, string>;
   onOpen: (session: FocusSession) => void;
 }
 
-export function sessionTitle(session: FocusSession, tasks: Task[], habits: Habit[], habitLinks: Record<string, string>): string {
+export function sessionTitle(session: FocusSession, tasks: TaskView[], habits: HabitView[], habitLinks: Record<string, string>): string {
   if (session.taskId) return tasks.find((task) => task.id === session.taskId)?.title ?? t('views.focus.linkedTask');
   const habitId = habitLinks[session.id];
   if (habitId) return habits.find((habit) => habit.id === habitId)?.name ?? t('views.focus.linkedHabit');

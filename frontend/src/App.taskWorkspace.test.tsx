@@ -13,26 +13,42 @@ const fixtures = vi.hoisted(() => ({
   tasks: [] as Task[], workspaceKey: 'layout-workspace', syncMode: 'cloud' as SyncMode, tasksReady: true,
 }));
 
-vi.mock('./runtime', () => ({
+vi.mock('./lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./lib/apiClient')>(),
   apiClient: {
+    getAccessToken: () => undefined,
     getSessionId: () => undefined,
     getSyncMode: () => fixtures.workspaceKey ? fixtures.syncMode : 'local',
     getUserId: () => 'layout-user',
     getWorkspaceKey: () => fixtures.workspaceKey,
     request: async () => [],
     resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
+    subscribeRevocation: () => () => undefined,
     subscribeSession: () => () => undefined,
   },
+}));
+vi.mock('./storage/db', () => ({
   getDb: () => ({
     outbox: { toArray: async () => [] },
     taskAttachmentUploads: { where: () => ({ equals: () => ({ sortBy: async () => [] }) }) },
   }),
+}));
+vi.mock('./storage/profileStore', () => ({
   refreshProfile: async () => undefined,
+}));
+vi.mock('./native/nativeWorkspace', () => ({
   startNativeWorkspace: () => () => undefined,
+}));
+vi.mock('./storage/syncEngine', () => ({
   getSyncEngine: () => ({ subscribeEvents: () => () => undefined }),
+  setSessionRevokedHandler: () => undefined,
+}));
+vi.mock('./storage/preferencesStore', () => ({
   syncPendingPreferences: async () => undefined,
-  useEntities: (type: string) => type === 'task' ? fixtures.tasks.slice() : [],
   usePreferences: () => ({}),
+}));
+vi.mock('./storage/entityHooks', () => ({
+  useEntities: (type: string) => type === 'task' ? fixtures.tasks.slice() : [],
   useTaskEntities: () => ({ entities: fixtures.tasks.slice(), ready: fixtures.tasksReady }),
   useUserId: () => 'layout-user',
 }));

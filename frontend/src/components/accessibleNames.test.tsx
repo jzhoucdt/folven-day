@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useI18nStore } from '../i18n';
 import { defaultTaskFilter } from '../features/tasks/taskFilters';
-import type { Task } from '../types';
+import type { TaskView } from '../types';
 import { CalendarQuickCreate } from './CalendarQuickCreate';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
 import { TaskFilterBar } from './TaskFilterBar';
@@ -17,12 +17,16 @@ const calendarMocks = vi.hoisted(() => ({
   preferences: { weekColorMode: 'tag', weekViewColor: null, weekViewOpacity: 0.85 } as Record<string, unknown>,
 }));
 
-vi.mock('../runtime', () => ({
+vi.mock('../storage/entityHooks', () => ({
   useEntities: (type: string) => (type === 'task' ? calendarMocks.tasks : type === 'tag' ? calendarMocks.tags : calendarMocks.empty),
-  usePreferences: () => calendarMocks.preferences,
-  describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  updatePreferences: vi.fn(async () => ''),
   upsertEntity: vi.fn(async () => ''),
+}));
+vi.mock('../storage/preferencesStore', () => ({
+  usePreferences: () => calendarMocks.preferences,
+  updatePreferences: vi.fn(async () => ''),
+}));
+vi.mock('../lib/describeError', () => ({
+  describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 
 vi.mock('motion/react', async (importOriginal) => ({
@@ -32,7 +36,7 @@ vi.mock('motion/react', async (importOriginal) => ({
 
 import { CalendarView } from './CalendarView';
 
-function makeTask(overrides: Partial<Task> = {}): Task {
+function makeTask(overrides: Partial<TaskView> = {}): TaskView {
   return {
     id: 'task-1',
     title: 'Draft accessibility spec',

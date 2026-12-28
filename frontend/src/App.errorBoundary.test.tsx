@@ -21,34 +21,52 @@ vi.mock('./features/settings/SettingsView', () => ({
   SettingsView: () => <div>Settings View OK</div>,
 }));
 
-vi.mock('./runtime', () => ({
+vi.mock('./lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./lib/apiClient')>(),
   apiClient: {
+    getAccessToken: () => undefined,
     getSessionId: () => undefined,
     getSyncMode: () => 'local',
     getUserId: () => 'test-user',
     getWorkspaceKey: () => '',
     request: async () => [],
     resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
+    subscribeRevocation: () => () => undefined,
     subscribeSession: () => () => undefined,
   },
+}));
+vi.mock('./storage/db', () => ({
   getDb: () => ({
     outbox: { toArray: async () => [] },
     taskAttachmentUploads: { where: () => ({ equals: () => ({ sortBy: async () => [] }) }) },
   }),
-  deleteEntity: async () => undefined,
+}));
+vi.mock('./lib/describeError', () => ({
   describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+}));
+vi.mock('./storage/preferencesStore', () => ({
   refreshPreferences: async () => undefined,
+  syncPendingPreferences: async () => undefined,
+  updatePreferences: async () => undefined,
+  usePreferences: () => ({}),
+}));
+vi.mock('./storage/profileStore', () => ({
   refreshProfile: async () => undefined,
   saveProfile: async () => undefined,
+}));
+vi.mock('./native/nativeWorkspace', () => ({
   startNativeWorkspace: () => () => undefined,
+}));
+vi.mock('./storage/syncEngine', () => ({
   getSyncEngine: () => ({
     enqueueMutation: async () => undefined,
     subscribeEvents: () => () => undefined,
   }),
-  syncPendingPreferences: async () => undefined,
-  updatePreferences: async () => undefined,
+  setSessionRevokedHandler: () => undefined,
+}));
+vi.mock('./storage/entityHooks', () => ({
+  deleteEntity: async () => undefined,
   useEntities: () => [],
-  usePreferences: () => ({}),
   useTaskEntities: () => ({ entities: [], ready: true }),
   useUserId: () => 'test-user',
 }));

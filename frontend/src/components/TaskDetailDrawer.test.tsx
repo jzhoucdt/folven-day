@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import type { Task } from '../types';
+import type { TaskView } from '../types';
 import { emptyTaskRange } from '../features/tasks/taskTiming';
 import { END_REMINDER, PERSISTENT_REMINDER } from '../features/tasks/reminderMeta';
 import type { DateTimeRangeValue } from './DateTimeRangeSheet';
@@ -14,7 +14,7 @@ afterEach(() => useI18nStore.getState().setLanguage('system'));
 
 const environment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
 
-function makeTask(id: string, title: string): Task {
+function makeTask(id: string, title: string): TaskView {
   return {
     id, title, description: '', completed: false, status: 'todo', priority: 'none', listId: 'inbox',
     dueDate: '', dueLabel: '', lunarTag: '', tags: [], subtasks: [], comments: [], attachments: [],
@@ -27,7 +27,7 @@ describe('docked task detail panel', () => {
   let onClose: Mock<() => void>;
   const onUpdateTask = vi.fn();
 
-  async function render(task: Task | null, docked = true, blockSchedule?: DateTimeRangeValue) {
+  async function render(task: TaskView | null, docked = true, blockSchedule?: DateTimeRangeValue) {
     const presentation = docked ? 'docked' : 'mobile';
     await act(async () => root.render(
       <TaskWorkspaceLayout viewport={presentation} selectedTaskId={task?.id ?? null} detail={

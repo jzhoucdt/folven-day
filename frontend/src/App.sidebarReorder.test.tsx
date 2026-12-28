@@ -17,34 +17,50 @@ const spies = vi.hoisted(() => ({
   ] as Tag[],
 }));
 
-vi.mock('./runtime', () => ({
+vi.mock('./lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./lib/apiClient')>(),
   apiClient: {
+    getAccessToken: () => undefined,
     getSessionId: () => undefined,
     getSyncMode: () => 'local',
     getUserId: () => 'u1',
     getWorkspaceKey: () => '',
     request: async () => [],
     resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
+    subscribeRevocation: () => () => undefined,
     subscribeSession: () => () => undefined,
   },
+}));
+vi.mock('./storage/db', () => ({
   getDb: () => ({
     outbox: { toArray: async () => [] },
     taskAttachmentUploads: { where: () => ({ equals: () => ({ sortBy: async () => [] }) }) },
   }),
-  deleteEntity: vi.fn(async () => undefined),
+}));
+vi.mock('./storage/preferencesStore', () => ({
   refreshPreferences: async () => undefined,
-  refreshProfile: async () => undefined,
-  saveProfile: async () => undefined,
-  startNativeWorkspace: () => () => undefined,
-  getSyncEngine: () => ({ subscribeEvents: () => () => undefined }),
   syncPendingPreferences: async () => undefined,
   updatePreferences: spies.updatePreferences,
+  usePreferences: () => ({}),
+}));
+vi.mock('./storage/profileStore', () => ({
+  refreshProfile: async () => undefined,
+  saveProfile: async () => undefined,
+}));
+vi.mock('./native/nativeWorkspace', () => ({
+  startNativeWorkspace: () => () => undefined,
+}));
+vi.mock('./storage/syncEngine', () => ({
+  getSyncEngine: () => ({ subscribeEvents: () => () => undefined }),
+  setSessionRevokedHandler: () => undefined,
+}));
+vi.mock('./storage/entityHooks', () => ({
+  deleteEntity: vi.fn(async () => undefined),
   useEntities: (type: string) => {
     if (type === 'project') return spies.projects.slice();
     if (type === 'tag') return spies.tags.slice();
     return [];
   },
-  usePreferences: () => ({}),
   useTaskEntities: () => ({ entities: [], ready: true }),
   useUserId: () => 'u1',
 }));

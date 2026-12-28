@@ -10,7 +10,8 @@ import postcss from 'postcss';
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), setBaseUrl: vi.fn(), setTokens: vi.fn(), enabled: false, native: false }));
 
-vi.mock('../../runtime', () => ({
+vi.mock('../../lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/apiClient')>(),
   apiClient: {
     request: mocks.request,
     resolveUrl: (path: string) => new URL(path, window.location.origin),

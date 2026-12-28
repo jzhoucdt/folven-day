@@ -1,6 +1,6 @@
 import { getLocale, t, type ResolvedLocale } from '../../i18n';
 import { demoLocalKey } from '../../demo/demoMode';
-import type { CustomList, FocusLog, Habit, Task } from '../../types';
+import type { CustomList, FocusLog, HabitView, TaskView } from '../../types';
 import type { HabitCheckin, StatsWidgetConfig, StatsWidgetType } from '../../types/domain';
 import { dayKey, recentDays } from '../../utils/viewData';
 
@@ -131,7 +131,7 @@ export function newWidget(type: StatsWidgetType): StatsWidgetConfig {
 }
 
 export interface StatsContext {
-  tasks: Task[]; habits: Habit[]; focusLogs: FocusLog[]; customLists: CustomList[]; checkins: HabitCheckin[]; now: Date;
+  tasks: TaskView[]; habits: HabitView[]; focusLogs: FocusLog[]; customLists: CustomList[]; checkins: HabitCheckin[]; now: Date;
 }
 
 /** One value per day for a daily metric (rate is 0..100). */

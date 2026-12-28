@@ -10,7 +10,7 @@ import { CustomSelect } from '../../../components/ui/CustomSelect';
 import { setHapticsEnabled, useHapticsEnabled } from '../../../lib/haptics';
 import { setShowChineseCalendar, useShowChineseCalendar } from '../../calendar/lunarPreference';
 import { setCalendarWheelDirection, useCalendarWheelDirection, wheelDirectionOptions } from '../../calendar/wheelDirection';
-import { updatePreferences, usePreferences } from '../../../runtime';
+import { updatePreferences, usePreferences } from '../../../storage/preferencesStore';
 import { useAppearanceStore } from '../../../theme/appearanceStore';
 import { useResolvedTheme } from '../../../theme/ThemeProvider';
 import { AppearanceColorPanel } from './AppearanceColorPanel';

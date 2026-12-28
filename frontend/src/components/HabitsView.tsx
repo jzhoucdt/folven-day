@@ -1,6 +1,6 @@
 import { useI18n } from '../i18n';
 import React, { useState, useSyncExternalStore } from 'react';
-import type { Habit } from '../types';
+import type { HabitView } from '../types';
 import type { HabitCheckin } from '../types/domain';
 import { HalfSheet } from './HalfSheet';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
@@ -11,7 +11,7 @@ import { HabitDetailPane } from '../features/habits/HabitDetailPane';
 
 interface HabitsViewProps {
   /** Every habit, active and archived. */
-  habits: Habit[];
+  habits: HabitView[];
   days: Date[];
   checkins: HabitCheckin[];
   now: Date;
@@ -26,7 +26,7 @@ const desktopQuery = '(min-width: 1024px)';
 const subscribeDesktop = (listener: () => void) => subscribeMediaQuery(window.matchMedia?.(desktopQuery), listener);
 const getDesktop = () => window.matchMedia?.(desktopQuery).matches ?? false;
 
-type FormState = { habit?: Habit } | null;
+type FormState = { habit?: HabitView } | null;
 
 export const HabitsView: React.FC<HabitsViewProps> = ({
   habits, days, checkins, now, onToggleDate, onSaveHabit, onSetArchived, onDeleteHabit, isMobile = false,
@@ -44,9 +44,9 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
   const selected = visible.find((habit) => habit.id === selectedId) ?? (showSplit ? visible[0] : undefined);
 
   const select = (id: string) => { setSelectedId(id); setDrawerOpen(true); };
-  const archive = (habit: Habit) => { onSetArchived(habit.id, !habit.archived); setDrawerOpen(false); };
-  const remove = (habit: Habit) => { onDeleteHabit(habit.id); setSelectedId(null); setDrawerOpen(false); };
-  const edit = (habit: Habit) => { setDrawerOpen(false); setForm({ habit }); };
+  const archive = (habit: HabitView) => { onSetArchived(habit.id, !habit.archived); setDrawerOpen(false); };
+  const remove = (habit: HabitView) => { onDeleteHabit(habit.id); setSelectedId(null); setDrawerOpen(false); };
+  const edit = (habit: HabitView) => { setDrawerOpen(false); setForm({ habit }); };
 
   const detail = (onClose?: () => void) => selected && (
     <HabitDetailPane key={selected.id} habit={selected} checkins={checkins} now={now} onToggleDate={onToggleDate}

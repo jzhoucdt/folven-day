@@ -2,7 +2,7 @@ import { formatDate, useI18n } from '../../i18n';
 import { useRef, useState } from 'react';
 import { Archive, Check, ChevronDown, Plus, Sparkles } from 'lucide-react';
 import { ActionMenu } from '../../components/ActionMenu';
-import type { Habit } from '../../types';
+import type { HabitView } from '../../types';
 import type { HabitCheckin } from '../../types/domain';
 import { dayKey } from '../../utils/viewData';
 import { checkinDates } from './habitStats';
@@ -55,7 +55,7 @@ function DayRing({ date, today, scheduledCount, completedCount }: DayRingProps) 
 }
 
 interface Props {
-  habits: Habit[];
+  habits: HabitView[];
   days: Date[];
   checkins: HabitCheckin[];
   selectedId: string | null;

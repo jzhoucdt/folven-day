@@ -1,7 +1,7 @@
 import { formatDate, useI18n } from '../../i18n';
 import { Check, Circle, LockKeyhole, Pin, PinOff, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { upsertEntity, useEntities, useUserId } from '../../runtime';
+import { upsertEntity, useEntities, useUserId } from '../../storage/entityHooks';
 import { currentDate, nextSortOrder, taskDay, taskDraft, toggleCompletion } from '../tasks/taskData';
 import { compareTaskStatusAndPins } from '../tasks/taskPinning';
 import { TaskPinIndicator } from '../../components/TaskPin';

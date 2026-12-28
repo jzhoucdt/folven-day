@@ -1,6 +1,6 @@
 import React from 'react';
 import { useI18n } from '../../i18n';
-import type { Task, Habit } from '../../types';
+import type { TaskView, HabitView } from '../../types';
 import type { FocusSession } from '../../types/domain';
 import { localDateTime } from '../tasks/taskData';
 import { clockTime } from '../calendar/timeline';
@@ -9,9 +9,9 @@ import { formatDuration, isRecorded } from './focusStats';
 interface Props {
   session: FocusSession;
   now: number;
-  tasks: Task[];
+  tasks: TaskView[];
   sessions: FocusSession[];
-  habits: Habit[];
+  habits: HabitView[];
   habitLinks: Record<string, string>;
   note: string;
   onNoteChange: (note: string) => void;
@@ -23,7 +23,7 @@ const PIXELS_PER_MINUTE = HOUR_HEIGHT / 60;
 const SCHEDULE_HEIGHT = 18;
 
 /** Task start minute today, parsed from the `dueLabel` clock (e.g. `Today · 18:00`). */
-function taskMinute(task: Task, today: string): number | null {
+function taskMinute(task: TaskView, today: string): number | null {
   if (task.dueDate !== today || task.completed) return null;
   const match = /(\d{1,2}):(\d{2})/.exec(task.dueLabel);
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
@@ -81,7 +81,7 @@ export function FocusLivePane({ session, now, tasks, sessions, habits, habitLink
   // Scheduled tasks
   const scheduledTasks = tasks
     .map((task) => ({ task, minute: taskMinute(task, today) }))
-    .filter((item): item is { task: Task; minute: number } => item.minute !== null);
+    .filter((item): item is { task: TaskView; minute: number } => item.minute !== null);
 
   // Calculate dynamic hour range
   const eventMinutes = [

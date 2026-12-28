@@ -1,7 +1,8 @@
 import { Check, Cloud, Laptop, Server } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
-import { apiClient, getSyncEngine } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
+import { getSyncEngine } from '../../../storage/syncEngine';
 import { disconnectForServerSwitch, getPendingSyncCounts } from '../../../sessionLifecycle';
 import { exportWorkspaceBackup, importLocalWorkspaceBackup, importWorkspaceBackupForAccount, type BackupFormat } from '../../../storage/workspaceBackup';
 import type { AuthUser } from '../admin/useCurrentUser';

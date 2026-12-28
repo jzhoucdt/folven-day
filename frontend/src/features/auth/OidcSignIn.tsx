@@ -4,7 +4,7 @@ import { getAuthDevice, getClientId } from '../../lib/authDevice';
 import { cancelDesktopOidcLogin, isTauri, startDesktopOidcLogin } from '../../native/tauriBridge';
 import { cancelAndroidOidcLogin, startAndroidOidcLogin } from '../../native/androidOidc';
 import { isAndroidCapacitor } from '../../native/androidBridge';
-import { apiClient } from '../../runtime';
+import { apiClient } from '../../lib/apiClient';
 import { storeAuthSession, type LoginResult } from './authSession';
 import { oidcCallbackErrorKey } from './useOidcCallback';
 

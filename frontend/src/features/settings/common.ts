@@ -1,5 +1,5 @@
 import { formatDate, t } from '../../i18n';
-import { describeError } from '../../runtime';
+import { describeError } from '../../lib/describeError';
 
 export type SettingsResult = (message: string) => void;
 

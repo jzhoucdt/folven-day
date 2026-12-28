@@ -2,7 +2,7 @@ import { useI18n } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import { CheckCircle2, ChevronRight, Pause, Play, Plus, X } from 'lucide-react';
-import type { Habit, Task } from '../../types';
+import type { HabitView, TaskView } from '../../types';
 import { FocusDial } from './FocusDial';
 import { FocusTargetPicker, type FocusTarget } from './FocusTargetPicker';
 
@@ -17,8 +17,8 @@ interface Props {
   busy?: boolean;
   notice?: string;
   toast?: string;
-  tasks: Task[];
-  habits: Habit[];
+  tasks: TaskView[];
+  habits: HabitView[];
   target: FocusTarget;
   onPickTarget: (target: FocusTarget) => void;
   onToggleRun: () => void;

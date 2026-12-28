@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useFocusSession } from './useFocusSession';
-import * as runtime from '../../runtime';
+import * as entityHooks from '../../storage/entityHooks';
 import type { FocusSession } from '../../types/domain';
 import { useI18nStore } from '../../i18n';
 
-// Mock runtime methods
-vi.mock('../../runtime', async () => {
-  const actual = await vi.importActual('../../runtime');
-  return {
-    ...actual,
-    upsertEntity: vi.fn(),
-    deleteEntity: vi.fn(),
-    useEntities: vi.fn((_entityType: string) => []),
-    describeError: vi.fn((error) => String(error)),
-  };
-});
+// Mock entity hooks and error formatting
+vi.mock('../../storage/entityHooks', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../storage/entityHooks')>(),
+  upsertEntity: vi.fn(),
+  deleteEntity: vi.fn(),
+  useEntities: vi.fn((_entityType: string) => []),
+}));
+
+vi.mock('../../lib/describeError', () => ({
+  describeError: vi.fn((error) => String(error)),
+}));
 
 // Mock haptics
 vi.mock('../../lib/haptics', () => ({
@@ -79,8 +79,8 @@ describe('useFocusSession - Completion behavior', () => {
       startedAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
     });
 
-    vi.mocked(runtime.useEntities).mockReturnValue([pomodoroSession]);
-    vi.mocked(runtime.upsertEntity as any).mockResolvedValue(undefined);
+    vi.mocked(entityHooks.useEntities).mockReturnValue([pomodoroSession]);
+    vi.mocked(entityHooks.upsertEntity as any).mockResolvedValue(undefined);
 
     const { result } = renderHook(() => useFocusSession());
 
@@ -104,8 +104,8 @@ describe('useFocusSession - Completion behavior', () => {
       startedAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
     });
 
-    vi.mocked(runtime.useEntities).mockReturnValue([stopwatchSession]);
-    vi.mocked(runtime.upsertEntity as any).mockResolvedValue(undefined);
+    vi.mocked(entityHooks.useEntities).mockReturnValue([stopwatchSession]);
+    vi.mocked(entityHooks.upsertEntity as any).mockResolvedValue(undefined);
 
     const { result } = renderHook(() => useFocusSession());
 
@@ -128,8 +128,8 @@ describe('useFocusSession - Completion behavior', () => {
       startedAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
     });
 
-    vi.mocked(runtime.useEntities).mockReturnValue([stopwatchSession]);
-    vi.mocked(runtime.upsertEntity as any).mockResolvedValue(undefined);
+    vi.mocked(entityHooks.useEntities).mockReturnValue([stopwatchSession]);
+    vi.mocked(entityHooks.upsertEntity as any).mockResolvedValue(undefined);
 
     const { result } = renderHook(() => useFocusSession());
 
@@ -148,8 +148,8 @@ describe('useFocusSession - Completion behavior', () => {
       startedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
     });
 
-    vi.mocked(runtime.useEntities).mockReturnValue([pomodoroSession]);
-    vi.mocked(runtime.upsertEntity as any).mockResolvedValue(undefined);
+    vi.mocked(entityHooks.useEntities).mockReturnValue([pomodoroSession]);
+    vi.mocked(entityHooks.upsertEntity as any).mockResolvedValue(undefined);
 
     const { result } = renderHook(() => useFocusSession());
 
@@ -170,8 +170,8 @@ describe('useFocusSession - Completion behavior', () => {
       startedAt: new Date(now - 25 * 60 * 1000 - 1000).toISOString(), // Started 25min + 1s ago
     });
 
-    vi.mocked(runtime.useEntities).mockReturnValue([pomodoroSession]);
-    vi.mocked(runtime.upsertEntity as any).mockResolvedValue(undefined);
+    vi.mocked(entityHooks.useEntities).mockReturnValue([pomodoroSession]);
+    vi.mocked(entityHooks.upsertEntity as any).mockResolvedValue(undefined);
 
     renderHook(() => useFocusSession());
 
@@ -181,7 +181,7 @@ describe('useFocusSession - Completion behavior', () => {
     });
 
     // Should have called upsertEntity to finish the session
-    expect(runtime.upsertEntity).toHaveBeenCalled();
+    expect(entityHooks.upsertEntity).toHaveBeenCalled();
   });
 
   it('should start break after pomodoro completion if user clicks start break', async () => {
@@ -191,8 +191,8 @@ describe('useFocusSession - Completion behavior', () => {
       startedAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
     });
 
-    vi.mocked(runtime.useEntities).mockReturnValue([pomodoroSession]);
-    vi.mocked(runtime.upsertEntity as any).mockResolvedValue(undefined);
+    vi.mocked(entityHooks.useEntities).mockReturnValue([pomodoroSession]);
+    vi.mocked(entityHooks.upsertEntity as any).mockResolvedValue(undefined);
 
     const { result } = renderHook(() => useFocusSession());
 
@@ -221,8 +221,8 @@ describe('useFocusSession - Completion behavior', () => {
       startedAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
     });
 
-    vi.mocked(runtime.useEntities).mockReturnValue([pomodoroSession]);
-    vi.mocked(runtime.upsertEntity as any).mockResolvedValue(undefined);
+    vi.mocked(entityHooks.useEntities).mockReturnValue([pomodoroSession]);
+    vi.mocked(entityHooks.upsertEntity as any).mockResolvedValue(undefined);
 
     const { result } = renderHook(() => useFocusSession());
 

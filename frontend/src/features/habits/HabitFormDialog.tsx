@@ -5,7 +5,7 @@ import { ColorPicker } from '../../components/ColorPicker';
 import { HalfSheet } from '../../components/HalfSheet';
 import { useCloseTopOverlay } from '../../lib/useCloseTopOverlay';
 import { useKeyboardAwareFocus, useVisualViewportInset } from '../../lib/useVisualViewportInset';
-import type { Habit } from '../../types';
+import type { HabitView } from '../../types';
 import { HabitFrequencyPicker, Stepper } from './HabitFrequencyPicker';
 import { DURATION_DAYS, SECTIONS, defaultHabitCategory, defaultSchedule, formatHabitDays, habitSectionLabel, toDateKey, type HabitSchedule } from './habitSchedule';
 
@@ -23,7 +23,7 @@ export interface HabitFormInput {
 
 interface DialogProps {
   open: boolean;
-  habit?: Habit;
+  habit?: HabitView;
   onSubmit: (input: HabitFormInput) => void | Promise<void>;
   onDismiss: () => void;
 }
@@ -46,7 +46,7 @@ export function HabitFormDialog({ open, habit, onSubmit, onDismiss }: DialogProp
   );
 }
 
-function HabitForm({ habit, title, onSubmit, onCancel }: { habit?: Habit; title: string; onSubmit: DialogProps['onSubmit']; onCancel: () => void }) {
+function HabitForm({ habit, title, onSubmit, onCancel }: { habit?: HabitView; title: string; onSubmit: DialogProps['onSubmit']; onCancel: () => void }) {
   const { t } = useI18n();
   const [name, setName] = useState(habit?.name ?? '');
   const [schedule, setSchedule] = useState<HabitSchedule>(() => {

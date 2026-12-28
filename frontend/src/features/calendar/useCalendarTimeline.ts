@@ -7,7 +7,8 @@ import {
 import { useTimelineInteraction, type Point } from './useTimelineInteraction';
 import { createWheelPageState, wheelPageStep } from './wheelPaging';
 import { getCalendarWheelDirection } from './wheelDirection';
-import { describeError, upsertEntity } from '../../runtime';
+import { describeError } from '../../lib/describeError';
+import { upsertEntity } from '../../storage/entityHooks';
 import { timezone } from '../tasks/taskData';
 import type { DateTimeRangeValue } from '../../components/DateTimeRangeSheet';
 

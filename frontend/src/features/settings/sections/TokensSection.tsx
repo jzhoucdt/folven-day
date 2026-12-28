@@ -7,7 +7,7 @@ import { SettingsCard } from '../components/SettingsCard';
 import { useInlineConfirm } from '../components/useInlineConfirm';
 import { caption, heading, iconButton, input, primaryButton, quietButton, securityRow, subtleIcon, useIconScale } from '../styles';
 import { authPath, type CreatedPat, type Pat, type SecurityData } from '../security/useSecurityData';
-import { apiClient } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
 
 const scopeTag = 'rounded-md bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_15%,transparent)] px-1.5 py-0.5 text-11 font-medium text-[color:var(--accent)]';
 

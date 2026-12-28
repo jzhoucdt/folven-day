@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), config: {} as Record<string, unknown> }));
 
-vi.mock('../../runtime', () => ({
+vi.mock('../../lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/apiClient')>(),
   apiClient: {
     request: mocks.request,
     getConfiguredBaseUrl: () => 'http://localhost',

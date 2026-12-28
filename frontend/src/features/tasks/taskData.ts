@@ -1,5 +1,5 @@
 import { t, type MessageKey } from '../../i18n';
-import { upsertEntity } from '../../runtime';
+import { upsertEntity } from '../../storage/entityHooks';
 import type { JsonObject, Project, Task, TaskPriority } from '../../types/domain';
 
 export const priorityOptions = [

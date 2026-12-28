@@ -1,6 +1,6 @@
 import { formatDate, t } from '../../i18n';
 import type { DateTimeRangeValue } from '../../components/DateTimeRangeSheet';
-import type { Task as TaskView } from '../../types';
+import type { TaskView } from '../../types';
 import type { Task } from '../../types/domain';
 import { localDateTime, taskDay, timezone, toIso } from './taskData';
 import { DEFAULT_NEW_TASK_REMINDER_OFFSETS } from './reminderMeta';

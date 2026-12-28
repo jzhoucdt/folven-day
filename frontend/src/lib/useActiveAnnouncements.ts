@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isDemoMode } from '../demo/demoMode';
-import { apiClient } from '../runtime';
+import { apiClient } from './apiClient';
 import { isAnnouncementList, type Announcement } from './announcements';
 
 /** Public active notices for the signed-in shell. Failures are silent: a notice must never break the app. */

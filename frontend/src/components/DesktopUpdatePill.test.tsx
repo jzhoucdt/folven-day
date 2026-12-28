@@ -1,11 +1,14 @@
-﻿import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { t, useI18nStore } from '../i18n';
 import { DesktopUpdatePill } from './DesktopUpdatePill';
 
 const updater = vi.hoisted(() => ({ check: vi.fn(), predownload: vi.fn(), install: vi.fn(), request: vi.fn() }));
 vi.mock('../native/tauriBridge', () => ({ isTauri: () => true, checkDesktopUpdate: updater.check, predownloadDesktopUpdate: updater.predownload, installPredownloadedUpdate: updater.install }));
-vi.mock('../runtime', () => ({ apiClient: { request: updater.request } }));
+vi.mock('../lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/apiClient')>(),
+  apiClient: { request: updater.request },
+}));
 
 describe('DesktopUpdatePill', () => {
   beforeEach(() => {

@@ -4,9 +4,14 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), isDemo: vi.fn(() => false) }));
-vi.mock('../../../runtime', () => ({
-  apiClient: { request: mocks.request },
+vi.mock('../../../lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../lib/apiClient')>(),
+  apiClient: { request: mocks.request, subscribeRevocation: () => () => undefined },
+}));
+vi.mock('../../../storage/profileStore', () => ({
   saveProfile: vi.fn(),
+}));
+vi.mock('../../../storage/entityHooks', () => ({
   useEntities: () => [],
   useUserId: () => 'local-user',
 }));

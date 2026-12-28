@@ -10,21 +10,30 @@ const storeFixtures = vi.hoisted(() => ({
   habits: [] as Habit[],
 }));
 
-vi.mock('./runtime', () => ({
+vi.mock('./lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./lib/apiClient')>(),
   apiClient: {
     getWorkspaceKey: () => '',
     requestBlob: async () => new Blob(),
   },
+}));
+vi.mock('./storage/db', () => ({
   getDb: () => ({
     tasks: { get: async () => undefined, toArray: async () => [] },
     tags: { toArray: async () => [] },
     taskAttachmentUploads: { bulkPut: async () => undefined },
   }),
+}));
+vi.mock('./lib/describeError', () => ({
   describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+}));
+vi.mock('./storage/syncEngine', () => ({
   getSyncEngine: () => ({
     enqueueMutation: async () => undefined,
     refreshSnapshot: async () => undefined,
   }),
+}));
+vi.mock('./storage/entityHooks', () => ({
   useEntities: (type: string) => {
     if (type === 'habit') return storeFixtures.habits.slice();
     return [];

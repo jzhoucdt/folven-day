@@ -1,4 +1,4 @@
-import { apiClient } from '../../runtime';
+import { apiClient } from '../../lib/apiClient';
 
 export interface LoginResult {
   access_token: string;

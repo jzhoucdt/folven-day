@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   toggleCompletion: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('../../runtime', () => ({
+vi.mock('../../storage/entityHooks', () => ({
   upsertEntity: vi.fn().mockResolvedValue(undefined),
   useEntities: (type: string) => (type === 'task' ? mocks.tasks : []),
   useUserId: () => 'user-1',

@@ -8,7 +8,7 @@ import { useInlineConfirm } from '../components/useInlineConfirm';
 import { caption, dangerButton, quietButton, securityRow, subtleIcon, useIconScale } from '../styles';
 import { getDeviceKind, getSessionDeviceType, type DeviceKind, type SessionDeviceType } from '../security/deviceKind';
 import type { SecurityData } from '../security/useSecurityData';
-import { apiClient } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
 
 const kindIcon: Record<DeviceKind, LucideIcon> = { phone: Smartphone, desktop: Monitor, browser: Globe, generic: Monitor };
 const deviceIcon: Record<SessionDeviceType, LucideIcon> = { pc: Monitor, web: Globe, android: Smartphone, cli: Terminal };

@@ -4,7 +4,7 @@ import { useKeyboardAwareFocus, useVisualViewportInset } from '../lib/useVisualV
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
 import { useFlipList } from '../lib/useFlipList';
 import { Bell, ChevronLeft, ChevronRight, Flag, X } from 'lucide-react';
-import type { CustomList, Priority, Task } from '../types';
+import type { CustomList, Priority, TaskView } from '../types';
 import { formatTaskRange } from '../features/tasks/taskTiming';
 import type { DateTimeRangeValue } from './DateTimeRangeSheet';
 import { HalfSheet } from './HalfSheet';
@@ -20,7 +20,7 @@ interface Props {
   customLists: CustomList[];
   availableTags?: { id: string; label: string; color: string | null }[];
   onUpsertTag?: (name: string, colorHex: string | null) => Promise<string>;
-  onAddTask: (task: Omit<Task, 'id'>, schedule?: DateTimeRangeValue) => void | Promise<void>;
+  onAddTask: (task: Omit<TaskView, 'id'>, schedule?: DateTimeRangeValue) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -56,7 +56,7 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
   const [tags, setTags] = useState<string[]>([]);
   const [newTag, setNewTag] = useState('');
   const [priority, setPriority] = useState<Priority>('none');
-  const [listId, setListId] = useState<Task['listId']>('inbox');
+  const [listId, setListId] = useState<TaskView['listId']>('inbox');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [reminderOffsets, setReminderOffsets] = useState<number[]>(() => {
@@ -179,7 +179,7 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
         {titleHash.popover}
       </div>
       <div className="flex items-center gap-2">
-        <select value={String(listId)} onChange={(event) => setListId(event.target.value as Task['listId'])} aria-label={t('tasks.parentList')} className={`${field} flex-1 min-w-0`}>
+        <select value={String(listId)} onChange={(event) => setListId(event.target.value as TaskView['listId'])} aria-label={t('tasks.parentList')} className={`${field} flex-1 min-w-0`}>
           <option value="inbox">{t('tasks.inbox')}</option>
           {customLists.map((list) => <option key={list.id} value={list.id}>{list.name}</option>)}
         </select>

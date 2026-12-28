@@ -4,7 +4,7 @@ import { useSyncExternalStore, useState } from 'react';
 import { getReminderDiagnostic, subscribeReminderDiagnostic } from '../../../native/reminderDiagnostics';
 import { requestAndroidNotificationPermission } from '../../../native/androidBridge';
 import { requestWebTaskReminderPermission } from '../../../native/webNotifications';
-import { updatePreferences, usePreferences } from '../../../runtime';
+import { updatePreferences, usePreferences } from '../../../storage/preferencesStore';
 import { messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import type { SettingsEnv } from '../sections';

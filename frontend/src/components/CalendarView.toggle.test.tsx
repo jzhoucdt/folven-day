@@ -11,12 +11,16 @@ const mocks = vi.hoisted(() => ({
   preferences: { weekColorMode: 'project', weekViewColor: null, weekViewOpacity: 0.85 } as Record<string, unknown>,
 }));
 
-vi.mock('../runtime', () => ({
+vi.mock('../storage/entityHooks', () => ({
   useEntities: (type: string) => (type === 'task' ? mocks.tasks : mocks.empty),
-  usePreferences: () => mocks.preferences,
-  describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  updatePreferences: vi.fn(async () => ''),
   upsertEntity: vi.fn(async () => ''),
+}));
+vi.mock('../storage/preferencesStore', () => ({
+  usePreferences: () => mocks.preferences,
+  updatePreferences: vi.fn(async () => ''),
+}));
+vi.mock('../lib/describeError', () => ({
+  describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 
 import { CalendarView } from './CalendarView';

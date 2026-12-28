@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { usePreferences } from '../../runtime';
+import { usePreferences } from '../../storage/preferencesStore';
 import { defaultNavPrefs, normalizeNavPrefs, readLocalNavPrefs, writeLocalNavPrefs, type NavPrefs } from './navPrefs';
 
 /** Synced preferences win; the localStorage mirror gives a synchronous value before they load. */

@@ -50,9 +50,15 @@ import { DesktopUpdatePill } from './components/DesktopUpdatePill';
 import { LiveAnnouncer, announce } from './components/LiveAnnouncer';
 import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useFlipList } from './lib/useFlipList';
-import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
+import { apiClient } from './lib/apiClient';
+import { deleteEntity, useEntities, useUserId } from './storage/entityHooks';
+import { getDb } from './storage/db';
+import { getSyncEngine } from './storage/syncEngine';
+import { refreshPreferences, syncPendingPreferences, updatePreferences, usePreferences } from './storage/preferencesStore';
+import { refreshProfile, saveProfile } from './storage/profileStore';
+import { startNativeWorkspace } from './native/nativeWorkspace';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
-import type { ListId, NavTab, Task } from './types';
+import type { ListId, NavTab, TaskView } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
 import { dayKey, formatDay, lunarDay, shiftDay, toFocusLogs } from './utils/viewData';
 import { useShowChineseCalendar } from './features/calendar/lunarPreference';
@@ -358,7 +364,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     event.preventDefault();
     void saveProfile({ nickname: draftUserName.trim() || null }).then(() => setProfileMenuOpen(false)).catch(report);
   };
-  const handleAddTask = async (task: Omit<Task, 'id'>, schedule?: DateTimeRangeValue) => {
+  const handleAddTask = async (task: Omit<TaskView, 'id'>, schedule?: DateTimeRangeValue) => {
     try {
       const id = await data.addTask(task, schedule);
       if (!isMobile && activeTab === 'tasks') setSelectedTaskId(id);
@@ -375,8 +381,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const {
     liveTasks, openTasks, inboxCount, abandonedCount, todayCount, next7Count, highPriorityCount, projectCounts, tagCounts,
   } = useMemo(() => {
-    const live: Task[] = [];
-    const open: Task[] = [];
+    const live: TaskView[] = [];
+    const open: TaskView[] = [];
     let inbox = 0;
     let abandoned = 0;
     let todayTotal = 0;

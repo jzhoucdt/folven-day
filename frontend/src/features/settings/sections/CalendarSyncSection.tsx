@@ -1,7 +1,7 @@
 import { Copy, Download, Link2, RefreshCw, Server, Trash2, Upload } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
-import { apiClient } from '../../../runtime';
+import { apiClient } from '../../../lib/apiClient';
 import { dateLabel, messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { caption, dangerButton, input, primaryButton, quietButton, useIconScale } from '../styles';

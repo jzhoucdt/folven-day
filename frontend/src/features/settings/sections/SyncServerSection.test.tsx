@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => ({
   pushOutbox: vi.fn(async () => undefined),
 }));
 
-vi.mock('../../../runtime', () => ({
+vi.mock('../../../lib/apiClient', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../lib/apiClient')>(),
   apiClient: {
     getSyncMode: () => mocks.mode,
     isNative: () => true,
@@ -24,6 +25,8 @@ vi.mock('../../../runtime', () => ({
     resolveUrl: (path: string) => new URL(path, mocks.configured),
     getUserId: () => 'account-a',
   },
+}));
+vi.mock('../../../storage/syncEngine', () => ({
   getSyncEngine: () => ({ stop: mocks.stop, syncNow: mocks.syncNow, pushOutbox: mocks.pushOutbox, pullDelta: vi.fn() }),
 }));
 vi.mock('../../../i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key }) }));

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isAndroidCapacitor } from '../../native/androidBridge';
 import { isTauri } from '../../native/tauriBridge';
 import { webTaskReminderPermission } from '../../native/webNotifications';
-import { refreshProfile } from '../../runtime';
+import { refreshProfile } from '../../storage/profileStore';
 import { SettingFeedback } from './components/SettingFeedback';
 import { SettingsBackButton } from './components/SettingsDetailHeader';
 import { SettingsDetailPanel } from './components/SettingsDetailPanel';

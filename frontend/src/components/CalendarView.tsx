@@ -35,9 +35,11 @@ import { getCalendarWheelDirection } from '../features/calendar/wheelDirection';
 import {
   MAX_HOUR_HEIGHT, MIN_HOUR_HEIGHT, useCalendarTimeline,
 } from '../features/calendar/useCalendarTimeline';
-import { describeError, updatePreferences, upsertEntity } from '../runtime';
+import { describeError } from '../lib/describeError';
+import { updatePreferences } from '../storage/preferencesStore';
+import { upsertEntity } from '../storage/entityHooks';
 import type { WeekColorMode } from '../types/domain';
-import type { CustomList, Task } from '../types';
+import type { CustomList, TaskView } from '../types';
 import { ActionMenu } from './ActionMenu';
 import { CalendarQuickCreate } from './CalendarQuickCreate';
 import { FormField } from './ui/FormField';
@@ -53,7 +55,7 @@ interface CalendarViewProps {
   isMobile?: boolean;
   onCreateTask: (value: DateTimeRangeValue) => void;
   customLists?: CustomList[];
-  onAddTask?: (task: Omit<Task, 'id'>, schedule?: DateTimeRangeValue) => void | Promise<void>;
+  onAddTask?: (task: Omit<TaskView, 'id'>, schedule?: DateTimeRangeValue) => void | Promise<void>;
   availableTags?: { id: string; label: string; color: string | null }[];
   onUpsertTag?: (name: string, colorHex: string | null) => Promise<string>;
   onOpenTask: (id: string) => void;
