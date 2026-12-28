@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import re
 import secrets
 import time
 from dataclasses import dataclass
@@ -47,6 +48,45 @@ class OIDCState:
     code_verifier: str
     invite_code: str | None
     redirect_uri: str
+    desktop_redirect: str | None = None
+    desktop_state: str | None = None
+    desktop_challenge: str | None = None
+
+
+def _is_desktop_redirect(value: str) -> bool:
+    # urlsplit removes certain control characters. Reject those and empty delimiters
+    # before appending the callback query to the original URL.
+    if re.search(r"[\x00-\x20\x7f?#]", value):
+        return False
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        return False
+    return (
+        parts.scheme == "http"
+        and parts.hostname == "127.0.0.1"
+        and parts.username is None
+        and parts.password is None
+        and port is not None
+        and 1024 <= port <= 65535
+        and parts.path == "/oidc/callback"
+        and not parts.query
+        and not parts.fragment
+    )
+
+
+def valid_desktop_oidc_parameters(redirect: str | None, state: str | None, challenge: str | None) -> bool:
+    if redirect is None and state is None and challenge is None:
+        return True
+    return (
+        isinstance(redirect, str)
+        and _is_desktop_redirect(redirect)
+        and isinstance(state, str)
+        and re.fullmatch(r"[A-Za-z0-9_-]{16,128}", state) is not None
+        and isinstance(challenge, str)
+        and re.fullmatch(r"[A-Za-z0-9_-]{43,128}", challenge) is not None
+    )
 
 
 def normalize_issuer(issuer: str) -> str:
@@ -128,6 +168,10 @@ async def begin_oidc_login(
     settings: Settings,
     redirect_uri: str,
     invite_code: str | None = None,
+    *,
+    desktop_redirect: str | None = None,
+    desktop_state: str | None = None,
+    desktop_challenge: str | None = None,
 ) -> tuple[str, str]:
     async with create_oidc_http_client() as client:
         discovery = await _get_discovery(client, settings)
@@ -136,6 +180,11 @@ async def begin_oidc_login(
     nonce = secrets.token_urlsafe(32)
     code_verifier = secrets.token_urlsafe(32)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(code_verifier.encode()).digest()).decode().rstrip("=")
+    desktop_claims = {
+        "desktop_redirect": desktop_redirect,
+        "desktop_state": desktop_state,
+        "desktop_challenge": desktop_challenge,
+    } if desktop_redirect is not None else {}
     cookie = jwt.encode(
         {
             "iss": normalize_issuer(settings.oidc_issuer_url),
@@ -146,6 +195,7 @@ async def begin_oidc_login(
             "code_verifier": code_verifier,
             "invite_code": invite_code,
             "redirect_uri": redirect_uri,
+            **desktop_claims,
         },
         _state_key(settings),
         algorithm="HS256",
@@ -181,7 +231,21 @@ def read_oidc_state(settings: Settings, cookie: str | None, state: str | None) -
         raise OIDCError("invalid_state") from exc
     if not _same_value(claims["state"], state):
         raise OIDCError("invalid_state")
-    return OIDCState(state, claims["nonce"], claims["code_verifier"], claims.get("invite_code"), claims["redirect_uri"])
+    desktop_redirect = claims.get("desktop_redirect")
+    desktop_state = claims.get("desktop_state")
+    desktop_challenge = claims.get("desktop_challenge")
+    if not valid_desktop_oidc_parameters(desktop_redirect, desktop_state, desktop_challenge):
+        raise OIDCError("invalid_state")
+    return OIDCState(
+        state=state,
+        nonce=claims["nonce"],
+        code_verifier=claims["code_verifier"],
+        invite_code=claims.get("invite_code"),
+        redirect_uri=claims["redirect_uri"],
+        desktop_redirect=desktop_redirect,
+        desktop_state=desktop_state,
+        desktop_challenge=desktop_challenge,
+    )
 
 
 def _matching_jwk(jwks: dict[str, Any], kid: str | None, algorithm: str) -> dict[str, Any] | None:

@@ -212,6 +212,7 @@ export const zhCN = {
   'auth.oidcInviteRequired': '使用单点登录创建账号时需要邀请码。',
   'auth.oidcSetupRequired': '请联系管理员完成行板的初始设置，再使用单点登录。',
   'auth.oidcSignIn': '使用 {display_name} 登录',
+  'auth.oidcWaitingBrowser': '请在浏览器中完成登录…',
   'auth.password': "密码",
   'auth.passwordLength': "密码须为 8–1024 个字符。",
   'auth.passwordUnavailable': "此服务器未启用密码登录。",

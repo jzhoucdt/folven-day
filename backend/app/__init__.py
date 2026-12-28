@@ -1,2 +1,2 @@
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 API_VERSION = "v1"

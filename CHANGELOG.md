@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.3 (2026-12-28)
+
+- Desktop OIDC now opens the system browser and uses a loopback callback with PKCE S256, keeping the frameless title bar and window controls intact. 桌面端 OIDC 改用系统浏览器，通过本地回环回调与 PKCE S256 完成登录，保留无边框标题栏和窗口控件。
+- The official cloud sign-in card offers Folven ID as the primary sign-in option. `AUTH_MODE=oidc` disables local password and SMS sign-in. 官方云登录卡片以织野账号为主要登录入口，`AUTH_MODE=oidc` 关闭本地密码与短信登录。
+
 ## v1.0.2 (2026-12-28)
 
 ### Tasks & Recurring Schedules / 待办与重复规则

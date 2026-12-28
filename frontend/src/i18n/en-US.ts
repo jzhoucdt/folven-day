@@ -214,6 +214,7 @@ export const enUS: Record<MessageKey, string> = {
   'auth.oidcInviteRequired': 'You need an invite code to create an account with single sign-on.',
   'auth.oidcSetupRequired': 'Ask your administrator to finish Folven Day setup before using single sign-on.',
   'auth.oidcSignIn': 'Sign in with {display_name}',
+  'auth.oidcWaitingBrowser': 'Complete sign-in in your browser…',
   'auth.password': "Password",
   'auth.passwordLength': "Use 8–1024 characters for the password.",
   'auth.passwordUnavailable': "This server does not support password sign-in.",
