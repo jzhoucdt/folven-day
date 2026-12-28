@@ -221,6 +221,35 @@ describe('docked task detail panel', () => {
     expect(aside()).toBeNull();
   });
 
+  it('reorders the selected tag list with native move buttons and keeps focus on the moved tag', async () => {
+    const task = { ...makeTask('a', '任务 A'), tags: ['#Work', '#Urgent'] };
+    await render(task);
+
+    const list = container.querySelector('[role="list"][aria-label="已选标签"]');
+    expect(list?.querySelectorAll('li[draggable="true"]')).toHaveLength(2);
+
+    const moveWorkLeft = container.querySelector<HTMLButtonElement>('button[aria-label="左移标签「#Work」"]');
+    const moveWorkRight = container.querySelector<HTMLButtonElement>('button[aria-label="右移标签「#Work」"]');
+    const moveUrgentRight = container.querySelector<HTMLButtonElement>('button[aria-label="右移标签「#Urgent」"]');
+    expect(moveWorkLeft?.disabled).toBe(true);
+    expect(moveWorkRight?.disabled).toBe(false);
+    expect(moveUrgentRight?.disabled).toBe(true);
+    expect(moveWorkRight?.classList.contains('fv-focus-ring')).toBe(true);
+    expect(moveWorkRight?.classList.contains('fv-target-24')).toBe(true);
+
+    await act(async () => {
+      moveWorkRight?.focus();
+      moveWorkRight?.click();
+    });
+    expect(onUpdateTask).toHaveBeenCalledTimes(1);
+    expect(onUpdateTask.mock.calls[0]?.slice(0, 2)).toEqual(['a', { tags: ['#Urgent', '#Work'] }]);
+
+    await render({ ...task, tags: ['#Urgent', '#Work'] });
+    expect(moveWorkRight?.disabled).toBe(true);
+    expect(moveWorkLeft?.disabled).toBe(false);
+    expect(document.activeElement).toBe(moveWorkLeft);
+  });
+
   it('renders sequential h2 and h3 headings without h4 headings', async () => {
     await render(makeTask('a', '任务 A'));
     const headings = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6'));

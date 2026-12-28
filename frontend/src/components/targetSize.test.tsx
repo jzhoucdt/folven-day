@@ -8,6 +8,7 @@ import type { Task } from '../types';
 import { CalendarQuickCreate } from './CalendarQuickCreate';
 import { TaskCheckbox } from './TaskCheckbox';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
+import { PRIORITY_CONFIG } from './taskPresentation';
 
 afterEach(cleanup);
 
@@ -22,7 +23,7 @@ describe('WCAG 2.2 SC 2.5.8 compact pointer targets', () => {
     const { rerender } = render(
       <TaskCheckbox size={size} checked={false} priority="high" onChange={onChange} label="Complete task" />,
     );
-    const button = screen.getByRole('button', { name: 'Complete task' });
+    const button = screen.getByRole('button', { name: `Complete task · ${PRIORITY_CONFIG.high.label}` });
     expect(button.classList.contains('fv-target-24')).toBe(true);
     expect(button.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(button);
@@ -83,7 +84,9 @@ describe('WCAG 2.2 SC 2.5.8 compact pointer targets', () => {
     );
 
     const removeButton = screen.getByRole('button', { name: t('tasks.removeTag', { name: 'deep-work' }) });
-    const subtaskButton = screen.getByRole('button', { name: t('tasks.namedSubtask', { title: 'Check 24px box' }) });
+    const subtaskButton = screen.getByRole('button', {
+      name: `${t('tasks.namedSubtask', { title: 'Check 24px box' })} · ${PRIORITY_CONFIG.none.label}`,
+    });
     const addFileButton = screen.getByRole('button', { name: t('tasks.addFile') });
     for (const button of [removeButton, subtaskButton, addFileButton]) {
       expect(button.classList.contains('fv-target-24')).toBe(true);

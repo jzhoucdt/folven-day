@@ -1,5 +1,5 @@
 import { t, useI18n } from '../i18n';
-import React, { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { DockedDetailExitContext } from './TaskWorkspaceLayout';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useFlipList } from '../lib/useFlipList';
@@ -7,6 +7,8 @@ import {
   Bell,
   Calendar,
   CalendarClock,
+  ChevronLeft,
+  ChevronRight,
   FileText,
   Flag,
   Folder,
@@ -207,6 +209,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   const [dragTag, setDragTag] = useState<string | null>(null);
   const [dragOrder, setDragOrder] = useState<string[] | null>(null);
   const tagRow = useRef<HTMLDivElement>(null);
+  const moveTagFocus = useRef<HTMLButtonElement>(null);
   // While dragging, pills re-order locally on dragover (FLIP glide); the order is persisted once on drop/dragend.
   const shownTags = dragOrder ?? task.tags;
   const tagFlip = useFlipList(shownTags.join('|'));
@@ -227,6 +230,30 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
     setDragOrder(null);
     if (order && order.join('\u0000') !== task.tags.join('\u0000')) void onUpdateTask(task.id, { tags: order });
   };
+  const moveTagBy = (index: number, delta: -1 | 1, button: HTMLButtonElement) => {
+    const target = index + delta;
+    const tag = task.tags[index];
+    const adjacent = task.tags[target];
+    if (dragTag || tag === undefined || adjacent === undefined) return;
+    moveTagFocus.current = document.activeElement === button ? button : null;
+    tagFlip.snapshot();
+    const next = [...task.tags];
+    next[index] = adjacent;
+    next[target] = tag;
+    void onUpdateTask(task.id, { tags: next }).then((saved) => {
+      if (!saved && moveTagFocus.current === button) moveTagFocus.current = null;
+    });
+  };
+
+  useLayoutEffect(() => {
+    const button = moveTagFocus.current;
+    moveTagFocus.current = null;
+    if (task.tags.length < 2 || !button?.isConnected || (document.activeElement !== button && document.activeElement !== document.body)) return;
+    const next = button.disabled
+      ? button.parentElement?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      : button;
+    next?.focus({ preventScroll: true });
+  }, [task.tags]);
 
   // Close the tag popover on outside click or Escape.
   useEffect(() => {
@@ -545,43 +572,65 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
             <div ref={tagRow} className="relative flex items-start gap-2.5 pt-1">
               <Tag className="w-3.5 h-3.5 mt-1.5 text-[color:var(--text-secondary)] shrink-0" />
               <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
-                {shownTags.map((label, index) => (
-                  <div
-                    key={label}
-                    ref={tagFlip.ref(label)}
-                    role="listitem"
-                    draggable
-                    title={t('tasks.reorderTagsHint')}
-                    onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', label); setDragTag(label); setDragOrder([...task.tags]); }}
-                    onDragOver={(event) => {
-                      if (!dragTag) return;
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = 'move';
-                      liveMoveTag(dragTag, label);
-                    }}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      endTagDrag();
-                    }}
-                    onDragEnd={endTagDrag}
-                    className={`inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-full text-xs font-medium bg-[#F1EFE9] dark:bg-[#212226] text-[color:var(--text-primary)] dark:text-[#E2E0D8] cursor-grab active:cursor-grabbing select-none transition-[box-shadow,opacity,scale] duration-150 ${
-                      dragTag === label
-                        ? 'opacity-40 scale-95 ring-1 ring-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]'
-                        : index === 0 ? 'ring-1 ring-[color:color-mix(in_srgb,var(--accent)_25%,transparent)]' : ''
-                    }`}
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: tagColor(label) }} />
-                    {label}
-                    <button
-                      type="button"
-                      onClick={() => toggleTag(label)}
-                      aria-label={t('tasks.removeTag', { name: label })}
-                      className="fv-target-24 relative p-0.5 rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] active:[&>svg]:scale-[0.97] transition-colors"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
+                {shownTags.length > 0 && (
+                  // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics when CSS removes list markers.
+                  <ul role="list" aria-label={t('tasks.selectedTags')} className="contents">
+                    {shownTags.map((label, index) => (
+                      <li
+                        key={label}
+                        ref={tagFlip.ref(label)}
+                        draggable
+                        title={t('tasks.reorderTagsHint')}
+                        onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', label); setDragTag(label); setDragOrder([...task.tags]); }}
+                        onDragOver={(event) => {
+                          if (!dragTag) return;
+                          event.preventDefault();
+                          event.dataTransfer.dropEffect = 'move';
+                          liveMoveTag(dragTag, label);
+                        }}
+                        onDrop={(event) => {
+                          event.preventDefault();
+                          endTagDrag();
+                        }}
+                        onDragEnd={endTagDrag}
+                        className={`group/tag relative inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-full text-xs font-medium bg-[#F1EFE9] dark:bg-[#212226] text-[color:var(--text-primary)] dark:text-[#E2E0D8] cursor-grab active:cursor-grabbing select-none transition-[box-shadow,opacity,scale] duration-150 hover:z-10 focus-within:z-10 ${
+                          dragTag === label
+                            ? 'opacity-40 scale-95 ring-1 ring-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]'
+                            : index === 0 ? 'ring-1 ring-[color:color-mix(in_srgb,var(--accent)_25%,transparent)]' : ''
+                        }`}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: tagColor(label) }} />
+                        <span>{label}</span>
+                        {shownTags.length > 1 && (
+                          <div className="pointer-events-none absolute bottom-[calc(100%-1px)] left-0 inline-flex rounded-full border border-[color:var(--border-hairline)] bg-[color:var(--surface)] opacity-0 shadow-sm group-hover/tag:pointer-events-auto group-hover/tag:opacity-100 group-focus-within/tag:pointer-events-auto group-focus-within/tag:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:mr-0.5 pointer-coarse:rounded-none pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none">
+                            <IconButton
+                              disabled={index === 0}
+                              onClick={(event) => moveTagBy(index, -1, event.currentTarget)}
+                              label={t('tasks.moveTagLeft', { name: label })}
+                              icon={<ChevronLeft className="size-3" />}
+                              className="fv-target-24 fv-focus-ring relative grid size-6 place-items-center rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                            />
+                            <IconButton
+                              disabled={index === shownTags.length - 1}
+                              onClick={(event) => moveTagBy(index, 1, event.currentTarget)}
+                              label={t('tasks.moveTagRight', { name: label })}
+                              icon={<ChevronRight className="size-3" />}
+                              className="fv-target-24 fv-focus-ring relative grid size-6 place-items-center rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                            />
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => toggleTag(label)}
+                          aria-label={t('tasks.removeTag', { name: label })}
+                          className="fv-target-24 fv-focus-ring relative p-0.5 rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] active:[&>svg]:scale-[0.97] transition-colors"
+                        >
+                          <X className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <button
                   type="button"
                   onClick={() => {
