@@ -1,12 +1,14 @@
 FROM node:22-alpine AS build
-WORKDIR /app
-COPY package.json package-lock.json ./
+WORKDIR /repo/frontend
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY index.html tsconfig.json vite.config.ts vite.analytics.ts vite.cssCompat.ts vite.cssFallbacks.ts vite.demoMeta.ts vite.themeBoot.ts ./
-COPY public/ ./public/
-COPY src/ ./src/
+COPY LICENSE THIRD_PARTY_NOTICES.md /repo/
+COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts frontend/vite.analytics.ts frontend/vite.cssCompat.ts frontend/vite.cssFallbacks.ts frontend/vite.demoMeta.ts frontend/vite.themeBoot.ts ./
+COPY frontend/public/ ./public/
+COPY frontend/src/ ./src/
 RUN npm run build
 
 FROM nginx:1.28-alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist/ /usr/share/nginx/html/
+COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /repo/frontend/dist/ /usr/share/nginx/html/
+COPY --chmod=0444 LICENSE THIRD_PARTY_NOTICES.md /usr/share/nginx/html/

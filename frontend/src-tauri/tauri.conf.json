@@ -58,6 +58,11 @@
       "../public/icons/dailyos-192.png",
       "../public/icons/dailyos-512.png"
     ],
+    "licenseFile": "../../LICENSE",
+    "resources": {
+      "../../LICENSE": "LICENSE",
+      "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+    },
     "createUpdaterArtifacts": false,
     "windows": {
       "nsis": {

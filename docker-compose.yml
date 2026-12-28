@@ -1,6 +1,8 @@
 x-backend: &backend
   image: dailyos-api:1.0.0
-  build: ./backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
   env_file: "${DAILYOS_ENV_FILE:-.env}"
   environment:
     # With managed PostgreSQL, set DATABASE_URL in .env and scale db to zero.
@@ -48,7 +50,9 @@ services:
       retries: 12
 
   web:
-    build: ./frontend
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
     restart: unless-stopped
     depends_on:
       api:

@@ -8,12 +8,37 @@ import { demoHtmlMeta } from './vite.demoMeta.ts';
 import { legacyCssCompat } from './vite.cssCompat.ts';
 import { inlineThemeBoot } from './vite.themeBoot.ts';
 
+const LEGAL_NOTICE_FILES = ['LICENSE', 'THIRD_PARTY_NOTICES.md'] as const;
+
+function bundleLegalNotices(): Plugin {
+  return {
+    name: 'dailyos-legal-notices',
+    apply: 'build',
+    generateBundle() {
+      for (const fileName of LEGAL_NOTICE_FILES) {
+        const sourcePath = new URL(`../${fileName}`, import.meta.url);
+        const source = readFileSync(sourcePath);
+        if (source.byteLength === 0) {
+          throw new Error(`Root legal notice file is empty: ${fileName}`);
+        }
+        this.emitFile({
+          type: 'asset',
+          fileName,
+          source,
+        });
+      }
+    },
+  };
+}
+
 function collectBootShellFiles(bundle: Record<string, { type: string; isEntry?: boolean; imports?: string[]; source?: string | Uint8Array; viteMetadata?: { importedCss?: Set<string> } }>): {
   shellFiles: string[];
   runtimeFiles: string[];
   offlineFiles: string[];
 } {
-  const allFiles = Object.keys(bundle).filter((file) => !file.endsWith('.map'));
+  const allFiles = Object.keys(bundle).filter(
+    (file) => !file.endsWith('.map') && !LEGAL_NOTICE_FILES.includes(file as (typeof LEGAL_NOTICE_FILES)[number]),
+  );
   const shellSet = new Set<string>();
   const queue: string[] = [];
 
@@ -110,7 +135,7 @@ function offlineShell(): Plugin {
 export default defineConfig(({ mode }) => {
   const apiTarget = loadEnv(mode, process.cwd()).VITE_API_BASE_URL;
   return {
-    plugins: [react(), tailwindcss(), inlineThemeBoot(), demoHtmlMeta(), legacyCssCompat(), offlineShell()],
+    plugins: [react(), tailwindcss(), inlineThemeBoot(), demoHtmlMeta(), legacyCssCompat(), bundleLegalNotices(), offlineShell()],
     server: apiTarget ? { proxy: { '/api': { target: apiTarget, changeOrigin: true } } } : undefined,
     build: {
       cssCodeSplit: false,

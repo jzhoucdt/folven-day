@@ -41,6 +41,36 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
+
+    sourceSets {
+        main {
+            assets.srcDir(layout.buildDirectory.dir('generated/legalNotices/assets'))
+        }
+    }
+}
+
+def repoRootDir = rootProject.projectDir.parentFile.parentFile
+def generatedLegalNoticesDir = layout.buildDirectory.dir('generated/legalNotices/assets')
+
+def stageLegalNotices = tasks.register('stageLegalNotices', Copy) {
+    from(repoRootDir) {
+        include 'LICENSE', 'THIRD_PARTY_NOTICES.md'
+    }
+    into generatedLegalNoticesDir
+    doFirst {
+        ['LICENSE', 'THIRD_PARTY_NOTICES.md'].each { fileName ->
+            def src = new File(repoRootDir, fileName)
+            if (!src.isFile() || src.length() == 0L) {
+                throw new GradleException("Missing or empty root legal notice file: ${src}")
+            }
+        }
+    }
+}
+
+tasks.configureEach { task ->
+    if (task.name.startsWith('merge') && task.name.endsWith('Assets')) {
+        task.dependsOn(stageLegalNotices)
+    }
 }
 
 dependencies {

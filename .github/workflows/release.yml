@@ -22,7 +22,11 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+      - name: Stage legal notices into web distribution
+        run: python3 ../scripts/stage_legal_notices.py --dest dist
       - run: tar -C dist -czf "dailyos-web-${GITHUB_REF_NAME}.tar.gz" .
+      - name: Verify web archive legal notices
+        run: python3 ../scripts/verify_legal_notices.py web --archive "dailyos-web-${GITHUB_REF_NAME}.tar.gz" --dist-dir dist
       - uses: actions/upload-artifact@v4
         with:
           name: dailyos-web
@@ -33,14 +37,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate root legal notices
+        run: python3 scripts/stage_legal_notices.py --validate-only
       - name: Build and archive Linux container images
         run: |
           version=${GITHUB_REF_NAME#v}
           api="dailyos-api:$version"
           web="dailyos-web:$version"
-          docker build --tag "$api" ./backend
-          docker build --tag "$web" ./frontend
+          docker build --file backend/Dockerfile --tag "$api" .
+          docker build --file frontend/Dockerfile --tag "$web" .
           docker save "$api" "$web" | gzip > "dailyos-docker-${GITHUB_REF_NAME}-linux-amd64.tar.gz"
+      - name: Verify Docker archive legal notices
+        run: python3 scripts/verify_legal_notices.py docker --archive "dailyos-docker-${GITHUB_REF_NAME}-linux-amd64.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: dailyos-docker
@@ -64,6 +72,9 @@ jobs:
       - run: rustup update stable
       - run: npm ci
       - run: npm ci --prefix src-tauri
+      - name: Validate root legal notices
+        shell: pwsh
+        run: python ../scripts/stage_legal_notices.py --validate-only
       - name: Build NSIS desktop installer
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -131,6 +142,9 @@ jobs:
             }
             $payload | ConvertTo-Json -Depth 10 | Set-Content 'desktop-artifacts/latest.json'
           }
+      - name: Verify desktop bundle legal notices
+        shell: pwsh
+        run: python ../scripts/verify_legal_notices.py desktop --tauri-config src-tauri/tauri.conf.json --installer "desktop-artifacts/FolvenDay-$env:GITHUB_REF_NAME-windows-x64-setup.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: dailyos-desktop
@@ -165,6 +179,8 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0'
       - run: npm ci
+      - name: Validate root legal notices
+        run: python3 ../scripts/stage_legal_notices.py --validate-only
       - run: npm run build
       - run: npx cap sync android
       - name: Require Android release signing secrets
@@ -195,6 +211,8 @@ jobs:
           APKSIGNER="$SDK_ROOT/build-tools/35.0.0/apksigner"
           "$APKSIGNER" verify "$apk"
       - run: cp android/app/build/outputs/apk/release/app-release.apk "FolvenDay-${GITHUB_REF_NAME}-android.apk"
+      - name: Verify Android APK legal notices
+        run: python3 ../scripts/verify_legal_notices.py android --apk "FolvenDay-${GITHUB_REF_NAME}-android.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: dailyos-android

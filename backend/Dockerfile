@@ -1,8 +1,8 @@
 FROM python:3.12-slim AS dependencies
 
 WORKDIR /build
-COPY pyproject.toml ./
-COPY app/ ./app/
+COPY backend/pyproject.toml ./
+COPY backend/app/ ./app/
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --no-compile --prefix=/install .
 
@@ -18,8 +18,9 @@ RUN groupadd --gid 10001 dailyos \
     && install --directory --owner=10001 --group=10001 /app/files /opt/dailyos-data
 
 COPY --from=dependencies /install/ /usr/local/
-COPY alembic.ini ./
-COPY alembic/ ./alembic/
+COPY backend/alembic.ini ./
+COPY backend/alembic/ ./alembic/
+COPY --chown=root:root --chmod=0444 LICENSE THIRD_PARTY_NOTICES.md ./
 
 USER 10001:10001
 EXPOSE 8000
