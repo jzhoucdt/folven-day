@@ -6,7 +6,10 @@ import { resetDemoWorkspace, switchDemoLanguage } from './demoWorkspace';
 
 vi.mock('../App', () => ({ default: () => <main>Workspace</main> }));
 vi.mock('../theme/ThemeProvider', () => ({ ThemeProvider: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock('../storage/syncEngine', () => ({ syncEngine: { start: vi.fn(), stop: vi.fn() } }));
+vi.mock('../storage/syncEngine', () => {
+  const engine = { start: vi.fn(), stop: vi.fn() };
+  return { getSyncEngine: () => engine };
+});
 vi.mock('./demoWorkspace', () => ({
   prepareDemoWorkspace: vi.fn(),
   resetDemoWorkspace: vi.fn(),

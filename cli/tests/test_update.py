@@ -10,7 +10,7 @@ from dailyos_cli import __version__, main as cli, update
 LOGIN = ["login", "--url", "https://dailyos.example.com", "--token", "dos_pat_your_token_here",
          "--no-verify", "--json"]
 GITHUB_API = "https://api.github.com/repos/jzhoucdt/folven-day/releases/latest"
-GITEE_API = "https://gitee.com/api/v5/repos/jzhoucdt/DailyOS/releases/latest"
+CN_MIRROR_API = "https://dl.jzhou.zj.cn/dailyos/latest.json"
 major, minor, patch = map(int, __version__.split("."))
 NEWER_VERSION = f"{major}.{minor}.{patch + 1}"
 
@@ -25,7 +25,7 @@ def releases(monkeypatch, tmp_path):
     monkeypatch.setattr(update, "cache_path", lambda: cache)
 
     def get(url, *, headers, timeout):
-        assert url in (GITHUB_API, GITEE_API)
+        assert url in (GITHUB_API, CN_MIRROR_API)
         assert timeout in (2.5, 5.0)
         assert "Authorization" not in httpx.Headers(headers)
         calls.append(url)
@@ -75,36 +75,36 @@ def test_github_success_reports_source_when_up_to_date(releases, capsys):
     (429, {"message": "Rate limited"}),
     (503, {"message": "Service unavailable"}),
 ])
-def test_check_update_falls_back_to_gitee(releases, capsys, failure):
+def test_check_update_falls_back_to_mirror(releases, capsys, failure):
     _, calls, responses = releases
-    responses.extend([failure, (200, {"tag_name": f"v{NEWER_VERSION}"})])
+    responses.extend([failure, (200, {"version": NEWER_VERSION})])
 
     assert cli.main(["check-update", "--json"]) == 0
     output = capsys.readouterr()
     assert json.loads(output.out) == {
         "current_version": __version__, "latest_version": NEWER_VERSION, "update_available": True,
-        "source": "gitee",
+        "source": "mirror",
     }
     assert output.err == ""
-    assert calls == [GITHUB_API, GITEE_API]
+    assert calls == [GITHUB_API, CN_MIRROR_API]
 
 
-def test_gitee_update_hint_uses_mirror_link_and_caches_source(releases, capsys):
+def test_mirror_update_hint_uses_mirror_link_and_caches_source(releases, capsys):
     _, calls, responses = releases
-    responses.extend([httpx.ConnectTimeout, (200, {"tag_name": f"v{NEWER_VERSION}"})])
+    responses.extend([httpx.ConnectTimeout, (200, {"version": NEWER_VERSION})])
 
     assert cli.main(["check-update"]) == 0
     output = capsys.readouterr()
-    assert "source: gitee" in output.out
-    assert "https://gitee.com/jzhoucdt/DailyOS/releases" in output.out
+    assert "source: mirror" in output.out
+    assert "https://www.znovel.xyz/zh/download/" in output.out
     assert output.err == ""
 
     assert cli.main(LOGIN) == 0
     output = capsys.readouterr()
     assert json.loads(output.out)["verified"] is False
-    assert "source: gitee" in output.err
-    assert "https://gitee.com/jzhoucdt/DailyOS/releases" in output.err
-    assert calls == [GITHUB_API, GITEE_API]
+    assert "source: mirror" in output.err
+    assert "https://www.znovel.xyz/zh/download/" in output.err
+    assert calls == [GITHUB_API, CN_MIRROR_API]
 
 
 def test_check_update_handles_both_sources_unreachable(releases, capsys):
@@ -125,7 +125,7 @@ def test_check_update_handles_both_sources_unreachable(releases, capsys):
     output = capsys.readouterr()
     assert json.loads(output.out)["verified"] is False
     assert output.err == ""
-    assert calls == [GITHUB_API, GITEE_API] * 2
+    assert calls == [GITHUB_API, CN_MIRROR_API] * 2
 
 
 def test_automatic_check_uses_24_hour_cache(releases, capsys):
@@ -148,6 +148,22 @@ def test_automatic_check_uses_24_hour_cache(releases, capsys):
         assert json.loads(output.out)["verified"] is False
         assert len(calls) == (2 if expired else 1)
         assert (NEWER_VERSION in output.err) if expired else not output.err
+
+
+def test_automatic_check_refreshes_cache_with_retired_source(releases, capsys):
+    cache, calls, responses = releases
+    responses.append((200, {"tag_name": f"v{__version__}"}))
+
+    assert cli.main(LOGIN) == 0
+    assert capsys.readouterr().err == ""
+    cached = json.loads(cache.read_text(encoding="utf-8"))
+    cached["source"] = "retired-source"
+    cache.write_text(json.dumps(cached), encoding="utf-8")
+
+    responses.append((200, {"tag_name": f"v{NEWER_VERSION}"}))
+    assert cli.main(LOGIN) == 0
+    assert NEWER_VERSION in capsys.readouterr().err
+    assert calls == [GITHUB_API, GITHUB_API]
 
 
 def test_explicit_check_refreshes_cached_result(releases, capsys):
