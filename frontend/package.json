@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "lint": "tsc --noEmit",
+    "lint": "biome lint src && tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build",
@@ -35,6 +35,7 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@capacitor/cli": "6.2.4",
     "@csstools/postcss-cascade-layers": "^6.0.2",
     "@folven/guard": "https://github.com/jzhoucdt/folven-kit/releases/download/v0.1.0/folven-guard-0.1.0.tgz",

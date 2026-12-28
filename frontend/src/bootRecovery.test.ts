@@ -11,6 +11,11 @@ function extractPreBootScript(): string {
   return readFileSync(resolve(frontendRoot, 'public/boot-error.js'), 'utf8');
 }
 
+function runPreBootScript(): void {
+  // biome-ignore lint/security/noGlobalEval: test evaluates public/boot-error.js inside jsdom
+  window.eval(extractPreBootScript());
+}
+
 afterEach(() => {
   cleanup();
   delete window.__DAILYOS_BOOT_SUCCEEDED__;
@@ -26,7 +31,7 @@ describe('pre-boot recovery and boot hook', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36',
     );
-    window.eval(extractPreBootScript());
+    runPreBootScript();
 
     window.__DAILYOS_SHOW_BOOT_ERROR__?.(new Error('Chunk load failed'));
 
@@ -42,7 +47,7 @@ describe('pre-boot recovery and boot hook', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (Linux; Android 13; Pixel 7 Build/TQ3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/114.0.0.0 Mobile Safari/537.36',
     );
-    window.eval(extractPreBootScript());
+    runPreBootScript();
 
     window.__DAILYOS_SHOW_BOOT_ERROR__?.(new Error('SyntaxError: Unexpected token'));
 
@@ -53,7 +58,7 @@ describe('pre-boot recovery and boot hook', () => {
 
   it('suppresses the pre-boot error card after window.__DAILYOS_BOOT_SUCCEEDED__ is called', () => {
     document.body.innerHTML = '<div id="root"></div>';
-    window.eval(extractPreBootScript());
+    runPreBootScript();
 
     window.__DAILYOS_BOOT_SUCCEEDED__?.();
     window.__DAILYOS_SHOW_BOOT_ERROR__?.(new Error('Post-boot crash'));
