@@ -145,7 +145,18 @@ describe('demo API', () => {
     const upload = await demoFetch('/files/upload', { method: 'POST', body: form });
     expect(upload.status).toBe(200);
     const file = await upload.json();
-    expect(file).toMatchObject({ filename: 'review.txt', mime_type: 'text/plain', size_bytes: 19, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(file).toMatchObject({
+      task_id: task.id,
+      user_id: expect.any(String),
+      filename: 'review.txt',
+      mime_type: 'text/plain',
+      size_bytes: 19,
+      sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      version: 1,
+      created_at: expect.any(String),
+      updated_at: expect.any(String),
+      deleted_at: null,
+    });
     const downloaded = await demoFetch(`/files/${file.id}`);
     expect(await downloaded.text()).toBe('A local attachment.');
     const snapshot = await request(sync + '/snapshot');

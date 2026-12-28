@@ -74,6 +74,7 @@ async def test_all_models_create_in_sqlite() -> None:
         "sms_otp_codes",
         "subtasks",
         "sync_changelog",
+        "sync_compaction_state",
         "system_announcements",
         "tags",
         "task_comments",

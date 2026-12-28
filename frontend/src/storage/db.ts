@@ -44,7 +44,7 @@ export interface TaskAttachmentUpload {
   file: Blob;
   filename: string;
   createdAt: string;
-  uploaded?: Pick<Attachment, 'id' | 'filename' | 'mimeType' | 'sizeBytes' | 'sha256'>;
+  uploaded?: Attachment | Pick<Attachment, 'id' | 'filename' | 'mimeType' | 'sizeBytes' | 'sha256'>;
   error?: string;
   offlineWorkspace?: string;
 }

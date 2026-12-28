@@ -18,6 +18,7 @@ from app.services.sync_engine import (
     acquire_user_sync_lock,
     apply_mutation,
     flush_batch,
+    get_sync_compaction_floor,
     is_valid_required_text,
     serialize_change,
     serialize_entity,
@@ -259,7 +260,9 @@ async def pull_changes(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    floor = int(getattr(request.app.state, "sync_compaction_floor", 0))
+    configured_floor = int(getattr(request.app.state, "sync_compaction_floor", 0))
+    persisted_floor = await get_sync_compaction_floor(session)
+    floor = max(configured_floor, persisted_floor)
     if since_seq < floor:
         return JSONResponse(status_code=410, content={"detail": "resync_required", "compaction_floor": floor})
     changes = list(

@@ -8,7 +8,7 @@ from typing import Any, Literal, get_args
 from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import insert, select, text
+from sqlalchemy import delete, insert, select, text
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -859,3 +859,49 @@ async def apply_mutation(
         await record_task_recurrence(session, entity)
     result["seq"] = change.seq
     return await record_processed(result, seq=change.seq)
+
+
+_COMPACTION_STATE_ID = 1
+
+
+async def get_sync_compaction_floor(session: AsyncSession) -> int:
+    floor = await session.scalar(
+        select(models.SyncCompactionState.compaction_floor).where(
+            models.SyncCompactionState.id == _COMPACTION_STATE_ID
+        )
+    )
+    return int(floor or 0)
+
+
+async def set_sync_compaction_floor(session: AsyncSession, floor: int) -> int:
+    if floor < 0:
+        raise ValueError("sync_compaction_floor must be non-negative")
+    now = _db_now(session)
+    state = await session.get(models.SyncCompactionState, _COMPACTION_STATE_ID)
+    if state is None:
+        state = models.SyncCompactionState(
+            id=_COMPACTION_STATE_ID,
+            compaction_floor=floor,
+            updated_at=now,
+        )
+        session.add(state)
+    else:
+        state.compaction_floor = max(state.compaction_floor, floor)
+        state.updated_at = now
+    await session.flush()
+    return int(state.compaction_floor)
+
+
+async def compact_sync_changelog(session: AsyncSession, floor: int) -> tuple[int, int]:
+    """Persist the compaction floor and prune SyncChangelog rows at or below it.
+
+    Rows strictly newer than the persisted floor (seq > persisted_floor) are never pruned.
+    """
+    persisted_floor = await set_sync_compaction_floor(session, floor)
+    if persisted_floor == 0:
+        return 0, 0
+    result = await session.execute(
+        delete(models.SyncChangelog).where(models.SyncChangelog.seq <= persisted_floor)
+    )
+    deleted_count = int(getattr(result, "rowcount", 0) or 0)
+    return persisted_floor, deleted_count

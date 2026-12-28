@@ -8,22 +8,25 @@ import { useWorkspaceData } from './useWorkspaceData';
 const storeFixtures = vi.hoisted(() => ({
   tasks: [] as Task[],
   habits: [] as Habit[],
+  workspaceKey: '',
+  bulkPutUploads: vi.fn(async () => undefined),
+  refreshSnapshot: vi.fn(async () => undefined),
 }));
 
 vi.mock('./runtime', () => ({
   apiClient: {
-    getWorkspaceKey: () => '',
+    getWorkspaceKey: () => storeFixtures.workspaceKey,
     requestBlob: async () => new Blob(),
   },
   getDb: () => ({
     tasks: { get: async () => undefined, toArray: async () => [] },
     tags: { toArray: async () => [] },
-    taskAttachmentUploads: { bulkPut: async () => undefined },
+    taskAttachmentUploads: { bulkPut: storeFixtures.bulkPutUploads },
   }),
   describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   getSyncEngine: () => ({
     enqueueMutation: async () => undefined,
-    refreshSnapshot: async () => undefined,
+    refreshSnapshot: storeFixtures.refreshSnapshot,
   }),
   useEntities: (type: string) => {
     if (type === 'habit') return storeFixtures.habits.slice();
@@ -37,6 +40,9 @@ afterEach(() => {
   cleanup();
   storeFixtures.tasks = [];
   storeFixtures.habits = [];
+  storeFixtures.workspaceKey = '';
+  storeFixtures.bulkPutUploads.mockClear();
+  storeFixtures.refreshSnapshot.mockClear();
   useI18nStore.getState().setLanguage('system');
   vi.restoreAllMocks();
 });
@@ -122,5 +128,19 @@ describe('useWorkspaceData malformed record resilience', () => {
     expect(warnSpy).toHaveBeenCalledTimes(2);
     expect(warnSpy.mock.calls.some(([msg]) => String(msg).includes('habit-broken'))).toBe(true);
     expect(warnSpy.mock.calls.some(([msg]) => String(msg).includes('task-broken'))).toBe(true);
+  });
+
+  it('queues attachment uploads without calling sync.refreshSnapshot', async () => {
+    storeFixtures.workspaceKey = 'cloud-workspace';
+    const { result } = renderHook(() => useWorkspaceData(new Date('2026-12-21T10:00:00Z')));
+    const files = [
+      new File(['a'], 'a.txt', { type: 'text/plain' }),
+      new File(['b'], 'b.txt', { type: 'text/plain' }),
+    ];
+
+    await result.current.uploadAttachments('task-1', files);
+
+    expect(storeFixtures.bulkPutUploads).toHaveBeenCalledOnce();
+    expect(storeFixtures.refreshSnapshot).not.toHaveBeenCalled();
   });
 });

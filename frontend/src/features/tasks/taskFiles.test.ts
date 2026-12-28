@@ -41,6 +41,75 @@ describe('startTaskAttachmentUploads', () => {
     expect(reportHttpRestriction).toHaveBeenCalledTimes([402, 403, 426].includes(status) ? 1 : 0);
     stop();
   });
+
+  it('upserts uploaded attachments directly into db.attachments without calling refreshSnapshot', async () => {
+    const entries = [1, 2, 3].map((index) => ({
+      id: `upload-${index}`,
+      userId: 'user-1',
+      taskId: 'task-1',
+      file: new Blob([`file-${index}`], { type: 'text/plain' }),
+      filename: `doc-${index}.txt`,
+      createdAt: `2026-01-0${index}T00:00:00Z`,
+    }));
+    const putAttachment = vi.fn(async () => 'ok');
+    const deleteUpload = vi.fn(async (_id: string) => undefined);
+    const updateUpload = vi.fn(async () => 1);
+    const refreshSnapshot = vi.fn(async () => undefined);
+    let uploadIndex = 0;
+    const request = vi.fn(async (path: string) => {
+      if (path === '/files/presign') throw new ApiError(501, { detail: 'Not configured' });
+      if (path === '/files/upload') {
+        uploadIndex += 1;
+        return {
+          id: `att-${uploadIndex}`,
+          user_id: 'user-1',
+          task_id: 'task-1',
+          filename: `doc-${uploadIndex}.txt`,
+          mime_type: 'text/plain',
+          size_bytes: 6,
+          sha256: `sha-${uploadIndex}`,
+          version: 1,
+          created_at: `2026-01-0${uploadIndex}T00:00:01Z`,
+          updated_at: `2026-01-0${uploadIndex}T00:00:01Z`,
+          deleted_at: null,
+        };
+      }
+      throw new Error(`Unexpected path: ${path}`);
+    });
+    const db = {
+      taskAttachmentUploads: {
+        where: () => ({ equals: () => ({ sortBy: async () => entries }) }),
+        update: updateUpload,
+        delete: deleteUpload,
+      },
+      tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
+      attachments: { put: putAttachment },
+    } as unknown as DailyOSDB;
+    const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
+    const sync = { refreshSnapshot } as unknown as SyncEngine;
+
+    const stop = startTaskAttachmentUploads(db, api, sync, 'user-1');
+    await vi.waitFor(() => expect(deleteUpload).toHaveBeenCalledTimes(3));
+    stop();
+
+    expect(refreshSnapshot).not.toHaveBeenCalled();
+    expect(request.mock.calls.filter(([path]) => path === '/files/upload')).toHaveLength(3);
+    expect(putAttachment).toHaveBeenCalledTimes(3);
+    expect(putAttachment).toHaveBeenNthCalledWith(1, {
+      id: 'att-1',
+      userId: 'user-1',
+      taskId: 'task-1',
+      filename: 'doc-1.txt',
+      mimeType: 'text/plain',
+      sizeBytes: 6,
+      sha256: 'sha-1',
+      version: 1,
+      createdAt: '2026-01-01T00:00:01Z',
+      updatedAt: '2026-01-01T00:00:01Z',
+      deletedAt: null,
+    });
+    expect(deleteUpload.mock.calls.map(([id]) => id)).toEqual(['upload-1', 'upload-2', 'upload-3']);
+  });
 });
 
 describe('uploadTaskAttachment', () => {

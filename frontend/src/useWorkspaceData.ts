@@ -7,7 +7,7 @@ import { createHabitViewIndex, createTaskViewIndex, dayKey, habitCheckin, habitV
 import { encodeSchedule, type HabitSchedule } from './features/habits/habitSchedule';
 import type { DateTimeRangeValue } from './components/DateTimeRangeSheet';
 import type { ProjectPlacement } from './components/ProjectFormDialog';
-import { isDemoMode } from './demo/demoMode';
+import { notifyTaskAttachmentUploads } from './features/tasks/taskFiles';
 import type { Habit, Task } from './types';
 import type { SyncEntities, SyncEntityType, Task as TaskRecord } from './types/domain';
 
@@ -234,7 +234,7 @@ export function useWorkspaceData(now: Date) {
     await database.taskAttachmentUploads.bulkPut(files.map((file) => ({
       id: crypto.randomUUID(), userId, taskId, file, filename: file.name, createdAt: new Date().toISOString(),
     })));
-    if (workspace && (isDemoMode() || navigator.onLine)) void sync.refreshSnapshot().catch(() => undefined);
+    notifyTaskAttachmentUploads();
   }
 
   async function openAttachment(_taskId: string, attachmentId: string) {
