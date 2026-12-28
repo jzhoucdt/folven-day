@@ -42,7 +42,7 @@ export function FocusRecordModal({ session, target, tasks, habits, busy, onClose
       onClose={() => { void closeRef.current?.(); }}
       label={t('views.focus.history')}
       overlayClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/50"
-      panelClassName="relative w-full max-w-md rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 animate-fade-in"
+      panelClassName="relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 animate-fade-in"
     >
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">{t('views.focus.history')}</h2>
@@ -53,7 +53,7 @@ export function FocusRecordModal({ session, target, tasks, habits, busy, onClose
           <span className="min-w-0 truncate text-15 font-medium text-[color:var(--text-primary)]">{title ?? t('views.focus.freeFocus')}</span>
           <button ref={pickerTrigger} type="button" onClick={() => setPicking((open) => !open)} aria-label={t('views.focus.changeLink')} title={t('views.focus.changeLink')}
             className="p-1.5 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--accent)] hover:bg-[color:var(--surface-hover)]"><Link2 className="w-4 h-4" /></button>
-          {picking && <FocusTargetPicker className="absolute right-0 top-full mt-1" tasks={tasks} habits={habits} target={target} onPick={onRelink} onClose={() => setPicking(false)} triggerRef={pickerTrigger} />}
+          {picking && <FocusTargetPicker className="absolute right-0 top-full mt-1 max-w-full" tasks={tasks} habits={habits} target={target} onPick={onRelink} onClose={() => setPicking(false)} triggerRef={pickerTrigger} />}
         </div>
 
         <p className="mt-1 text-xs tabular-nums text-[color:var(--text-secondary)]">
