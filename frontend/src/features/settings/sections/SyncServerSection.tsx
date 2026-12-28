@@ -8,6 +8,7 @@ import type { AuthUser } from '../admin/useCurrentUser';
 import { messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { SafeOfflineModal } from '../components/SafeOfflineModal';
+import { SyncConflictsPanel } from './SyncConflictsPanel';
 import { caption, field, heading, input, primaryButton, quietButton } from '../styles';
 import './sync-server.css';
 
@@ -34,6 +35,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
   const [switchTarget, setSwitchTarget] = useState<string | null>(null);
   const [pendingCounts, setPendingCounts] = useState<{ outboxCount: number; attachmentUploadCount: number } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const focusConflicts = window.location.hash === '#/settings/sync/conflicts';
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -144,6 +146,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
         <button type="submit" className={quietButton}>{t('settings.sync.saveAndSignIn')}</button>
       </form>
     </SettingsCard>}
+    {!local && <SyncConflictsPanel notify={notify} focusOnMount={focusConflicts} />}
     {!local && <SettingsCard id="sync-server-connected">
       <dl className="sync-server-details">
         {native && <><dt>{t('settings.sync.server')}</dt><dd>{apiClient.resolveUrl('').href}</dd></>}

@@ -25,9 +25,11 @@ export interface OutboxEntry extends SyncMutation {
   status: 'pending' | 'conflict' | 'failed';
   retryCount: number;
   conflictVersion?: number;
+  conflictReason?: string;
   remoteChange?: SyncChange;
   error?: string;
   recurrenceHandled?: true;
+  restore?: true;
 }
 
 export interface SyncMeta {

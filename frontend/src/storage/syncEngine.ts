@@ -23,9 +23,26 @@ type MutationInput<T extends SyncEntityType> = {
   baseVersion?: number | null;
 } & ({ op: 'upsert'; payload: Partial<SyncEntities[T]> } | { op: 'delete'; payload?: null });
 
+export interface SyncConflictTarget {
+  entityType: SyncEntityType;
+  entityId: string;
+}
+
+export type SyncConflictBulkAction = 'remote' | 'local' | 'dismiss';
+
 interface PushResult {
   clientMutationId: string;
-  status: 'applied' | 'duplicate' | 'conflict' | 'rejected' | 'retry';
+  status:
+    | 'applied'
+    | 'duplicate'
+    | 'conflict'
+    | 'rejected'
+    | 'retry'
+    | 'invalid_entity'
+    | 'invalid_op'
+    | 'not_found'
+    | 'mutation_id_conflict'
+    | 'invalid_payload';
   version?: number;
   change?: SyncChange;
   entity?: Record<string, unknown>;
@@ -95,16 +112,32 @@ function isRetryable(error: unknown): boolean {
   return !(error instanceof ApiError) || error.status >= 500 || [408, 425, 429].includes(error.status);
 }
 
-function toWireMutation({ clientMutationId, entityType, entityId, op, baseVersion, payload, createdAt, recurrenceHandled }: OutboxEntry) {
+function toWireMutation({ clientMutationId, entityType, entityId, op, baseVersion, payload, createdAt, recurrenceHandled, restore }: OutboxEntry) {
+  const wirePayload = payload
+    ? encodeEntity({
+      ...payload,
+      ...(recurrenceHandled ? { recurrenceHandled } : {}),
+      ...(restore ? { restore } : {}),
+    })
+    : op === 'delete' ? {} : null;
   return {
     client_mutation_id: clientMutationId,
     entity_type: wireEntityTypes[entityType] ?? entityType,
     entity_id: entityId,
     op,
     base_version: baseVersion,
-    payload: payload ? encodeEntity(recurrenceHandled ? { ...payload, recurrenceHandled } : payload) : op === 'delete' ? {} : null,
+    payload: wirePayload,
     created_at: createdAt,
   };
+}
+
+export function canKeepLocalConflict(entry: Pick<OutboxEntry, 'status' | 'conflictReason' | 'op'>, finalOp: OutboxEntry['op'] = entry.op): boolean {
+  if (entry.status !== 'conflict') return false;
+  if (entry.conflictReason === 'focus_already_active' || entry.conflictReason === 'habit_already_checked_in') {
+    return false;
+  }
+  if (entry.conflictReason === 'deleted' && finalOp === 'delete') return false;
+  return true;
 }
 
 let nativeWork: Promise<void> = Promise.resolve();
@@ -561,11 +594,13 @@ export class SyncEngine {
             }
             continue;
           } else if (result && (result.status === 'conflict' ||
-              ['invalid_entity', 'invalid_op', 'not_found', 'mutation_id_conflict'].includes(result.status))) {
+              ['invalid_entity', 'invalid_op', 'not_found', 'mutation_id_conflict', 'invalid_payload'].includes(result.status))) {
+            const remoteChange = latestChange(entry.remoteChange, result.change);
             await this.db.outbox.update(entry.queueId!, {
               status: result.status === 'conflict' ? 'conflict' : 'failed',
-              conflictVersion: result.version ?? (result.change && changeVersion(result.change)),
-              remoteChange: latestChange(entry.remoteChange, result.change),
+              conflictVersion: result.version ?? (remoteChange && changeVersion(remoteChange)),
+              conflictReason: result.reason ?? (result.status !== 'conflict' ? result.status : undefined),
+              remoteChange,
               error: result.error,
             });
             continue;
@@ -767,7 +802,14 @@ export class SyncEngine {
         }
       }
       for (const entry of updatedOutboxEntries.values()) {
-        await this.db.outbox.update(entry.queueId!, { remoteChange: entry.remoteChange });
+        const nextVersion = entry.remoteChange ? changeVersion(entry.remoteChange) : undefined;
+        await this.db.outbox.update(entry.queueId!, {
+          remoteChange: entry.remoteChange,
+          ...(entry.status === 'conflict' && nextVersion !== undefined &&
+            (entry.conflictVersion === undefined || nextVersion > entry.conflictVersion)
+            ? { conflictVersion: nextVersion }
+            : {}),
+        });
       }
       for (const [entityType, byId] of changesByTable) {
         const table = this.db.entityTable(entityType);
@@ -796,6 +838,225 @@ export class SyncEngine {
       }
       await this.db.syncMeta.put({ id: 'sync', lastSeq: page.lastSeq });
     });
+  }
+
+  /** Accept the server state for a conflicted/failed entity and clear all blocked outbox rows. */
+  async acceptRemoteConflict(target: SyncConflictTarget): Promise<void> {
+    this.assertWorkspace();
+    const table = this.db.entityTable(target.entityType);
+    let needsPull = false;
+    await this.db.transaction('rw', [table, this.db.outbox, this.db.syncMeta], async () => {
+      this.assertWorkspace();
+      const entries = (await this.db.outbox.where('[entityType+entityId]')
+        .equals([target.entityType, target.entityId]).toArray())
+        .sort((a, b) => (a.queueId ?? 0) - (b.queueId ?? 0));
+      const blocked = entries.find((entry) => entry.status === 'conflict' || entry.status === 'failed');
+      if (!blocked) return;
+
+      let remote: SyncChange | undefined;
+      for (const entry of entries) {
+        remote = latestChange(remote, entry.remoteChange);
+      }
+
+      await this.db.outbox.bulkDelete(entries.map((entry) => entry.queueId!));
+      const local = await table.get(target.entityId);
+
+      if (remote) {
+        if (remote.op === 'upsert') {
+          await table.put(withTaskWireDefaults(target.entityType, remote.payload) as SyncEntities[typeof target.entityType]);
+        } else if (local) {
+          await table.put({ ...local, version: remote.version, deletedAt: remote.deletedAt });
+        }
+      } else if (blocked.conflictReason === 'missing' || blocked.conflictReason === 'not_found' || local?.version === 0) {
+        await table.delete(target.entityId);
+      } else {
+        needsPull = true;
+        await this.db.syncMeta.put({ id: 'sync', lastSeq: 0 });
+      }
+    });
+    await this.syncNativeOutbox();
+    if (needsPull && this.api.getAccessToken()) {
+      if (globalThis.navigator?.onLine !== false) {
+        await this.pullDelta();
+      } else {
+        this.schedule(this.debounceMs);
+      }
+    }
+  }
+
+  /** Coalesce local edits for a conflicted entity, rebase onto the server version with a new mutation ID, and re-enqueue. */
+  async keepLocalConflict(target: SyncConflictTarget): Promise<string | null> {
+    this.assertWorkspace();
+    const table = this.db.entityTable(target.entityType);
+    let nextMutationId: string | null = null;
+    await this.db.transaction('rw', [table, this.db.outbox], async () => {
+      this.assertWorkspace();
+      const entries = (await this.db.outbox.where('[entityType+entityId]')
+        .equals([target.entityType, target.entityId]).toArray())
+        .sort((a, b) => (a.queueId ?? 0) - (b.queueId ?? 0));
+      const blocked = entries.find((entry) => entry.status === 'conflict' || entry.status === 'failed');
+      if (!blocked) return;
+
+      const lastEntry = entries.at(-1)!;
+      const finalOp = lastEntry.op;
+      if (!canKeepLocalConflict(blocked, finalOp)) {
+        throw new Error(`Conflict reason "${blocked.conflictReason ?? blocked.status}" cannot be rebased locally`);
+      }
+
+      let remote: SyncChange | undefined;
+      let recurrenceHandled: true | undefined;
+      let mergedFields: Record<string, unknown> = {};
+      for (const entry of entries) {
+        remote = latestChange(remote, entry.remoteChange);
+        if (entry.recurrenceHandled) recurrenceHandled = true;
+        if (entry.op === 'upsert' && entry.payload) {
+          const { id: _id, version: _version, deletedAt: _deletedAt, ...fields } = entry.payload as Partial<VersionedEntity> & Record<string, unknown>;
+          mergedFields = { ...mergedFields, ...fields };
+        }
+      }
+
+      const local = await table.get(target.entityId);
+      const isMissing = blocked.conflictReason === 'missing';
+      const isDeleted = blocked.conflictReason === 'deleted';
+      const serverVersion = remote ? changeVersion(remote) : blocked.conflictVersion;
+      const baseVersion = isMissing ? null : (serverVersion ?? blocked.baseVersion ?? null);
+      const restore: true | undefined = isDeleted && finalOp === 'upsert' ? true : undefined;
+
+      let payload: OutboxEntry['payload'] = null;
+      if (finalOp === 'upsert') {
+        if ((isMissing || isDeleted) && local) {
+          const { id: _id, version: _version, deletedAt: _deletedAt, createdAt: _createdAt, updatedAt: _updatedAt, ...localFields } =
+            local as unknown as Record<string, unknown>;
+          payload = { ...localFields, ...mergedFields } as OutboxEntry['payload'];
+        } else {
+          payload = mergedFields as OutboxEntry['payload'];
+        }
+      }
+
+      const createdAt = new Date().toISOString();
+      nextMutationId = crypto.randomUUID();
+      await this.db.outbox.bulkDelete(entries.map((entry) => entry.queueId!));
+      await this.db.outbox.add({
+        clientMutationId: nextMutationId,
+        entityType: target.entityType,
+        entityId: target.entityId,
+        op: finalOp,
+        baseVersion,
+        payload,
+        createdAt,
+        status: 'pending',
+        retryCount: 0,
+        ...(restore ? { restore } : {}),
+        ...(recurrenceHandled ? { recurrenceHandled } : {}),
+      });
+
+      if (local) {
+        if (finalOp === 'upsert') {
+          await table.put({
+            ...local,
+            ...(payload ?? {}),
+            id: target.entityId,
+            version: baseVersion ?? 0,
+            deletedAt: null,
+            updatedAt: createdAt,
+          } as SyncEntities[typeof target.entityType]);
+        } else {
+          await table.put({
+            ...local,
+            version: baseVersion ?? local.version,
+            deletedAt: local.deletedAt ?? createdAt,
+            updatedAt: createdAt,
+          });
+        }
+      }
+    });
+
+    if (nextMutationId) {
+      await this.syncNativeOutbox();
+      if (this.api.getAccessToken()) this.schedule(this.debounceMs);
+    }
+    return nextMutationId;
+  }
+
+  /** Dismiss a terminal failed or non-rebaseable conflict outbox entry and clean up or refresh local state. */
+  async dismissConflict(target: SyncConflictTarget): Promise<void> {
+    this.assertWorkspace();
+    const table = this.db.entityTable(target.entityType);
+    let needsPull = false;
+    await this.db.transaction('rw', [table, this.db.outbox, this.db.syncMeta], async () => {
+      this.assertWorkspace();
+      const entries = (await this.db.outbox.where('[entityType+entityId]')
+        .equals([target.entityType, target.entityId]).toArray())
+        .sort((a, b) => (a.queueId ?? 0) - (b.queueId ?? 0));
+      const blocked = entries.find((entry) => entry.status === 'conflict' || entry.status === 'failed');
+      if (!blocked) return;
+
+      let remote: SyncChange | undefined;
+      for (const entry of entries) {
+        remote = latestChange(remote, entry.remoteChange);
+      }
+
+      await this.db.outbox.bulkDelete(entries.map((entry) => entry.queueId!));
+      const local = await table.get(target.entityId);
+
+      if (remote) {
+        if (remote.op === 'upsert') {
+          await table.put(withTaskWireDefaults(target.entityType, remote.payload) as SyncEntities[typeof target.entityType]);
+        } else if (local) {
+          await table.put({ ...local, version: remote.version, deletedAt: remote.deletedAt });
+        }
+      } else if (blocked.conflictReason === 'not_found' || blocked.conflictReason === 'missing' || local?.version === 0) {
+        await table.delete(target.entityId);
+      } else if (local) {
+        needsPull = true;
+        await this.db.syncMeta.put({ id: 'sync', lastSeq: 0 });
+      }
+    });
+    await this.syncNativeOutbox();
+    if (needsPull && this.api.getAccessToken()) {
+      if (globalThis.navigator?.onLine !== false) {
+        await this.pullDelta();
+      } else {
+        this.schedule(this.debounceMs);
+      }
+    }
+  }
+
+  /** Resolve all conflicted/failed entities in the outbox using the requested bulk strategy. */
+  async resolveAllConflicts(action: SyncConflictBulkAction): Promise<number> {
+    this.assertWorkspace();
+    const allEntries = await this.db.outbox.toArray();
+    const grouped = new Map<string, OutboxEntry[]>();
+    for (const entry of allEntries) {
+      const key = entityKey(entry);
+      const list = grouped.get(key) ?? [];
+      list.push(entry);
+      grouped.set(key, list);
+    }
+
+    let resolved = 0;
+    for (const entries of grouped.values()) {
+      entries.sort((a, b) => (a.queueId ?? 0) - (b.queueId ?? 0));
+      const blocked = entries.find((entry) => entry.status === 'conflict' || entry.status === 'failed');
+      if (!blocked) continue;
+      const target: SyncConflictTarget = { entityType: blocked.entityType, entityId: blocked.entityId };
+      const finalOp = entries.at(-1)!.op;
+
+      if (action === 'remote') {
+        if (blocked.status === 'failed') await this.dismissConflict(target);
+        else await this.acceptRemoteConflict(target);
+        resolved += 1;
+      } else if (action === 'local') {
+        if (canKeepLocalConflict(blocked, finalOp)) {
+          await this.keepLocalConflict(target);
+          resolved += 1;
+        }
+      } else if (action === 'dismiss') {
+        await this.dismissConflict(target);
+        resolved += 1;
+      }
+    }
+    return resolved;
   }
 
   private async applyChange(change: SyncChange): Promise<void> {

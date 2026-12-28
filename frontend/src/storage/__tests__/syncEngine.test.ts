@@ -736,6 +736,222 @@ describe('SyncEngine', () => {
       remoteChange: protectedV6,
     });
   });
+
+  it('records conflictReason for version_mismatch, deleted, missing, and terminal not_found results', async () => {
+    await db.tags.put(tagRecord('tag-vm'));
+    await db.tags.put(tagRecord('tag-del'));
+    await db.tags.put(tagRecord('tag-missing'));
+    await db.tags.put(tagRecord('tag-nf'));
+
+    const vmId = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-vm', op: 'upsert', payload: { name: 'VM local' } });
+    const delId = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-del', op: 'upsert', payload: { name: 'Del local' } });
+    const missingId = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-missing', op: 'upsert', payload: { name: 'Missing local' } });
+    const nfId = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-nf', op: 'delete' });
+
+    const remoteVm = { ...tagRecord('tag-vm'), version: 5, name: 'VM remote' };
+    const remoteDel = { ...tagRecord('tag-del'), version: 6, deletedAt: '2026-12-01T00:00:00Z' };
+
+    fetcher.mockResolvedValueOnce(Response.json({
+      results: [
+        { client_mutation_id: vmId, status: 'conflict', reason: 'version_mismatch', version: 5, entity: remoteVm },
+        { client_mutation_id: delId, status: 'conflict', reason: 'deleted', version: 6, entity: remoteDel },
+        { client_mutation_id: missingId, status: 'conflict', reason: 'missing' },
+        { client_mutation_id: nfId, status: 'not_found' },
+      ],
+    }));
+
+    await engine.pushOutbox();
+
+    expect(await db.outbox.where('clientMutationId').equals(vmId).first()).toMatchObject({
+      status: 'conflict', conflictVersion: 5, conflictReason: 'version_mismatch',
+    });
+    expect(await db.outbox.where('clientMutationId').equals(delId).first()).toMatchObject({
+      status: 'conflict', conflictVersion: 6, conflictReason: 'deleted',
+    });
+    expect(await db.outbox.where('clientMutationId').equals(missingId).first()).toMatchObject({
+      status: 'conflict', conflictReason: 'missing',
+    });
+    expect(await db.outbox.where('clientMutationId').equals(nfId).first()).toMatchObject({
+      status: 'failed', conflictReason: 'not_found',
+    });
+  });
+
+  it('acceptRemoteConflict clears blocked and queued outbox rows, applies remoteChange, and unblocks future pulls', async () => {
+    await db.tags.put(tagRecord('tag-accept'));
+    const firstId = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-accept', op: 'upsert', payload: { name: 'Local 1' } });
+    await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-accept', op: 'upsert', payload: { colorHex: '#FF0000' } });
+
+    const remoteV5 = { ...tagRecord('tag-accept'), version: 5, name: 'Server v5', colorHex: '#00AAFF' };
+    fetcher.mockResolvedValueOnce(Response.json({
+      results: [{ client_mutation_id: firstId, status: 'conflict', reason: 'version_mismatch', version: 5, entity: remoteV5 }],
+    }));
+
+    await engine.pushOutbox();
+    expect(await db.outbox.count()).toBe(2);
+
+    await engine.acceptRemoteConflict({ entityType: 'tag', entityId: 'tag-accept' });
+
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.tags.get('tag-accept')).toMatchObject({ name: 'Server v5', colorHex: '#00AAFF', version: 5 });
+
+    // Future server pulls can now update the unblocked entity.
+    fetcher.mockResolvedValueOnce(Response.json({
+      lastSeq: 10,
+      hasMore: false,
+      changes: [{ entityType: 'tag', entityId: 'tag-accept', op: 'upsert', payload: { ...remoteV5, version: 6, name: 'Server v6' } }],
+    }));
+    await engine.pullDelta();
+    expect(await db.tags.get('tag-accept')).toMatchObject({ name: 'Server v6', version: 6 });
+  });
+
+  it('acceptRemoteConflict without remoteChange deletes missing records or pulls when server copy is unknown', async () => {
+    await db.tags.put(tagRecord('tag-missing'));
+    const missingId = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-missing', op: 'upsert', payload: { name: 'Gone' } });
+    fetcher.mockResolvedValueOnce(Response.json({
+      results: [{ client_mutation_id: missingId, status: 'conflict', reason: 'missing' }],
+    }));
+    await engine.pushOutbox();
+
+    await engine.acceptRemoteConflict({ entityType: 'tag', entityId: 'tag-missing' });
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.tags.get('tag-missing')).toBeUndefined();
+
+    // Synced entity with no remoteChange triggers a pull from seq 0 when authenticated.
+    api.setTokens({ accessToken: 'token', refreshToken: 'refresh' });
+    await db.syncMeta.put({ id: 'sync', lastSeq: 42 });
+    await db.tags.put(tagRecord('tag-stale'));
+    await db.outbox.add({
+      clientMutationId: 'stale-conflict', entityType: 'tag', entityId: 'tag-stale', op: 'upsert',
+      baseVersion: 3, payload: { name: 'Stale local' }, createdAt: new Date().toISOString(),
+      status: 'conflict', conflictReason: 'version_mismatch', retryCount: 0,
+    });
+    fetcher.mockResolvedValueOnce(Response.json({
+      lastSeq: 50,
+      hasMore: false,
+      changes: [{ entityType: 'tag', entityId: 'tag-stale', op: 'upsert', payload: { ...tagRecord('tag-stale'), version: 7, name: 'Fresh from pull' } }],
+    }));
+
+    await engine.acceptRemoteConflict({ entityType: 'tag', entityId: 'tag-stale' });
+    expect(String(fetcher.mock.calls.at(-1)?.[0])).toContain('/api/v1/sync/pull?since_seq=0');
+    expect(await db.tags.get('tag-stale')).toMatchObject({ name: 'Fresh from pull', version: 7 });
+  });
+
+  it('keepLocalConflict coalesces edits, rebases onto conflictVersion with a new clientMutationId, and pushes successfully', async () => {
+    await db.tags.put(tagRecord('tag-keep'));
+    const originalId = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-keep', op: 'upsert', payload: { name: 'Local edit 1' } });
+    await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-keep', op: 'upsert', payload: { colorHex: '#9933FF' } });
+
+    const remoteV5 = { ...tagRecord('tag-keep'), version: 5, name: 'Remote v5' };
+    fetcher.mockResolvedValueOnce(Response.json({
+      results: [{ client_mutation_id: originalId, status: 'conflict', reason: 'version_mismatch', version: 5, entity: remoteV5 }],
+    }));
+    await engine.pushOutbox();
+
+    const rebasedId = await engine.keepLocalConflict({ entityType: 'tag', entityId: 'tag-keep' });
+    expect(rebasedId).toBeTruthy();
+    expect(rebasedId).not.toBe(originalId);
+
+    const outbox = await db.outbox.toArray();
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0]).toMatchObject({
+      clientMutationId: rebasedId,
+      status: 'pending',
+      baseVersion: 5,
+      payload: { name: 'Local edit 1', colorHex: '#9933FF' },
+    });
+
+    const appliedEntity = { ...tagRecord('tag-keep'), version: 6, name: 'Local edit 1', colorHex: '#9933FF' };
+    fetcher.mockResolvedValueOnce(Response.json({
+      results: [{ client_mutation_id: rebasedId, status: 'applied', version: 6, entity: appliedEntity }],
+    }));
+    await engine.pushOutbox();
+
+    const pushedBody = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body));
+    expect(pushedBody.mutations[0]).toMatchObject({
+      client_mutation_id: rebasedId,
+      base_version: 5,
+      payload: { name: 'Local edit 1', color_hex: '#9933FF' },
+    });
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.tags.get('tag-keep')).toMatchObject({ version: 6, name: 'Local edit 1', colorHex: '#9933FF' });
+  });
+
+  it('keepLocalConflict on a deleted conflict sends restore: true with a new clientMutationId', async () => {
+    await db.tags.put(tagRecord('tag-restore'));
+    const originalId = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-restore', op: 'upsert', payload: { name: 'Restored tag' } });
+
+    const remoteDeleted = { ...tagRecord('tag-restore'), version: 4, deletedAt: '2026-12-01T00:00:00Z' };
+    fetcher.mockResolvedValueOnce(Response.json({
+      results: [{ client_mutation_id: originalId, status: 'conflict', reason: 'deleted', version: 4, entity: remoteDeleted }],
+    }));
+    await engine.pushOutbox();
+
+    const rebasedId = await engine.keepLocalConflict({ entityType: 'tag', entityId: 'tag-restore' });
+    expect(rebasedId).toBeTruthy();
+    expect(rebasedId).not.toBe(originalId);
+
+    const restoredEntity = { ...tagRecord('tag-restore'), version: 5, name: 'Restored tag', deletedAt: null };
+    fetcher.mockResolvedValueOnce(Response.json({
+      results: [{ client_mutation_id: rebasedId, status: 'applied', version: 5, entity: restoredEntity }],
+    }));
+    await engine.pushOutbox();
+
+    const pushedBody = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body));
+    expect(pushedBody.mutations[0]).toMatchObject({
+      client_mutation_id: rebasedId,
+      base_version: 4,
+      payload: expect.objectContaining({ name: 'Restored tag', restore: true }),
+    });
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.tags.get('tag-restore')).toMatchObject({ version: 5, name: 'Restored tag', deletedAt: null });
+  });
+
+  it('dismissConflict clears terminal not_found failures and removes the stale local record', async () => {
+    await db.tags.put(tagRecord('tag-gone'));
+    const deleteId = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-gone', op: 'delete' });
+
+    fetcher.mockResolvedValueOnce(Response.json({
+      results: [{ client_mutation_id: deleteId, status: 'not_found' }],
+    }));
+    await engine.pushOutbox();
+    expect(await db.outbox.toArray()).toMatchObject([{ status: 'failed', conflictReason: 'not_found' }]);
+
+    await engine.dismissConflict({ entityType: 'tag', entityId: 'tag-gone' });
+
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.tags.get('tag-gone')).toBeUndefined();
+  });
+
+  it('resolveAllConflicts supports bulk remote and bulk local resolution', async () => {
+    await db.tags.put(tagRecord('tag-a'));
+    await db.tags.put(tagRecord('tag-b'));
+    await db.tags.put(tagRecord('tag-c'));
+
+    const idA = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-a', op: 'upsert', payload: { name: 'Local A' } });
+    const idB = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-b', op: 'upsert', payload: { name: 'Local B' } });
+    const idC = await engine.enqueueMutation({ entityType: 'tag', entityId: 'tag-c', op: 'delete' });
+
+    fetcher.mockResolvedValueOnce(Response.json({
+      results: [
+        { client_mutation_id: idA, status: 'conflict', reason: 'version_mismatch', version: 5, entity: { ...tagRecord('tag-a'), version: 5, name: 'Server A' } },
+        { client_mutation_id: idB, status: 'conflict', reason: 'version_mismatch', version: 6, entity: { ...tagRecord('tag-b'), version: 6, name: 'Server B' } },
+        { client_mutation_id: idC, status: 'not_found' },
+      ],
+    }));
+    await engine.pushOutbox();
+
+    // Bulk local rebases A and B, leaving terminal not_found C for dismiss/remote.
+    const rebasedCount = await engine.resolveAllConflicts('local');
+    expect(rebasedCount).toBe(2);
+    const afterLocal = await db.outbox.toArray();
+    expect(afterLocal.filter((entry) => entry.status === 'pending')).toHaveLength(2);
+    expect(afterLocal.filter((entry) => entry.status === 'failed')).toHaveLength(1);
+
+    // Bulk remote clears the remaining failed entry C.
+    const dismissedCount = await engine.resolveAllConflicts('remote');
+    expect(dismissedCount).toBe(1);
+    expect(await db.outbox.where('status').anyOf(['conflict', 'failed']).count()).toBe(0);
+  });
 });
 
 describe('ApiClient refresh lock', () => {

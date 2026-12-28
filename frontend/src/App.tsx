@@ -83,7 +83,7 @@ const listTitleKeys = new Map<ListId, MessageKey>([
 declare global { interface Window { __dailyosHandleBack?: () => boolean } }
 
 const getActiveTab = () => railItems.find(({ id }) => id === window.location.hash.slice(2).split('/')[0])?.id ?? resolveHome(readLocalNavPrefs() ?? defaultNavPrefs);
-const getSyncRoute = () => window.location.hash === '#/settings/sync';
+const getSyncRoute = () => window.location.hash === '#/settings/sync' || window.location.hash === '#/settings/sync/conflicts';
 const welcomeDismissedKey = 'dailyos-welcome-dismissed';
 const backInHistory = () => window.history.back();
 const subscribeSession = (callback: () => void) => apiClient.subscribeSession(callback);
@@ -301,8 +301,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   };
   const openSyncSettings = () => {
     setProfileMenuOpen(false);
+    const hash = syncStatus.conflicts > 0 ? '#/settings/sync/conflicts' : '#/settings/sync';
     if (isMobile && (activeTab !== 'settings' || mobileMoreOpen)) pushMobileHistory({ page: 'settings' }, '#/settings');
-    pushMobileHistory({ page: 'settings-detail', section: 'syncServer' }, '#/settings/sync');
+    pushMobileHistory({ page: 'settings-detail', section: 'syncServer' }, hash);
   };
   const backState = useRef<() => boolean>(() => false);
   backState.current = () => {
@@ -637,9 +638,15 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
               {moreItems.map(({ id, labelKey, icon: Icon }) => (
                 <button key={id} type="button" onClick={() => setActiveTab(id)} className="w-full px-4 py-3.5 flex items-center justify-between text-sm text-[color:var(--text-primary)]">
                   <span className="flex items-center gap-3"><Icon className="w-4 h-4 text-[color:var(--accent)]" />{t(labelKey)}</span>
-                  {id === 'settings' && <span className="text-xs text-[color:var(--text-muted)]">{syncStatus.label}</span>}
+                  {id === 'settings' && <span className={`text-xs ${syncStatus.conflicts > 0 ? 'font-medium text-[#C87D2F]' : 'text-[color:var(--text-muted)]'}`}>{syncStatus.label}</span>}
                 </button>
               ))}
+              {connected && !inDemoShell && syncStatus.conflicts > 0 && (
+                <button type="button" onClick={openSyncSettings} className="w-full px-4 py-3.5 flex items-center justify-between text-sm font-medium text-[#C87D2F]">
+                  <span>{syncStatus.label}</span>
+                  <span className="text-xs">{t('sidebar.sync.resolveConflicts')}</span>
+                </button>
+              )}
             </div>
             <SuiteSwitcher variant="inline" connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />
           </div>
@@ -659,8 +666,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             <Icon className="w-[calc(19*var(--u))] h-[calc(19*var(--u))]" /><span className="text-11 font-medium whitespace-nowrap">{label}</span>
           </button>;
         })}
-        <button type="button" onClick={openMore} aria-expanded={mobileMoreOpen} className={`flex flex-col items-center justify-center h-full gap-1 active:scale-[0.97] transition-all ${isMoreTabActive ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'}`}>
-          <MoreHorizontal className="w-[calc(19*var(--u))] h-[calc(19*var(--u))]" /><span className="text-11 font-medium whitespace-nowrap">{t('app.nav.more')}</span>
+        <button type="button" onClick={openMore} aria-expanded={mobileMoreOpen} className={`relative flex flex-col items-center justify-center h-full gap-1 active:scale-[0.97] transition-all ${isMoreTabActive ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'}`}>
+          <MoreHorizontal className="w-[calc(19*var(--u))] h-[calc(19*var(--u))]" />
+          {connected && !inDemoShell && syncStatus.conflicts > 0 && (
+            <span aria-hidden="true" className="absolute top-2 right-[calc(50%-14px)] w-2 h-2 rounded-full bg-[#C87D2F]" />
+          )}
+          <span className="text-11 font-medium whitespace-nowrap">{t('app.nav.more')}</span>
         </button>
       </nav>
     </div>
@@ -703,9 +714,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
 
             {/* Rail footer */}
             <div className="flex flex-col items-center gap-[8px]">
-              {!inDemoShell && (!sidebarOpen || !isTaskWorkspace) && <button type="button" className="sidebar-sync-rail" onClick={openSyncSettings}
+              {!inDemoShell && (!sidebarOpen || !isTaskWorkspace) && <button type="button" className="sidebar-sync-rail relative" data-conflicts={(connected && syncStatus.conflicts > 0) || undefined} onClick={openSyncSettings}
                 title={railSyncStatus} aria-label={railSyncStatus}>
                 <SyncIcon size={17} aria-hidden="true" />
+                {connected && syncStatus.conflicts > 0 && (
+                  <span aria-hidden="true" className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#C87D2F]" />
+                )}
               </button>}
               {/* User Profile Avatar with Quick Popover */}
               <div className="relative">
@@ -1041,9 +1055,10 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   </div>
                   {showChineseCalendar && <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>}
                 </div>
-                {!inDemoShell && <button type="button" className="sidebar-sync-card" onClick={openSyncSettings}>
+                {!inDemoShell && <button type="button" className="sidebar-sync-card" data-conflicts={(connected && syncStatus.conflicts > 0) || undefined} onClick={openSyncSettings}>
                   <strong>{sidebarStatus}</strong>
                   {!connected && <span>{t('sidebar.sync.localAction')}</span>}
+                  {connected && syncStatus.conflicts > 0 && <span>{t('sidebar.sync.resolveConflicts')}</span>}
                 </button>}
               </div>
             </aside>
