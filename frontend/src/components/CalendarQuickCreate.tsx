@@ -1,9 +1,9 @@
 import { t, useI18n } from '../i18n';
-import { useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useKeyboardAwareFocus, useVisualViewportInset } from '../lib/useVisualViewportInset';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
 import { useFlipList } from '../lib/useFlipList';
-import { Bell, Flag, X } from 'lucide-react';
+import { Bell, ChevronLeft, ChevronRight, Flag, X } from 'lucide-react';
 import type { CustomList, Priority, Task } from '../types';
 import { formatTaskRange } from '../features/tasks/taskTiming';
 import type { DateTimeRangeValue } from './DateTimeRangeSheet';
@@ -37,6 +37,8 @@ const choiceBase = 'px-2.5 py-1.5 rounded-lg text-xs font-medium active:scale-[0
 const activeChoice = 'bg-[color:color-mix(in_srgb,var(--accent)_12%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_20%,transparent)] text-[color:var(--accent)]';
 const inactiveChoice = 'text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]';
 const field = 'w-full rounded-xl bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-3 py-2 text-13-5 text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring focus:border-[color:var(--accent)] transition-colors';
+const tagMoveControls = 'pointer-events-none absolute bottom-[calc(100%_-_1px)] left-0 inline-flex rounded-full border border-[color:var(--border-hairline)] bg-[color:var(--surface)] opacity-0 shadow-sm group-hover/tag:pointer-events-auto group-hover/tag:opacity-100 group-focus-within/tag:pointer-events-auto group-focus-within/tag:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:mr-0.5 pointer-coarse:rounded-none pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none';
+const tagMoveButton = 'grid size-6 shrink-0 place-items-center rounded-full fv-focus-ring text-[color:var(--text-secondary)] enabled:cursor-pointer enabled:hover:bg-[color:var(--surface-hover)] disabled:opacity-40';
 
 export function CalendarQuickCreate({ value, customLists, availableTags, onUpsertTag, onAddTask, onClose }: Props) {
   const { t } = useI18n();
@@ -62,6 +64,15 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
     return initial.length ? [...initial] : [...DEFAULT_NEW_TASK_REMINDER_OFFSETS];
   });
   const [dragTag, setDragTag] = useState<string | null>(null);
+  const moveTagFocus = useRef<HTMLButtonElement | null>(null);
+
+  useLayoutEffect(() => {
+    const button = moveTagFocus.current;
+    moveTagFocus.current = null;
+    if (!button?.isConnected || tags.length < 2) return;
+    const next = button.disabled ? button.parentElement?.querySelector<HTMLButtonElement>('button:not(:disabled)') : button;
+    next?.focus();
+  }, [tags]);
 
   const toggleReminder = (offset: number) => setReminderOffsets((current) =>
     current.includes(offset) ? current.filter((item) => item !== offset) : [...current, offset].sort((a, b) => a - b));
@@ -116,6 +127,11 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
       next.splice(at, 0, moving);
       return next;
     });
+  };
+  const moveTag = (name: string, target: string | undefined, button: HTMLButtonElement) => {
+    if (target === undefined) return;
+    if (document.activeElement === button) moveTagFocus.current = button;
+    liveMoveTag(name, target);
   };
 
   const submit = async (event: FormEvent) => {
@@ -185,22 +201,51 @@ function QuickForm({ value, customLists, availableTags = [], onUpsertTag, onAddT
       <div className='space-y-2'>
         <div className='text-11 font-medium text-[color:var(--text-muted)]'>{t('tasks.tags')}</div>
         <div className='flex flex-wrap items-center gap-1.5' role='group' aria-label={t('tasks.tags')}>
-          {tags.map((name, index) => {
-            const item = availableTags.find((t) => bare(t.label).toLowerCase() === name.toLowerCase());
-            const color = item ? resolveTagColor(item.id, item.color) : '#8F959E';
-            return (
-              <div key={name} ref={tagFlip.ref(name)} role='listitem' draggable title={t('tasks.reorderTagsHint')}
-                onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', name); setDragTag(name); }}
-                onDragOver={(event) => { if (!dragTag) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; liveMoveTag(dragTag, name); }}
-                onDrop={(event) => { event.preventDefault(); setDragTag(null); }}
-                onDragEnd={() => setDragTag(null)}
-                className={`inline-flex cursor-grab select-none items-center gap-1 rounded-full border py-1 pl-2.5 pr-1.5 text-xs font-medium active:cursor-grabbing transition-[box-shadow,opacity,scale] duration-150 ${dragTag === name ? 'opacity-40 scale-95 ring-1 ring-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : index === 0 ? 'ring-1 ring-[color:color-mix(in_srgb,var(--accent)_25%,transparent)]' : ''}`}
-                style={{ backgroundColor: `${color}22`, borderColor: color, color }}>
-                {name}
-                <button type='button' aria-label={t('tasks.removeTag', { name })} onClick={() => toggleTag(name)} className='fv-target-24 relative grid place-items-center rounded-full fv-focus-ring hover:opacity-70'><X className='size-3' /></button>
-              </div>
-            );
-          })}
+          {tags.length > 0 && (
+            // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics when CSS removes list markers.
+            <ul role='list' aria-label={t('tasks.selectedTags')} className='contents'>
+              {tags.map((name, index) => {
+                const item = availableTags.find((t) => bare(t.label).toLowerCase() === name.toLowerCase());
+                const color = item ? resolveTagColor(item.id, item.color) : '#8F959E';
+                return (
+                  <li key={name} ref={tagFlip.ref(name)} draggable title={t('tasks.reorderTagsHint')}
+                    onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', name); setDragTag(name); }}
+                    onDragOver={(event) => { if (!dragTag) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; liveMoveTag(dragTag, name); }}
+                    onDrop={(event) => { event.preventDefault(); setDragTag(null); }}
+                    onDragEnd={() => setDragTag(null)}
+                    className={`group/tag relative inline-flex cursor-grab select-none items-center gap-1 rounded-full border py-1 pl-2.5 pr-1.5 text-xs font-medium active:cursor-grabbing transition-[box-shadow,opacity,scale] duration-150 hover:z-10 focus-within:z-10 ${dragTag === name ? 'opacity-40 scale-95 ring-1 ring-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : index === 0 ? 'ring-1 ring-[color:color-mix(in_srgb,var(--accent)_25%,transparent)]' : ''}`}
+                    style={{ backgroundColor: `${color}22`, borderColor: color, color }}>
+                    <span>{name}</span>
+                    {tags.length > 1 && (
+                      <span className={tagMoveControls}>
+                        <IconButton
+                          label={t('tasks.moveTagLeft', { name })}
+                          icon={<ChevronLeft className='size-3' />}
+                          disabled={index === 0}
+                          onClick={(event) => moveTag(name, tags[index - 1], event.currentTarget)}
+                          className={tagMoveButton}
+                        />
+                        <IconButton
+                          label={t('tasks.moveTagRight', { name })}
+                          icon={<ChevronRight className='size-3' />}
+                          disabled={index === tags.length - 1}
+                          onClick={(event) => moveTag(name, tags[index + 1], event.currentTarget)}
+                          className={tagMoveButton}
+                        />
+                      </span>
+                    )}
+                    <IconButton
+                      label={t('tasks.removeTag', { name })}
+                      showTooltip={false}
+                      icon={<X className='size-3' />}
+                      onClick={() => toggleTag(name)}
+                      className='fv-target-24 relative grid place-items-center rounded-full fv-focus-ring hover:opacity-70'
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {availableTags.filter((tag) => !hasTag(tag.label)).map((tag) => (
             <button key={tag.id} type='button' aria-pressed={false} onClick={() => toggleTag(tag.label)}
               className='rounded-full border px-2.5 py-1 text-xs font-medium fv-focus-ring transition-colors'>

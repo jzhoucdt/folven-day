@@ -408,7 +408,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const searchLabel = t('tasks.searchPlaceholder');
   const renderPin = (task: Task) => onSetTaskPinned ? (
     <TaskPinButton pinned={task.isPinned} indicatePinned onChange={(pinned) => void setTaskPinned(task.id, pinned)}
-      className={!task.isPinned && !isMobile ? 'opacity-0 group-hover:opacity-100' : ''} />
+      className={`relative z-10 fv-focus-ring ${!task.isPinned && !isMobile ? 'opacity-0 group-hover:opacity-100' : ''}`} />
   ) : task.isPinned ? <TaskPinIndicator className="size-3.5 text-[color:var(--text-secondary)]" /> : null;
 
   const renderTaskRow = (task: Task, overdue = false) => {
@@ -422,36 +422,20 @@ export const TasksView: React.FC<TasksViewProps> = ({
     return (
       <div
         key={task.id}
-        onClick={() => onSelectTask(task.id)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            onSelectTask(task.id);
-          }
-        }}
-        className={`group relative px-4 py-3.5 flex items-start gap-3.5 cursor-pointer transition-colors ${
+        className={`group relative isolate px-4 py-3.5 flex items-start gap-3.5 transition-colors ${
           isSelected
             ? 'bg-[color:color-mix(in_srgb,var(--accent)_6%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_9%,transparent)]'
             : 'hover:bg-[#F5F6F8] dark:hover:bg-[#272623]'
         }`}
       >
         <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-[calc(3*var(--u))] rounded-full" style={{ backgroundColor: taskAccent(task) }} />
-        <div className="pt-0.5">
-          <TaskCheckbox
-            checked={task.completed}
-            priority={task.priority}
-            onChange={(e) => {
-              e.stopPropagation();
-              void toggleTask(task);
-            }}
-            label={t('tasks.completeNamed', { title: task.title })}
-          />
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <div className="flex flex-col gap-0.5">
+        {/* Extend click selection over row padding while keeping sibling actions above the hit area. */}
+        <button
+          type="button"
+          onClick={() => onSelectTask(task.id)}
+          className="flex-1 min-w-0 text-left cursor-pointer rounded-md fv-focus-ring after:absolute after:inset-0"
+        >
+          <span className="flex flex-col gap-0.5">
             <span className="text-14-5 font-medium leading-snug line-clamp-2 break-words text-[color:var(--text-primary)]">
               {task.title}
             </span>
@@ -467,17 +451,17 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 {hasRepeat && <span className="inline-flex items-center gap-0.5 whitespace-nowrap text-[color:var(--text-muted)]"><Repeat2 aria-label={t('tasks.repeating')} className="w-3 h-3" />{describeRepeat(task.rrule)}</span>}
                 {hasReminder && <Bell aria-label={t('tasks.hasReminder')} className="w-3 h-3 text-[color:var(--text-muted)]" />}
                 {hasSubtasks ? (
-                  <span className="inline-flex items-center gap-0.5 text-[color:var(--text-muted)]" aria-label={t('tasks.subtaskProgress', { completed: doneSubs, total: task.subtasks.length })}>
+                  <span className="inline-flex items-center gap-0.5 text-[color:var(--text-muted)]" aria-hidden="true">
                     <ListChecks className="w-3 h-3" />{doneSubs}/{task.subtasks.length}
                   </span>
                 ) : hasNote ? <FileText aria-label={t('tasks.hasNote')} className="w-3 h-3 text-[color:var(--text-muted)]" /> : null}
                 {task.dueLabel}
               </span>
             </span>
-          </div>
+          </span>
 
           {/* Clean Unboxed Metadata Row */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-[color:var(--text-secondary)]">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1.5 text-xs text-[color:var(--text-secondary)]">
             <span className="inline-flex items-center gap-1.5">
               <span
                 className="w-1.5 h-1.5 rounded-full"
@@ -543,7 +527,15 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 </span>
               </>
             )}
-          </div>
+          </span>
+        </button>
+        <div className="relative z-10 order-first pt-0.5">
+          <TaskCheckbox
+            checked={task.completed}
+            priority={task.priority}
+            onChange={() => void toggleTask(task)}
+            label={t('tasks.completeNamed', { title: task.title })}
+          />
         </div>
         {renderPin(task)}
       </div>
@@ -999,30 +991,34 @@ export const TasksView: React.FC<TasksViewProps> = ({
                 {completedTasks.map((task) => (
                   <div
                     key={task.id}
-                    onClick={() => onSelectTask(task.id)}
-                    className={`group px-4 py-3 flex items-center gap-3.5 cursor-pointer transition-colors ${
+                    className={`group relative isolate px-4 py-3 flex items-center gap-3.5 transition-colors ${
                       selectedTaskId === task.id
                         ? 'bg-[color:color-mix(in_srgb,var(--accent)_5%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_8%,transparent)]'
                         : 'hover:bg-[#F5F6F8] dark:hover:bg-[#272623]'
                     }`}
                   >
-                    <TaskCheckbox
-                      checked={task.completed}
-                      abandoned={task.status === 'abandoned'}
-                      priority={task.priority}
-                      onChange={(e) => {
-                        e.stopPropagation();
-                        void toggleTask(task);
-                      }}
-                      label={task.status === 'abandoned' ? t('tasks.restoreNamed', { title: task.title }) : t('tasks.undoNamedCompletion', { title: task.title })}
-                    />
-                    {task.status === 'abandoned' && <span className="shrink-0 rounded px-1.5 py-0.5 text-10-5 leading-none bg-[color:var(--border-hairline)] text-[color:var(--text-secondary)]">{t('tasks.abandoned')}</span>}
-                    <span className={`flex-1 text-14 line-through truncate ${task.status === 'abandoned' ? 'text-[#A9ADB6] dark:text-[#5A5750]' : 'text-[color:var(--text-muted)]'}`}>
-                      {task.title}
-                    </span>
-                    <span className="text-xs text-[color:var(--text-muted)] tabular-nums shrink-0">
-                      {getListLabel(task.listId)}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTask(task.id)}
+                      className="flex-1 min-w-0 flex items-center gap-3.5 text-left cursor-pointer rounded-md fv-focus-ring after:absolute after:inset-0"
+                    >
+                      {task.status === 'abandoned' && <span className="shrink-0 rounded px-1.5 py-0.5 text-10-5 leading-none bg-[color:var(--border-hairline)] text-[color:var(--text-secondary)]">{t('tasks.abandoned')}</span>}
+                      <span className={`flex-1 text-14 line-through truncate ${task.status === 'abandoned' ? 'text-[#A9ADB6] dark:text-[#5A5750]' : 'text-[color:var(--text-muted)]'}`}>
+                        {task.title}
+                      </span>
+                      <span className="text-xs text-[color:var(--text-muted)] tabular-nums shrink-0">
+                        {getListLabel(task.listId)}
+                      </span>
+                    </button>
+                    <div className="relative z-10 order-first">
+                      <TaskCheckbox
+                        checked={task.completed}
+                        abandoned={task.status === 'abandoned'}
+                        priority={task.priority}
+                        onChange={() => void toggleTask(task)}
+                        label={task.status === 'abandoned' ? t('tasks.restoreNamed', { title: task.title }) : t('tasks.undoNamedCompletion', { title: task.title })}
+                      />
+                    </div>
                     {renderPin(task)}
                   </div>
                 ))}

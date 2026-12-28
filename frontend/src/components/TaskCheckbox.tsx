@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n';
-import React from 'react';
+import type React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import type { Priority } from '../types';
 import { PRIORITY_CONFIG } from './taskPresentation';
@@ -22,15 +22,19 @@ export const TaskCheckbox: React.FC<TaskCheckboxProps> = ({
   abandoned = false,
 }) => {
   const { t } = useI18n();
-  const color = PRIORITY_CONFIG[priority].color;
+  const priorityConfig = PRIORITY_CONFIG[priority];
+  const color = priorityConfig.color;
   const dim = size === 'sm' ? 'w-[calc(18*var(--u))] h-[calc(18*var(--u))]' : 'w-5 h-5';
+  const indicatorDim = size === 'sm' ? 'w-2.5 h-2.5' : 'w-3 h-3';
   const reduced = useReducedMotion();
+  const baseLabel = label ?? t('tasks.completeTask');
+  const ariaLabel = `${baseLabel} · ${priorityConfig.label}`;
 
   return (
     <motion.button
       type="button"
       onClick={onChange}
-      aria-label={label ?? t('tasks.completeTask')}
+      aria-label={ariaLabel}
       aria-pressed={checked}
       whileTap={reduced ? undefined : 'pressed'}
       animate={checked && !reduced ? 'checked' : 'idle'}
@@ -77,6 +81,24 @@ export const TaskCheckbox: React.FC<TaskCheckboxProps> = ({
               animate={{ pathLength: 1 }}
               transition={{ duration: reduced ? 0 : 0.22, ease: 'easeOut' }}
             />
+          </svg>
+        ) : priority !== 'none' ? (
+          <svg
+            viewBox="0 0 14 14"
+            className={indicatorDim}
+            style={{ color }}
+            fill="none"
+            aria-hidden="true"
+            data-priority-indicator={priority}
+          >
+            {priority === 'high' && (
+              <>
+                <path d="M7 2.8V8.1" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+                <circle cx="7" cy="10.9" r="1.15" fill="currentColor" />
+              </>
+            )}
+            {priority === 'medium' && <path d="M3.8 5.2H10.2M3.8 8.8H10.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />}
+            {priority === 'low' && <circle cx="7" cy="7" r="2" fill="currentColor" />}
           </svg>
         ) : (
           <span

@@ -1,6 +1,6 @@
 import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
-import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { ActionMenu } from './components/ActionMenu';
@@ -498,6 +498,24 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     writeLocalTagOrder(userId, order);
     void updatePreferences({ tagOrder: order }).catch(report);
   };
+  const sidebarMoveItems = (section: 'lists' | 'tags', ids: string[], id: string, commit: (order: string[]) => void, close: () => void) => {
+    const index = ids.indexOf(id);
+    return ([
+      { key: 'moveUp', icon: ArrowUp, target: ids[index - 1] },
+      { key: 'moveDown', icon: ArrowDown, target: index < 0 ? undefined : ids[index + 1] },
+    ] as const).map(({ key, icon: Icon, target }) => (
+      <button key={key} type="button" role="menuitem" disabled={target === undefined}
+        onClick={() => {
+          if (target === undefined) return;
+          sidebarFlip.snapshot();
+          commit(moveId(ids, id, target));
+          close();
+        }}
+        className="relative fv-target-24 fv-focus-ring w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] enabled:hover:bg-[color:var(--surface-hover)] disabled:opacity-40 transition-colors">
+        <Icon className="w-3.5 h-3.5" aria-hidden="true" />{t(`app.${section}.${key}`)}
+      </button>
+    ));
+  };
   const activeTagLabel = activeList.startsWith('tag:') ? activeList.slice(4) : undefined;
   const listTitleKey = listTitleKeys.get(activeList);
   const sectionTitle = mobileMoreOpen ? t('app.nav.more')
@@ -967,7 +985,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       </button>
                       <button type="button" aria-label={t('app.lists.manage', { name: list.name })} aria-haspopup="menu" aria-expanded={projectMenu?.id === list.id}
                         onClick={(event) => { event.stopPropagation(); projectMenuTriggerRef.current = event.currentTarget; const rect = event.currentTarget.getBoundingClientRect(); setProjectMenu({ id: list.id, x: rect.left, y: rect.bottom + 4 }); }}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-focus-ring transition-all">
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-target-24 fv-focus-ring transition-all">
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
                       </div>
@@ -1007,7 +1025,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       </button>
                       <button type="button" aria-label={t('app.tags.manage', { name: tag.label.replace(/^#/, '') })} aria-haspopup="menu" aria-expanded={tagMenu?.id === tag.id}
                         onClick={(event) => { event.stopPropagation(); tagMenuTriggerRef.current = event.currentTarget; const rect = event.currentTarget.getBoundingClientRect(); setTagMenu({ id: tag.id, x: rect.left, y: rect.bottom + 4 }); }}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-focus-ring transition-all">
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[color:var(--text-secondary)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#ECEEF1] dark:hover:bg-[#212226] fv-target-24 fv-focus-ring transition-all">
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
                       </div>
@@ -1096,10 +1114,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           onContextMenu: (event) => { event.preventDefault(); setProjectMenu(null); },
         }}
         className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
-        style={projectMenu ? { left: Math.max(8, Math.min(projectMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 96)) } : undefined}
+        style={projectMenu ? { left: Math.max(8, Math.min(projectMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(projectMenu.y, window.innerHeight - 168)) } : undefined}
       >
         {projectMenu && <>
-          <button type="button" role="menuitem" onClick={() => { setProjectDialog({ id: projectMenu.id }); setProjectMenu(null); }}
+          {sidebarMoveItems('lists', baseProjectIds, projectMenu.id, commitProjectOrder, () => setProjectMenu(null))}
+          <button type="button" role="menuitem" data-menu-active="true" onClick={() => { setProjectDialog({ id: projectMenu.id }); setProjectMenu(null); }}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
             <Pencil className="w-3.5 h-3.5" />{t('app.lists.edit')}
           </button>
@@ -1138,10 +1157,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           onContextMenu: (event) => { event.preventDefault(); setTagMenu(null); },
         }}
         className="fixed z-[61] min-w-[132px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
-        style={tagMenu ? { left: Math.max(8, Math.min(tagMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(tagMenu.y, window.innerHeight - 96)) } : undefined}
+        style={tagMenu ? { left: Math.max(8, Math.min(tagMenu.x, window.innerWidth - 148)), top: Math.max(8, Math.min(tagMenu.y, window.innerHeight - 168)) } : undefined}
       >
         {tagMenu && <>
-          <button type="button" role="menuitem" onClick={() => { setEditingTagId(tagMenu.id); setTagMenu(null); }}
+          {sidebarMoveItems('tags', baseTagIds, tagMenu.id, commitTagOrder, () => setTagMenu(null))}
+          <button type="button" role="menuitem" data-menu-active="true" onClick={() => { setEditingTagId(tagMenu.id); setTagMenu(null); }}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring transition-colors">
             <Pencil className="w-3.5 h-3.5" />{t('app.tags.edit')}
           </button>

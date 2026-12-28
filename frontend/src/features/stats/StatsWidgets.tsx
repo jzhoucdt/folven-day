@@ -1,5 +1,8 @@
+import { BarChart3, Table2 } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { announce } from '../../components/LiveAnnouncer';
+import { IconButton } from '../../components/ui/IconButton';
 import { formatDate, t, useI18n } from '../../i18n';
-import { useEffect, useRef, useState } from 'react';
 import type { StatsWidgetConfig } from '../../types/domain';
 import { dayKey, formatDay, recentDays } from '../../utils/viewData';
 import { dailyValues, donutSegments, kpiValue, metricLabel, type StatsContext } from './statsCanvas';
@@ -31,18 +34,77 @@ function useDaySelection(days: Date[]) {
   }, [preview, previewIndex, selected, selectedIndex]);
 
   const activeIndex = previewIndex < 0 ? selectedIndex : previewIndex;
-  const dayProps = (key: string) => ({
+  const dayProps = (key: string, label: string) => ({
+    'aria-label': label,
     'aria-pressed': selected === key,
     onMouseEnter: () => setPreview(key),
     onMouseLeave: () => setPreview(null),
-    onFocus: () => setPreview(key),
+    onFocus: () => {
+      setPreview(key);
+      announce(label);
+    },
     onBlur: () => setPreview(null),
     onClick: () => {
       setPreview(null);
-      setSelected((current) => current === key ? null : key);
+      setSelected(selected === key ? null : key);
+      if (selected !== key) announce(label);
     },
   });
   return { keys, activeIndex, dayProps };
+}
+
+function ChartTableToggle({ showTable, tableId, onToggle }: { showTable: boolean; tableId: string; onToggle: () => void }) {
+  const { t } = useI18n();
+  return (
+    <IconButton
+      label={t(showTable ? 'views.stats.viewChart' : 'views.stats.viewTable')}
+      icon={showTable ? <BarChart3 className="size-3.5" /> : <Table2 className="size-3.5" />}
+      aria-expanded={showTable}
+      aria-controls={showTable ? tableId : undefined}
+      onClick={onToggle}
+      className="fv-target-24 fv-focus-ring relative grid size-5 shrink-0 place-items-center rounded-md text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] hover:text-[color:var(--text-primary)] transition-colors"
+    />
+  );
+}
+
+interface ChartTableProps {
+  id: string;
+  metricTitle: string;
+  days: Date[];
+  values: number[];
+  unit: string;
+}
+
+function ChartTable({ id, metricTitle, days, values, unit }: ChartTableProps) {
+  const { t } = useI18n();
+  const captionId = `${id}-caption`;
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus to scroll the table.
+    <section id={id} aria-labelledby={captionId} tabIndex={0}
+      className="fv-focus-ring mt-1.5 max-h-48 overflow-auto rounded-lg border border-[color:var(--border-hairline)]">
+      <table className="w-full border-separate border-spacing-0 text-left text-xs">
+        <caption id={captionId} className="sr-only">{metricTitle}</caption>
+        <thead className="sticky top-0 bg-[color:var(--surface)] text-[color:var(--text-secondary)]">
+          <tr>
+            <th scope="col" className="border-b border-[color:var(--border-hairline)] px-2.5 py-1 font-medium">{t('views.stats.tableDate')}</th>
+            <th scope="col" className="border-b border-[color:var(--border-hairline)] px-2.5 py-1 text-right font-medium">{metricTitle}</th>
+          </tr>
+        </thead>
+        <tbody className="tabular-nums">
+          {days.map((date, index) => (
+            <tr key={dayKey(date)}>
+              <th scope="row" className="px-2.5 py-1 font-normal text-[color:var(--text-secondary)]">
+                {formatDate(date, { year: 'numeric', month: 'short', day: 'numeric' })}
+              </th>
+              <td className="px-2.5 py-1 text-right text-[color:var(--text-primary)]">
+                {values[index]}{unit === '%' ? unit : ` ${unit}`}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
 }
 
 const emptyBars = {
@@ -55,54 +117,68 @@ type BarProps = Props & { onNavigate?: (tab: 'focus' | 'tasks' | 'habits') => vo
 
 export function BarWidget({ widget, ctx, onNavigate }: BarProps) {
   const { t } = useI18n();
+  const [showTable, setShowTable] = useState(false);
+  const tableId = useId();
   const range = widget.range ?? 7;
   const days = recentDays(ctx.now, range);
   const values = dailyValues(widget.metric, days, ctx);
   const hasData = values.some((value) => value > 0);
   const max = Math.max(...values, 1);
   const unit = unitOf(widget.metric);
+  const metricTitle = metricLabel('bar', widget.metric);
   const { keys, activeIndex, dayProps } = useDaySelection(hasData ? days : []);
   const activeDate = days[activeIndex];
   const empty = emptyBars[widget.metric as keyof typeof emptyBars];
   return (
     <div>
-      <div className={`h-5 text-xs tabular-nums ${muted}`}>
-        {activeDate ? `${formatDay(activeDate)} · ${values[activeIndex]} ${unit}` : metricLabel('bar', widget.metric)}
-        {hasData && !activeDate && ` · ${t('views.stats.selectForDetails')}`}
-      </div>
-      <div className="h-44 flex items-end gap-1.5 border-b border-[color:var(--border-hairline)]">
-        {hasData ? days.map((date, index) => {
-          const key = keys[index]!;
-          const value = values[index]!;
-          return (
-            <button key={key} type="button" {...dayProps(key)}
-              aria-label={t('views.stats.heatTooltip', { date: formatDay(date), value, unit })}
-              className="flex-1 h-full flex items-end cursor-pointer rounded-t-lg focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]">
-              {value > 0 && (
-                <span data-bar-value={value} className="w-full rounded-t-lg transition-all duration-300"
-                  style={{ height: `${Math.max(4, Math.round((value / max) * 100))}%`, backgroundColor: widget.color, opacity: activeIndex === index || index === values.length - 1 ? 1 : 0.4 }} />
-              )}
-            </button>
-          );
-        }) : (
-          <div className="m-auto text-center">
-            <p className={`text-13 ${muted}`}>{t(empty?.message ?? 'views.stats.noData')}</p>
-            {empty && onNavigate && (
-              <button type="button" onClick={() => onNavigate(empty.tab)}
-                className="mt-2 px-3 py-2 rounded-xl text-sm font-medium bg-[color:var(--accent)] text-[color:var(--on-accent)]">
-                {t(empty.action)}
-              </button>
-            )}
-          </div>
+      <div className={`h-5 flex items-center justify-between gap-2 text-xs tabular-nums ${muted}`}>
+        <span className="truncate">
+          {activeDate && !showTable ? `${formatDay(activeDate)} · ${values[activeIndex]} ${unit}` : metricTitle}
+          {hasData && !activeDate && !showTable && ` · ${t('views.stats.selectForDetails')}`}
+        </span>
+        {hasData && (
+          <ChartTableToggle tableId={tableId} showTable={showTable} onToggle={() => setShowTable((shown) => !shown)} />
         )}
       </div>
-      <div className="flex gap-1.5 pt-1.5">
-        {days.map((date) => (
-          <div key={dayKey(date)} className={`flex-1 text-center text-10 ${muted}`}>
-            {range > 7 ? date.getDate() : formatDate(date, { weekday: 'short' })}
+      {hasData && showTable ? (
+        <ChartTable id={tableId} metricTitle={metricTitle} days={days} values={values} unit={unit} />
+      ) : (
+        <>
+          <div className="h-44 flex items-end gap-1.5 border-b border-[color:var(--border-hairline)]">
+            {hasData ? days.map((date, index) => {
+              const key = keys[index]!;
+              const value = values[index]!;
+              const label = t('views.stats.heatTooltip', { date: formatDay(date), value, unit });
+              return (
+                <button key={key} type="button" {...dayProps(key, label)}
+                  className="fv-focus-ring focus-visible:relative focus-visible:z-10 flex-1 h-full flex items-end cursor-pointer rounded-t-lg aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]">
+                  {value > 0 && (
+                    <span data-bar-value={value} className="w-full rounded-t-lg transition-all duration-300"
+                      style={{ height: `${Math.max(4, Math.round((value / max) * 100))}%`, backgroundColor: widget.color, opacity: activeIndex === index || index === values.length - 1 ? 1 : 0.4 }} />
+                  )}
+                </button>
+              );
+            }) : (
+              <div className="m-auto text-center">
+                <p className={`text-13 ${muted}`}>{t(empty?.message ?? 'views.stats.noData')}</p>
+                {empty && onNavigate && (
+                  <button type="button" onClick={() => onNavigate(empty.tab)}
+                    className="fv-focus-ring mt-2 px-3 py-2 rounded-xl text-sm font-medium bg-[color:var(--accent)] text-[color:var(--on-accent)]">
+                    {t(empty.action)}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-        ))}
-      </div>
+          <div className="flex gap-1.5 pt-1.5" aria-hidden="true">
+            {days.map((date) => (
+              <div key={dayKey(date)} className={`flex-1 text-center text-10 ${muted}`}>
+                {range > 7 ? date.getDate() : formatDate(date, { weekday: 'short' })}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -153,6 +229,8 @@ const HEAT_GAP = 4;
 
 export function HeatmapWidget({ widget, ctx }: Props) {
   const { t } = useI18n();
+  const [showTable, setShowTable] = useState(false);
+  const tableId = useId();
   const [containerWidth, setContainerWidth] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -177,47 +255,57 @@ export function HeatmapWidget({ widget, ctx }: Props) {
   const values = dailyValues(widget.metric, days, ctx);
   const max = widget.metric === 'task_completion_rate' ? 100 : Math.max(...values, 1);
   const unit = unitOf(widget.metric);
+  const metricTitle = metricLabel('heatmap', widget.metric);
   const opacities = [0.3, 0.5, 0.75, 1];
   return (
     <div>
       <div className={`h-5 flex items-center justify-between gap-2 text-xs tabular-nums ${muted}`}>
-        <span className="truncate">{activeDate
+        <span className="truncate">{showTable ? metricTitle : activeDate
           ? `${formatDay(activeDate)} · ${values[activeIndex]} ${unit}`
-          : `${metricLabel('heatmap', widget.metric)} · ${t('views.stats.selectForDetails')}`}</span>
-        <span className="shrink-0 text-11 opacity-80">{t('views.stats.lastWeeks', { count: weeks })}</span>
-      </div>
-      <div ref={wrapRef} className="w-full overflow-x-auto p-[2px]">
-        <div className="grid grid-flow-col grid-rows-7 w-max" style={{ gap: HEAT_GAP }}>
-          {days.map((date, index) => {
-            const value = values[index]!;
-            const level = value <= 0 ? 0 : Math.min(4, Math.ceil((value / max) * 4));
-            const key = keys[index]!;
-            const label = t('views.stats.heatTooltip', { date: formatDay(date), value, unit });
-            return (
-              <button key={key} type="button" title={label} aria-label={label} {...dayProps(key)}
-                tabIndex={index === tabStop ? 0 : -1}
-                onKeyDown={(event) => {
-                  const offset = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[event.key];
-                  if (!offset) return;
-                  event.preventDefault();
-                  const target = event.currentTarget.parentElement?.children[index + offset];
-                  if (target instanceof HTMLButtonElement) target.focus();
-                }}
-                className="rounded cursor-pointer focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]"
-                style={{ width: HEAT_CELL, height: HEAT_CELL }}>
-                <span className={`block h-full w-full rounded transition-transform hover:scale-105 ${level === 0 ? 'bg-[#F0EEE8] dark:bg-[#2A2926]' : ''}`}
-                  style={level ? { backgroundColor: widget.color, opacity: opacities[level - 1] } : undefined} />
-              </button>
-            );
-          })}
+          : `${metricTitle} · ${t('views.stats.selectForDetails')}`}</span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-11 opacity-80">{t('views.stats.lastWeeks', { count: weeks })}</span>
+          <ChartTableToggle tableId={tableId} showTable={showTable} onToggle={() => setShowTable((shown) => !shown)} />
         </div>
       </div>
-      <div className={`flex items-center justify-end gap-1.5 pt-2 text-11 ${muted}`}>
-        <span>{t('views.stats.less')}</span>
-        <span className="w-3 h-3 rounded-[calc(4*var(--u))] bg-[#F0EEE8] dark:bg-[#2A2926]" />
-        {opacities.map((opacity) => <span key={opacity} className="w-3 h-3 rounded-[calc(4*var(--u))]" style={{ backgroundColor: widget.color, opacity }} />)}
-        <span>{t('views.stats.more')}</span>
+      <div ref={wrapRef} className={`-m-0.5 w-[calc(100%+4px)] p-1 ${showTable ? '' : 'overflow-x-auto'}`}>
+        {showTable ? (
+          <ChartTable id={tableId} metricTitle={metricTitle} days={days} values={values} unit={unit} />
+        ) : (
+          <div className="grid grid-flow-col grid-rows-7 w-max" style={{ gap: HEAT_GAP }}>
+            {days.map((date, index) => {
+              const value = values[index]!;
+              const level = value <= 0 ? 0 : Math.min(4, Math.ceil((value / max) * 4));
+              const key = keys[index]!;
+              const label = t('views.stats.heatTooltip', { date: formatDay(date), value, unit });
+              return (
+                <button key={key} type="button" title={label} {...dayProps(key, label)}
+                  tabIndex={index === tabStop ? 0 : -1}
+                  onKeyDown={(event) => {
+                    const offset = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[event.key];
+                    if (!offset) return;
+                    event.preventDefault();
+                    const target = event.currentTarget.parentElement?.children[index + offset];
+                    if (target instanceof HTMLButtonElement) target.focus();
+                  }}
+                  className="fv-focus-ring focus-visible:relative focus-visible:z-10 rounded cursor-pointer aria-pressed:ring-2 aria-pressed:ring-[color:var(--accent)]"
+                  style={{ width: HEAT_CELL, height: HEAT_CELL }}>
+                  <span className={`block h-full w-full rounded transition-transform hover:scale-105 ${level === 0 ? 'bg-[#F0EEE8] dark:bg-[#2A2926]' : ''}`}
+                    style={level ? { backgroundColor: widget.color, opacity: opacities[level - 1] } : undefined} />
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
+      {!showTable && (
+        <div className={`flex items-center justify-end gap-1.5 pt-2 text-11 ${muted}`}>
+          <span>{t('views.stats.less')}</span>
+          <span className="w-3 h-3 rounded-[calc(4*var(--u))] bg-[#F0EEE8] dark:bg-[#2A2926]" />
+          {opacities.map((opacity) => <span key={opacity} className="w-3 h-3 rounded-[calc(4*var(--u))]" style={{ backgroundColor: widget.color, opacity }} />)}
+          <span>{t('views.stats.more')}</span>
+        </div>
+      )}
     </div>
   );
 }

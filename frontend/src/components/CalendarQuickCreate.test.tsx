@@ -1,6 +1,7 @@
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getByRole, waitFor } from '@testing-library/react';
 import type { DateTimeRangeValue } from './DateTimeRangeSheet';
 import { CalendarQuickCreate } from './CalendarQuickCreate';
 import { useI18nStore } from '../i18n';
@@ -11,23 +12,22 @@ const baseValue: DateTimeRangeValue = {
   date: '2026-12-01', startTime: '09:00', endTime: '10:00', reminderOffsets: [], rrule: null,
 };
 
-describe('CalendarQuickCreate reminders', () => {
+describe('CalendarQuickCreate', () => {
   let container: HTMLElement;
   let root: Root;
   let captured: { task: unknown; schedule?: DateTimeRangeValue }[];
 
-  async function render(value: DateTimeRangeValue) {
+  async function render(value: DateTimeRangeValue, availableTags: ComponentProps<typeof CalendarQuickCreate>['availableTags'] = []) {
     captured = [];
-    function Harness() {
-      return <CalendarQuickCreate
+    await act(async () => root.render(
+      <CalendarQuickCreate
         value={value}
         customLists={[]}
-        availableTags={[]}
+        availableTags={availableTags}
         onAddTask={(task, schedule) => { captured.push({ task, schedule }); }}
         onClose={() => {}}
-      />;
-    }
-    await act(async () => root.render(<Harness />));
+      />,
+    ));
   }
 
   beforeEach(() => {
@@ -96,5 +96,40 @@ describe('CalendarQuickCreate reminders', () => {
     expect(chip('提前 15 分钟').getAttribute('aria-pressed')).toBe('true');
     expect(chip('准时提醒').getAttribute('aria-pressed')).toBe('false');
     expect(chip('提前 5 分钟').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('lists selected tags and reorders them with the move buttons while retaining focus', async () => {
+    await render(baseValue, [
+      { id: 't1', label: 'Alpha', color: '#4A7BD0' },
+      { id: 't2', label: 'Beta', color: '#2E8B57' },
+    ]);
+    const title = getByRole(document.body, 'textbox', { name: '任务标题' });
+    await waitFor(() => expect(document.activeElement).toBe(title));
+
+    await act(async () => { chip('Alpha').click(); });
+    await act(async () => { chip('Beta').click(); });
+
+    const list = getByRole(document.body, 'list', { name: '已选标签' });
+    const items = () => [...list.querySelectorAll('li')].map((item) => item.textContent?.trim());
+    expect(items()).toEqual(['Alpha', 'Beta']);
+
+    const moveAlphaLeft = getByRole<HTMLButtonElement>(list, 'button', { name: '左移标签「Alpha」' });
+    const moveAlphaRight = getByRole<HTMLButtonElement>(list, 'button', { name: '右移标签「Alpha」' });
+    const moveBetaRight = getByRole<HTMLButtonElement>(list, 'button', { name: '右移标签「Beta」' });
+    expect(moveAlphaLeft.disabled).toBe(true);
+    expect(moveAlphaRight.disabled).toBe(false);
+    expect(moveBetaRight.disabled).toBe(true);
+    expect(list.querySelector('button button')).toBeNull();
+
+    await act(async () => {
+      moveAlphaRight.focus();
+      moveAlphaRight.click();
+    });
+
+    expect(items()).toEqual(['Beta', 'Alpha']);
+    expect(document.activeElement).toBe(moveAlphaLeft);
+    await typeTitle('时间块任务');
+    await submit();
+    expect(captured[0]?.task).toMatchObject({ tags: ['Beta', 'Alpha'] });
   });
 });
