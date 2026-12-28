@@ -24,6 +24,7 @@ _DAILYOS_DUE = "X-DAILYOS-DUE"
 _DAILYOS_END = "X-DAILYOS-END"
 _DAILYOS_STATUS = "X-DAILYOS-STATUS"
 _DAILYOS_COMPLETED = "X-DAILYOS-COMPLETED-AT"
+_DAILYOS_PINNED = "X-DAILYOS-PINNED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +42,7 @@ class IcalItem:
     timezone: str | None
     rrule_json: dict[str, Any] | None
     completed_at: datetime | None
+    is_pinned: bool | None = None
 
 
 @dataclass(slots=True)
@@ -191,6 +193,7 @@ def _parse_item(
     zone_key = getattr(anchor.tzinfo, "key", None) if isinstance(anchor, datetime) else None
     title = str(_value(component, "SUMMARY") or "Untitled").replace("\x00", "")
     description = _value(component, "DESCRIPTION")
+    pinned = str(_value(component, _DAILYOS_PINNED)).upper()
     return IcalItem(
         ical_uid=uid,
         ical_component=component.name,
@@ -205,6 +208,7 @@ def _parse_item(
         timezone=zone_key if zone_key and len(zone_key) <= 64 and _zone(zone_key) else "UTC" if anchor is not None else None,
         rrule_json=normalize_ical_rule(_value(component, "RRULE")),
         completed_at=_utc_datetime(completed) if completed is not None else None,
+        is_pinned={"TRUE": True, "FALSE": False}.get(pinned),
     )
 
 
@@ -294,6 +298,7 @@ def _task_component(task: Task, timezones: set[str]) -> Event | Todo:
     if task.content is not None:
         component.add("DESCRIPTION", task.content)
     component.add("PRIORITY", {0: 0, 1: 9, 2: 5, 3: 1}.get(task.priority, 0))
+    component.add(_DAILYOS_PINNED, "TRUE" if task.is_pinned else "FALSE")
 
     zone = _zone(task.timezone) or UTC
     rule = _export_rule(task.rrule_json, task.is_all_day, zone)

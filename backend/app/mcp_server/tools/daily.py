@@ -12,6 +12,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 from pydantic import BaseModel, BeforeValidator, Field, StrictInt, StringConstraints, WithJsonSchema
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -41,6 +42,19 @@ from app.services.time_preferences import (
 from app.ws.hub import hub
 
 current_principal: ContextVar[McpPrincipal | None] = ContextVar("mcp_principal", default=None)
+
+_ANNOTATIONS_READ_ONLY = ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+)
+_ANNOTATIONS_WRITE_NON_IDEMPOTENT = ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False,
+)
+_ANNOTATIONS_WRITE_IDEMPOTENT = ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+)
+_ANNOTATIONS_DESTRUCTIVE_IDEMPOTENT = ToolAnnotations(
+    readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False,
+)
 
 NonBlank = Annotated[str, StringConstraints(pattern=r"\S")]
 PositiveCount = Annotated[int, Field(ge=1, le=2_147_483_647)]
@@ -89,7 +103,7 @@ FOCUS_FIELDS = (
 )
 
 TASK_DETAIL_FIELDS = (
-    "id", "project_id", "title", "content", "priority", "status", "is_all_day",
+    "id", "project_id", "title", "content", "priority", "status", "is_all_day", "is_pinned",
     "start_at", "end_at", "due_at", "completed_at", "timezone", "rrule_json",
     "tag_ids_json", "reminder_offsets_json", "version",
 )
@@ -291,6 +305,7 @@ class BatchCreateItem(BaseModel):
     subtasks: list[NonBlank] | None = None
     reminder_offsets: Annotated[list[StrictInt] | None, Field(description=REMINDER_OFFSETS_CREATE_DESCRIPTION)] = None
     is_all_day: bool | None = None
+    is_pinned: bool = False
     rrule_json: Annotated[dict[str, Any] | None, BeforeValidator(_validate_rrule)] = None
     timezone: str | None = None
 
@@ -308,6 +323,7 @@ class BatchUpdateItem(BaseModel):
     status: Annotated[TaskStatus | None, Field(description=TASK_STATUS_UPDATE_DESCRIPTION)] = None
     reminder_offsets: Annotated[list[StrictInt] | None, Field(description=REMINDER_OFFSETS_UPDATE_DESCRIPTION)] = None
     is_all_day: bool | None = None
+    is_pinned: bool | None = None
     rrule_json: Annotated[dict[str, Any] | None, BeforeValidator(_validate_rrule)] = None
     timezone: str | None = None
 
@@ -350,7 +366,7 @@ async def _prepare_task(session, user_id: UUID, item: BatchCreateItem) -> Task:
         priority=item.priority, due_at=_utc_datetime(item.due_at) if item.due_at else None,
         start_at=_utc_datetime(item.start_at) if item.start_at else None,
         end_at=_utc_datetime(item.end_at) if item.end_at else None,
-        tag_ids_json=[str(tag_id) for tag_id in item.tag_ids or []], status="todo",
+        tag_ids_json=[str(tag_id) for tag_id in item.tag_ids or []], status="todo", is_pinned=item.is_pinned,
     )
     if item.is_all_day is not None:
         task.is_all_day = item.is_all_day
@@ -390,7 +406,8 @@ async def _apply_task_update(session, task: Task, item: BatchUpdateItem) -> bool
     await _validate_task_links(session, task.user_id, item.project_id or None, item.tag_ids)
     fields = {
         "title": item.title, "content": item.content, "priority": item.priority, "status": item.status,
-        "is_all_day": item.is_all_day, "rrule_json": item.rrule_json, "timezone": item.timezone,
+        "is_all_day": item.is_all_day, "is_pinned": item.is_pinned,
+        "rrule_json": item.rrule_json, "timezone": item.timezone,
     }
     updates = {key: value for key, value in fields.items() if value is not None}
     if item.project_id is not None:
@@ -421,7 +438,7 @@ async def _save(
 
 
 def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> None:
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_list_tasks(
         status: TaskStatus | None = None, project_id: OptionalUUID | None = None, limit: int = 100,
         include_completed: bool = False, query: str | None = None,
@@ -494,7 +511,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
                 "has_more": len(rows) == effective_limit,
             }
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_get_task(task_id: UUID) -> dict[str, Any] | None:
         """Get a task and its active subtasks."""
         principal = _principal()
@@ -507,7 +524,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             result["subtasks"] = [_entity_dict(item, ("id", "title", "is_completed", "sort_order", "version")) for item in subtasks]
             return result
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_NON_IDEMPOTENT)
     async def daily_create_task(
         title: NonBlank, content: str | None = None, project_id: OptionalUUID | None = None,
         priority: Priority = 0, due_at: OptionalTimestamp | None = None, start_at: OptionalTimestamp | None = None,
@@ -518,8 +535,9 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
         is_all_day: bool | None = None,
         rrule_json: Annotated[dict[str, Any] | None, BeforeValidator(_validate_rrule)] = None,
         timezone: str | None = None,
+        is_pinned: bool = False,
     ) -> dict[str, Any]:
-        """Create a task and optional subtasks.
+        """Create a task and optional subtasks. Set `is_pinned` to true to pin the task.
 
         Tag order is preserved and meaningful: `tag_ids[0]` (the first tag) determines the task's primary display color
         in Calendar and Task views. Place the primary domain/color tag first (e.g. content tag before metadata tags
@@ -537,7 +555,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             item = BatchCreateItem(
                 title=title, content=content, project_id=project_id, priority=priority, due_at=due_at,
                 start_at=start_at, end_at=end_at, tag_ids=tag_ids, subtasks=subtasks, reminder_offsets=reminder_offsets,
-                is_all_day=is_all_day, rrule_json=rrule_json, timezone=timezone,
+                is_all_day=is_all_day, is_pinned=is_pinned, rrule_json=rrule_json, timezone=timezone,
             )
             task = await _prepare_task(session, principal.user_id, item)
             changes = []
@@ -545,7 +563,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await commit_changes(session, changes)
             return result
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_NON_IDEMPOTENT)
     async def daily_batch_create_tasks(
         items: Annotated[list[InlineCreateItem], Field(min_length=1, max_length=50)],
         idempotency_key: BatchIdempotencyKey,
@@ -574,7 +592,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await commit_changes(session, changes)
             return {"created": created, "failed": []}
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_update_task(
         task_id: UUID, title: NonBlank | None = None, content: str | None = None,
         project_id: OptionalUUID | None = None, priority: Priority | None = None, due_at: OptionalTimestamp | None = None,
@@ -585,8 +603,9 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
         is_all_day: bool | None = None,
         rrule_json: Annotated[dict[str, Any] | None, BeforeValidator(_validate_rrule)] = None,
         timezone: str | None = None,
+        is_pinned: bool | None = None,
     ) -> dict[str, Any] | None:
-        """Update task fields that are provided.
+        """Update task fields that are provided. Set `is_pinned` to true to pin or false to unpin.
 
         Set `status` to `abandoned` (wont_do) for planned work that went unfinished during execution,
         keeping it in daily and weekly reviews and completion-rate statistics. Use `daily_delete_task`
@@ -610,13 +629,13 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             item = BatchUpdateItem(
                 task_id=task_id, title=title, content=content, project_id=project_id, priority=priority, due_at=due_at,
                 start_at=start_at, end_at=end_at, tag_ids=tag_ids, status=status, reminder_offsets=reminder_offsets,
-                is_all_day=is_all_day, rrule_json=rrule_json, timezone=timezone,
+                is_all_day=is_all_day, is_pinned=is_pinned, rrule_json=rrule_json, timezone=timezone,
             )
             repeat_task = await _apply_task_update(session, task, item)
             await commit_entity(session, task, repeat_task=repeat_task)
             return _entity_dict(task, TASK_DETAIL_FIELDS)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_batch_update_tasks(
         items: Annotated[list[InlineUpdateItem], Field(
             min_length=1, max_length=50,
@@ -687,7 +706,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await commit_entity(session, task, repeat_task=status == "completed")
             return _entity_dict(task, ("id", "title", "status", "completed_at", "version"))
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_complete_task(
         task_id: Annotated[UUID, Field(description="ID of the task whose work was actually completed.")],
     ) -> dict[str, Any] | None:
@@ -698,7 +717,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
         """
         return await set_task_status(task_id, "completed")
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_DESTRUCTIVE_IDEMPOTENT)
     async def daily_abandon_task(
         task_id: Annotated[str, Field(description=(
             "UUID of planned work that went unfinished during execution. "
@@ -713,7 +732,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
         """
         return await set_task_status(task_id, "abandoned")
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_reopen_task(
         task_id: Annotated[UUID, Field(description="ID of the completed or abandoned task to return to `todo`.")],
     ) -> dict[str, Any] | None:
@@ -724,7 +743,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
         """
         return await set_task_status(task_id, "todo")
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_DESTRUCTIVE_IDEMPOTENT)
     async def daily_delete_task(
         task_id: Annotated[UUID, Field(description=(
             "ID of the canceled or superseded plan, or the mistaken or duplicate entry, "
@@ -749,7 +768,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "task", task, "delete")
             return True
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_NON_IDEMPOTENT)
     async def daily_create_subtask(task_id: UUID, title: NonBlank, sort_order: int = 0) -> dict[str, Any]:
         """Add a subtask to an active task."""
         principal = _principal("write")
@@ -761,7 +780,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "subtask", subtask)
             return _entity_dict(subtask, SUBTASK_FIELDS)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_update_subtask(
         subtask_id: UUID, title: NonBlank | None = None, is_completed: bool | None = None,
         sort_order: int | None = None,
@@ -783,7 +802,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "subtask", subtask)
             return _entity_dict(subtask, SUBTASK_FIELDS)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_DESTRUCTIVE_IDEMPOTENT)
     async def daily_delete_subtask(subtask_id: UUID) -> dict[str, Any]:
         """Soft-delete a subtask on an active task and emit its sync tombstone."""
         principal = _principal("write")
@@ -797,7 +816,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "subtask", subtask, "delete", include_inline_changes=True)
             return {"deleted": True, "subtask_id": str(subtask.id)}
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_NON_IDEMPOTENT)
     async def daily_toggle_subtask(subtask_id: UUID, is_completed: bool | None = None) -> dict[str, Any] | None:
         """Toggle or set subtask completion."""
         principal = _principal("write")
@@ -811,7 +830,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "subtask", subtask)
             return _entity_dict(subtask, ("id", "task_id", "title", "is_completed", "version"))
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_NON_IDEMPOTENT)
     async def daily_add_comment(
         task_id: UUID, content: NonBlank, kind: Literal["comment", "log", "ai_note"] = "comment"
     ) -> dict[str, Any]:
@@ -828,7 +847,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await commit_changes(session, [record_change(session, "task_comment", comment)])
             return _entity_dict(comment, COMMENT_FIELDS)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_list_comments(task_id: UUID) -> dict[str, Any]:
         """List comments for a task as ``{"comments": [...], "count": n}``."""
         principal = _principal()
@@ -846,7 +865,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
         rows = (await session.execute(query.order_by(Task.due_at).limit(500))).scalars().all()
         return [_entity_dict(row, fields, zone=zone) for row in rows]
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_get_today(day: date | None = None, timezone: str | None = None) -> dict[str, Any]:
         """Get open tasks due on a date and the count due before it in an IANA time zone."""
         principal = _principal()
@@ -865,7 +884,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             )
         return {"date": today.isoformat(), "tasks": tasks, "overdue_count": overdue_count}
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_get_week_view(week_start: date | None = None, timezone: str | None = None) -> dict[str, Any]:
         """Get seven days of open tasks, tag appearance, and calendar notes in an IANA time zone."""
         principal = _principal()
@@ -890,7 +909,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             day["holiday_name"], day["holiday"] = day["holiday"], bool(day["holiday"])
         return {"week_start": start_day.isoformat(), "days": days, "tasks": result}
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_get_overdue(timezone: str | None = None) -> dict[str, Any]:
         """List open tasks due before today as ``{"tasks": [...], "count": n}`` in an IANA time zone."""
         principal = _principal()
@@ -904,7 +923,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             )
         return {"tasks": tasks, "count": len(tasks)}
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_list_projects() -> dict[str, Any]:
         """List active projects as ``{"projects": [...], "count": n}``."""
         principal = _principal()
@@ -913,7 +932,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             projects = [_entity_dict(row, PROJECT_FIELDS) for row in rows]
             return {"projects": projects, "count": len(projects)}
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_NON_IDEMPOTENT)
     async def daily_create_project(
         name: NonBlank, color_hex: Color | None = None, icon: str | None = None,
         parent_id: OptionalUUID | None = None, is_folder: bool = False,
@@ -933,7 +952,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "project", project)
             return _entity_dict(project, PROJECT_FIELDS)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_update_project(
         project_id: UUID, name: NonBlank | None = None, color_hex: Color | None = None,
         icon: str | None = None, parent_id: OptionalUUID | None = None,
@@ -956,7 +975,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "project", project)
             return _entity_dict(project, PROJECT_FIELDS)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_DESTRUCTIVE_IDEMPOTENT)
     async def daily_delete_project(project_id: UUID) -> bool:
         """Soft-delete a project."""
         principal = _principal("write")
@@ -970,7 +989,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "project", project, "delete")
             return True
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_list_tags() -> dict[str, Any]:
         """List active tags as ``{"tags": [...], "count": n}``."""
         principal = _principal()
@@ -979,7 +998,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             tags = [_entity_dict(row, TAG_FIELDS) for row in rows]
             return {"tags": tags, "count": len(tags)}
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_upsert_tag(
         name: NonBlank, color_hex: Color | None = None, opacity: Opacity = 0.85, tag_id: UUID | None = None,
     ) -> dict[str, Any]:
@@ -1000,7 +1019,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "tag", tag)
             return _entity_dict(tag, TAG_FIELDS)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_DESTRUCTIVE_IDEMPOTENT)
     async def daily_delete_tag(tag_id: UUID) -> bool:
         """Soft-delete a tag."""
         principal = _principal("write")
@@ -1014,14 +1033,14 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "tag", tag, "delete")
             return True
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_get_view_preferences() -> dict[str, Any]:
         """Get saved view preferences including timezone, active_hours_start and active_hours_end."""
         principal = _principal()
         async with session_factory() as session:
             return _view_preferences(await _user_preferences(session, principal.user_id))
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_update_view_preferences(preferences: dict[str, Any]) -> dict[str, Any]:
         """Merge view preferences, including timezone (IANA), active_hours_start and active_hours_end (HH:MM).
 
@@ -1047,7 +1066,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await hub.broadcast(principal.user_id, "preferences_updated", {"prefs_json": prefs, "version": row.version})
             return view
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_start_focus(
         task_id: UUID | None = None, mode: Literal["pomodoro", "stopwatch"] = "pomodoro",
         planned_minutes: PositiveCount | None = None, note: str | None = None,
@@ -1069,7 +1088,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "focus_session", focus)
             return _entity_dict(focus, FOCUS_FIELDS)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_stop_focus(
         focus_id: UUID, actual_seconds: Duration | None = None, note: str | None = None,
     ) -> dict[str, Any] | None:
@@ -1098,7 +1117,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "focus_session", focus)
             return _entity_dict(focus, FOCUS_FIELDS)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_NON_IDEMPOTENT)
     async def daily_log_focus(
         task_id: UUID | None = None, actual_seconds: Duration = 0, note: str | None = None,
         started_at: datetime | None = None, ended_at: datetime | None = None,
@@ -1121,7 +1140,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "focus_session", focus)
             return _entity_dict(focus, FOCUS_FIELDS)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_DESTRUCTIVE_IDEMPOTENT)
     async def daily_delete_focus_session(session_id: str) -> dict[str, Any]:
         """Soft-delete a focus session and emit its sync tombstone."""
         principal = _principal("write")
@@ -1149,7 +1168,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
         statement = _active(FocusSession, user_id).where(FocusSession.status == "completed")
         return in_date_window(statement, FocusSession.started_at, start_date, end_date, zone)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_get_focus_stats(
         start_date: date | None = None, end_date: date | None = None, timezone: str | None = None,
     ) -> dict[str, Any]:
@@ -1183,7 +1202,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
         sessions, total_seconds = (await session.execute(statement)).one()
         return {"sessions": sessions, "total_seconds": total_seconds}
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_analyze_schedule(
         start_date: date | None = None, end_date: date | None = None, timezone: str | None = None,
         active_hours_start: str | None = None, active_hours_end: str | None = None,
@@ -1275,7 +1294,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             },
         }
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_get_execution_summary(
         start_date: date | None = None, end_date: date | None = None, timezone: str | None = None,
     ) -> dict[str, Any]:
@@ -1320,7 +1339,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             "overdue_count": overdue_count,
         }
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_list_habits() -> dict[str, Any]:
         """List active habits as ``{"habits": [...], "count": n}``."""
         principal = _principal()
@@ -1329,7 +1348,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             habits = [_entity_dict(row, ("id", "name", "icon", "color_hex", "frequency_json", "target_count", "reminder_time", "version")) for row in rows]
             return {"habits": habits, "count": len(habits)}
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_NON_IDEMPOTENT)
     async def daily_create_habit(
         name: NonBlank, frequency: dict[str, Any] | None = None, target_count: PositiveCount = 1,
         icon: str | None = None, color_hex: Color | None = None, reminder_time: time | None = None,
@@ -1348,7 +1367,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "habit", habit)
             return _entity_dict(habit, ("id", "name", "frequency_json", "target_count", "icon", "color_hex", "reminder_time", "version"))
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_update_habit(
         habit_id: UUID, name: NonBlank | None = None, frequency: dict[str, Any] | list[Any] | None = None,
         target_count: PositiveCount | None = None, icon: str | None = None, color_hex: Color | None = None,
@@ -1388,7 +1407,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
                 "sort_order", "archived_at", "version",
             ))
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_DESTRUCTIVE_IDEMPOTENT)
     async def daily_delete_habit(habit_id: str) -> dict[str, Any]:
         """Soft-delete a habit and its active check-ins and emit their sync tombstones."""
         principal = _principal("write")
@@ -1412,7 +1431,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await commit_changes(session, changes, include_inline_changes=True)
             return {"deleted": True, "habit_id": str(habit.id)}
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_WRITE_IDEMPOTENT)
     async def daily_checkin_habit(
         habit_id: UUID, checkin_date: date | None = None, count: PositiveCount = 1,
         note: str | None = None, timezone: str | None = None,
@@ -1437,7 +1456,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "habit_checkin", checkin)
             return _entity_dict(checkin, ("id", "habit_id", "checkin_date", "timezone", "count", "note", "version"))
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_DESTRUCTIVE_IDEMPOTENT)
     async def daily_delete_habit_checkin(
         checkin_id: str | None = None, habit_id: str | None = None, checkin_date: str | None = None,
     ) -> dict[str, Any]:
@@ -1472,7 +1491,7 @@ def register_daily_tools(mcp: FastMCP, session_factory: async_sessionmaker) -> N
             await _save(session, "habit_checkin", checkin, "delete", include_inline_changes=True)
             return {"deleted": True, "checkin_id": str(checkin.id)}
 
-    @mcp.tool()
+    @mcp.tool(annotations=_ANNOTATIONS_READ_ONLY)
     async def daily_get_habit_stats(
         habit_id: UUID, start_date: date | None = None, end_date: date | None = None,
     ) -> dict[str, Any]:

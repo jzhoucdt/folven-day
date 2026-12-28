@@ -19,7 +19,10 @@ def registered_daily_tools() -> list[str]:
         node.name
         for node in registry.body
         if isinstance(node, ast.AsyncFunctionDef)
-        and any(ast.unparse(decorator) == "mcp.tool()" for decorator in node.decorator_list)
+        and any(
+            isinstance(decorator, ast.Call) and ast.unparse(decorator.func) == "mcp.tool"
+            for decorator in node.decorator_list
+        )
     ]
 
 

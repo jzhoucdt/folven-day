@@ -15,6 +15,8 @@ export interface ParsedQuickAdd {
 const pad = (value: number) => String(value).padStart(2, '0');
 const dateKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 const addDays = (base: Date, days: number) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
+const clampedDate = (year: number, month: number, day: number) =>
+  new Date(year, month - 1, Math.min(day, new Date(year, month, 0).getDate()));
 const WEEK_CHARS = '一二三四五六日天';
 const BYDAY = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
 const TODAY = { days: 0, label: 'calendar.today' } as const;
@@ -30,8 +32,7 @@ const RELATIVE: Partial<Record<string, { days: number; label: MessageKey }>> = {
 };
 
 /**
- * Recognises Chinese scheduling phrases and basic English relative dates in quick-add titles.
- * 今天 / 明天 / 后天, 每天, 每周一..每周日, 每月, 艾宾浩斯, 法定工作日, 法定节假日, plus an optional HH:MM.
+ * Recognises Chinese scheduling phrases and basic English dates and repeats in quick-add titles.
  * Returns null when nothing is recognised or when nothing would be left for the title.
  */
 export function parseNaturalInput(input: string, now: Date = new Date()): ParsedQuickAdd | null {
@@ -41,10 +42,12 @@ export function parseNaturalInput(input: string, now: Date = new Date()): Parsed
   let startTime: string | null = null;
   let rrule: JsonObject | null = null;
 
+  const strip = (match: RegExpExecArray) => {
+    rest = `${rest.slice(0, match.index)} ${rest.slice(match.index + match[0].length)}`;
+  };
   const take = (pattern: RegExp): RegExpExecArray | null => {
     const match = pattern.exec(rest);
-    if (!match) return null;
-    rest = `${rest.slice(0, match.index)} ${rest.slice(match.index + match[0].length)}`;
+    if (match) strip(match);
     return match;
   };
 
@@ -68,12 +71,38 @@ export function parseNaturalInput(input: string, now: Date = new Date()): Parsed
   } else if (take(/每天/)) {
     rrule = { freq: 'daily', interval: 1 };
     labels.push(t('repeat.daily'));
-  } else if (take(/每月/)) {
-    rrule = { freq: 'monthly', interval: 1 };
-    labels.push(t('repeat.monthly'));
+  } else {
+    const yearly = /每年(?:(-?\d+)月(?:(-?\d+)[号日])?)?|\b(?:every\s+year|yearly)\b/i.exec(rest);
+    const monthly = yearly ? null : /每月(?:(-?\d+)[号日])?|\b(?:every\s+month|monthly)\s+on\s+the\s+(-?\d+)(?:st|nd|rd|th)\b/i.exec(rest);
+    const match = yearly ?? monthly;
+    if (match) {
+      const monthText = yearly?.[1];
+      const dayText = yearly?.[2] ?? monthly?.[1] ?? monthly?.[2];
+      const month = monthText === undefined ? undefined : Number(monthText);
+      const day = dayText === undefined ? (month === undefined ? undefined : 1) : Number(dayText);
+      const validMonth = month === undefined || ((monthText?.length ?? 0) <= 2 && month >= 1 && month <= 12);
+      const validDay = day === undefined || ((dayText?.length ?? 0) <= 2 && day >= 1 && day <= 31);
+      if (validMonth && validDay) {
+        strip(match);
+        rrule = { freq: yearly ? 'yearly' : 'monthly', interval: 1 };
+        if (month !== undefined) rrule.bymonth = month;
+        if (day !== undefined) {
+          rrule.bymonthday = day;
+          const year = now.getFullYear();
+          const targetMonth = month ?? now.getMonth() + 1;
+          const target = dateKey(clampedDate(year, targetMonth, day));
+          date = target >= dateKey(now) ? target : dateKey(
+            month === undefined ? clampedDate(year, targetMonth + 1, day) : clampedDate(year + 1, targetMonth, day),
+          );
+        }
+        labels.push(describeRepeat(rrule));
+      }
+    }
   }
 
-  const relative = take(/今天|明天|后天|下周|\b(?:today|tomorrow|next\s+week)\b/i);
+  const relative = rrule?.bymonthday === undefined
+    ? take(/今天|明天|后天|下周|\b(?:today|tomorrow|next\s+week)\b/i)
+    : null;
   const relativeDate = relative && RELATIVE[relative[0].toLowerCase().replace(/\s+/g, ' ')];
   if (relativeDate) {
     date = dateKey(addDays(now, relativeDate.days));

@@ -57,6 +57,8 @@ claude mcp add --transport http dailyos https://dailyos.example.com/mcp/
 
 By default, `/mcp/` exposes all 42 `daily_*` tools. To select modules, use `https://dailyos.example.com/mcp/?modules=tasks,calendar` or the equivalent `?toolsets=tasks,calendar`. This example includes task edits and schedule analysis. Add `views` for `daily_get_today` or `projects` for tags.
 
+All 42 tools declare explicit MCP `ToolAnnotations` in `tools/list`. Clients can use `readOnlyHint`, `destructiveHint`, and `idempotentHint` to distinguish read-only queries, updates that are safe to repeat, and destructive operations such as deletes. Every tool sets `openWorldHint` to `false` because it operates within DailyOS.
+
 Use the same URL for discovery and calls. `tools/list` shows only tools in the selected modules, and `tools/call` rejects tools outside them. The filter does not grant permissions: a read-only token still cannot write.
 
 Module names are case-insensitive. Repeated parameters and both aliases combine into one selection. Empty entries are ignored; an empty selection leaves all modules enabled. A list containing only unknown names matches no tools.

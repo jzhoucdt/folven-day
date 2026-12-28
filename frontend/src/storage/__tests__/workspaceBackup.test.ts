@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DailyOSDB } from '../db';
 import { LOCAL_USER_ID } from '../localWorkspace';
-import { importLocalWorkspaceBackup, importWorkspaceBackupForAccount } from '../workspaceBackup';
+import { exportWorkspaceBackup, importLocalWorkspaceBackup, importWorkspaceBackupForAccount } from '../workspaceBackup';
 
 const stamp = '2026-12-20T00:00:00.000Z';
 const entity = (id: string, fields: Record<string, unknown> = {}) => ({ id, createdAt: stamp, updatedAt: stamp, deletedAt: null, ...fields });
@@ -19,7 +19,7 @@ describe('workspace backup import', () => {
     const content = backup([
       { type: 'project', entity: entity(ids.project, { name: 'Imported', parentId: null, colorHex: null, icon: null, sortOrder: 0, isFolder: false }) },
       { type: 'tag', entity: entity(ids.tag, { name: 'Work', colorHex: null, opacity: 1, sortOrder: 0 }) },
-      { type: 'task', entity: entity(ids.task, { title: 'Task', projectId: ids.project, content: null, priority: 1, status: 'todo', isAllDay: false, startAt: null, endAt: null, dueAt: null, completedAt: null, timezone: null, rrule: null, tagIds: [ids.tag], reminderOffsets: [], sortOrder: 0 }) },
+      { type: 'task', entity: entity(ids.task, { title: 'Task', projectId: ids.project, content: null, priority: 1, status: 'todo', isPinned: true, isAllDay: false, startAt: null, endAt: null, dueAt: null, completedAt: null, timezone: null, rrule: null, tagIds: [ids.tag], reminderOffsets: [], sortOrder: 0 }) },
       { type: 'taskComment', entity: entity(ids.comment, { taskId: ids.task, content: 'Note', kind: 'comment' }) },
       { type: 'focusSession', entity: entity(ids.focus, { taskId: ids.task, mode: 'pomodoro', status: 'completed', actualSeconds: 120, startedAt: stamp, endedAt: stamp, plannedMinutes: 25, note: null }) },
       { type: 'habit', entity: entity(ids.habit, { name: 'Read', frequency: {}, targetCount: 1, icon: null, colorHex: null, reminderTime: null, sortOrder: 0, archivedAt: null }) },
@@ -41,7 +41,7 @@ describe('workspace backup import', () => {
     for (const imported of [project, tag, task, comment, focus, habit, checkin, filter]) {
       expect(imported).toMatchObject({ userId: 'account-b', version: 0 });
     }
-    expect(task).toMatchObject({ projectId: project.id, tagIds: [tag.id], userId: 'account-b', version: 0 });
+    expect(task).toMatchObject({ projectId: project.id, tagIds: [tag.id], userId: 'account-b', version: 0, isPinned: true });
     expect(comment.taskId).toBe(task.id);
     expect(focus.taskId).toBe(task.id);
     expect(checkin.habitId).toBe(habit.id);
@@ -49,9 +49,29 @@ describe('workspace backup import', () => {
     const queued = await target.outbox.toArray();
     expect(queued).toHaveLength(8);
     expect(queued.every((entry) => entry.op === 'upsert' && entry.status === 'pending' && entry.baseVersion === null)).toBe(true);
+    expect(queued.find(({ entityId }) => entityId === task.id)?.payload).toMatchObject({ isPinned: true });
     expect(queued.map(({ entityType, entityId }) => `${entityType}:${entityId}`).sort()).toEqual(expect.arrayContaining([
       `project:${project.id}`, `tag:${tag.id}`, `task:${task.id}`, `taskComment:${comment.id}`, `habitCheckin:${checkin.id}`, `smartFilter:${filter.id}`,
     ]));
+  });
+
+  it.each(['json', 'csv'] as const)('round trips a pinned task and accepts a legacy task from a %s backup', async (format) => {
+    const source = new DailyOSDB(`DailyOSDB-pin-source-${crypto.randomUUID()}`);
+    target = new DailyOSDB(`DailyOSDB-pin-target-${crypto.randomUUID()}`);
+    const fields = {
+      userId: LOCAL_USER_ID, title: 'Task', projectId: null, content: null, priority: 1, status: 'todo',
+      isAllDay: false, startAt: null, endAt: null, dueAt: null, completedAt: null,
+      timezone: null, rrule: null, tagIds: [], reminderOffsets: [], sortOrder: 0, version: 0,
+    };
+    try {
+      await source.tasks.bulkAdd([entity('pinned', { ...fields, isPinned: true }), entity('legacy', fields)] as never[]);
+      const content = await exportWorkspaceBackup(format, source);
+      expect(await importLocalWorkspaceBackup(content, target)).toBe(2);
+      expect((await target.tasks.get('pinned'))?.isPinned).toBe(true);
+      expect((await target.tasks.get('legacy'))?.isPinned ?? false).toBe(false);
+    } finally {
+      await source.delete();
+    }
   });
 
   it('validates account backups and preserves offline import behavior', async () => {

@@ -1,4 +1,4 @@
-import { getLocale, useI18nStore, type ResolvedLocale } from '../i18n';
+import { getLocale, loadLocaleMessages, useI18nStore, type ResolvedLocale } from '../i18n';
 import { getDb } from '../storage/db';
 import { getSyncEngine } from '../storage/syncEngine';
 import { demoCachePrefix } from './demoMode';
@@ -63,6 +63,7 @@ export function watchDemoReset(): () => void {
 export async function switchDemoLanguage(locale: ResolvedLocale, reloadWorkspace: () => void | Promise<void> = reloadDemoPage): Promise<void> {
   // An optimistic edit may still be waiting for the sync debounce.
   await getSyncEngine().pushOutbox();
+  await loadLocaleMessages(locale);
   const reseeded = setDemoLanguage(locale);
   useI18nStore.getState().setLanguage(locale);
   if (reseeded) await reloadWorkspace();

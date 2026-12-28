@@ -176,6 +176,8 @@ async def put_item(
         task = uid_owner
 
     values = asdict(item)
+    if item.is_pinned is None:
+        del values["is_pinned"]
     if task is None:
         task = Task(user_id=user_id, caldav_resource_name=name, **values)
         db.add(task)

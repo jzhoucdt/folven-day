@@ -48,7 +48,7 @@ class CorsSettings(EnvironmentSettings):
 
 class Settings(DatabaseSettings, CorsSettings):
     jwt_secret: SecretStr
-    auth_mode: Literal["password", "sms"] = "password"
+    auth_mode: Literal["password", "sms", "oidc"] = "password"
     signup_mode: SignupMode = "closed"
     allow_signup: bool = False
 
@@ -105,6 +105,10 @@ class Settings(DatabaseSettings, CorsSettings):
     avatar_oss_access_key_secret: SecretStr = SecretStr("")
 
     @property
+    def oidc_configured(self) -> bool:
+        return bool(self.oidc_issuer_url.strip() and self.oidc_client_id.strip())
+
+    @property
     def avatar_oss_enabled(self) -> bool:
         return all((
             self.avatar_oss_bucket.strip(),
@@ -136,6 +140,12 @@ class Settings(DatabaseSettings, CorsSettings):
         if not value.get_secret_value().strip():
             raise ValueError("JWT_SECRET must not be blank")
         return value
+
+    @model_validator(mode="after")
+    def require_oidc_configuration(self) -> Self:
+        if self.auth_mode == "oidc" and not self.oidc_configured:
+            raise ValueError("AUTH_MODE=oidc requires OIDC_ISSUER_URL and OIDC_CLIENT_ID")
+        return self
 
     @model_validator(mode="after")
     def validate_captcha(self) -> Self:

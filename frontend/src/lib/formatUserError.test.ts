@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { formatUserError } from './formatUserError';
+import { formatNetworkOrUserError, formatUserError } from './formatUserError';
+import { NetworkGuardError } from './networkGuard';
 
 describe('formatUserError', () => {
+  it('formats network guard errors calmly in the active locale', () => {
+    expect(formatNetworkOrUserError(new TypeError('Failed to fetch'))).toBe('You are currently offline. Your changes are safely saved locally.');
+    expect(formatNetworkOrUserError(new NetworkGuardError('captive_portal'))).toContain('campus or hotel Wi-Fi');
+  });
+
   it('never leaks HTML error pages or raw HTTP status suffixes', () => {
     expect(formatUserError(502, '<html><body>Bad Gateway</body></html>')).toBe('The service is temporarily unavailable. Try again shortly.');
     expect(formatUserError(500, '<!DOCTYPE html><html></html>')).toBe('The service is temporarily unavailable. Try again shortly.');
