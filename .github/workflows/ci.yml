@@ -6,6 +6,16 @@ permissions:
   contents: read
 
 jobs:
+  third-party-notices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify THIRD_PARTY_NOTICES.md
+        run: python3 scripts/check_third_party_notices.py
+
   backend:
     runs-on: ubuntu-latest
     defaults:
