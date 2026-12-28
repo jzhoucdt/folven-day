@@ -7,7 +7,7 @@ import { displayTime, focusDisplaySeconds } from './focusClock';
 import { useFocusNow } from './useFocusSession';
 
 const UI_SCALE = 1.1;
-const MOBILE_QUERY = '(width < 768px)';
+const MOBILE_QUERY = '(max-width: 767px)';
 
 function getInitialEdge(): 'left' | 'right' {
   if (typeof window === 'undefined') return 'right';

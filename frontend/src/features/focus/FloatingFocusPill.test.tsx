@@ -75,7 +75,7 @@ function stubViewport(width: number, withMatchMedia = true) {
   if (withMatchMedia) {
     vi.stubGlobal('matchMedia', (media: string) => ({
       media,
-      matches: media === '(width < 768px)' && width < 768,
+      matches: media === '(max-width: 767px)' && width <= 767,
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
     }));
