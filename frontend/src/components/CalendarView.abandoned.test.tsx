@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '../types/domain';
 import { currentDate, toIso } from '../features/tasks/taskData';
+import { AgendaView } from '../features/calendar/AgendaView';
+import { calendarOffset, type CalendarBlock } from '../features/calendar/calendarData';
 
 const mocks = vi.hoisted(() => ({
   tasks: [] as unknown[],
@@ -107,5 +112,53 @@ describe('CalendarView abandoned block interaction', () => {
     });
     expect(onOpenTask).toHaveBeenCalledWith('ab1');
     expect(onCreateTask).not.toHaveBeenCalled();
+  });
+
+  it('uses semantic --text-muted token for AgendaView abandoned time and icon', async () => {
+    const now = new Date();
+    const todayIndex = calendarOffset(now);
+    const task = abandonedTask('ab-agenda');
+    const block: CalendarBlock = {
+      task,
+      dayIndex: todayIndex,
+      allDay: false,
+      range: { start: 14 * 60, end: 15 * 60 },
+      color: '#5B8DEF',
+      opacity: 0.85,
+      label: 'Work',
+    };
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    await act(async () => root.render(
+      <AgendaView
+        byDay={new Map()}
+        abandonedByDay={new Map([[todayIndex, [block]]])}
+        now={now}
+        isDark={false}
+        isMobile={false}
+        opacityFor={(opacity) => opacity}
+        onOpenTask={onOpenTask}
+        onRestoreTask={vi.fn()}
+      />,
+    ));
+
+    const timeSpan = [...container.querySelectorAll('span')].find((el) => el.textContent === '14:00–15:00');
+    const banIcon = container.querySelector('svg[aria-label]');
+    expect(timeSpan).toBeDefined();
+    expect(banIcon).toBeTruthy();
+    expect(timeSpan?.className).toContain('text-[color:var(--text-muted)]');
+    expect(timeSpan?.className).not.toContain('text-[#A8ADB5]');
+    expect(banIcon?.getAttribute('class')).toContain('text-[color:var(--text-muted)]');
+    expect(banIcon?.getAttribute('class')).not.toContain('text-[#A8ADB5]');
+  });
+
+  it('uses semantic --text-muted token for [data-fold-control] in calendar-events.css', () => {
+    const css = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), '../features/calendar/calendar-events.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\[data-fold-control\]\s*\{[^}]*color:\s*var\(--text-muted\);/);
+    expect(css).not.toContain('#A1A1AA');
+    expect(css).not.toContain('#5E6270');
   });
 });

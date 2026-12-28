@@ -59,8 +59,8 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
       <button type="button" onClick={() => onOpenTask(block.task.id)}
         className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-dashed border-[color:var(--border-hairline)] bg-transparent px-2 py-1.5 text-left transition-colors hover:bg-[color:var(--surface-hover)]"
         style={{ borderLeftStyle: 'solid', borderLeftWidth: 3, borderLeftColor: getBlockTextColors(block.color, opacityFor(block.opacity), isDark).accent }}>
-        <span className="shrink-0 whitespace-nowrap text-11-5 font-medium tabular-nums text-[#A8ADB5] dark:text-[color:var(--text-muted)]">{timeLabel(block)}</span>
-        <Ban className="h-3 w-3 shrink-0 text-[#A8ADB5] dark:text-[color:var(--text-muted)]" aria-label={t('tasks.abandoned')} />
+        <span className="shrink-0 whitespace-nowrap text-11-5 font-medium tabular-nums text-[color:var(--text-muted)]">{timeLabel(block)}</span>
+        <Ban className="h-3 w-3 shrink-0 text-[color:var(--text-muted)]" aria-label={t('tasks.abandoned')} />
         {block.task.isPinned && <TaskPinIndicator className="size-3" />}
         <span className="min-w-0 flex-1 truncate text-13-5 font-medium text-[color:var(--text-muted)] line-through dark:text-[#7A808A]">{block.task.title}</span>
       </button>

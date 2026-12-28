@@ -54,4 +54,21 @@ describe('ReminderToastCard interactions', () => {
     rerender(<ReminderToastCard inline card={{ ...card, key: 'c2' }} info={{ repeats: false }} queued={0} {...handlers} />);
     expect(screen.queryByRole('menu')).toBeNull();
   });
+
+  it('uses semantic --text-muted token for repeat icon, list name, close button, and queued count', () => {
+    const handlers = { onFocus: vi.fn(), onComplete: vi.fn(), onSnooze: vi.fn(), onClose: vi.fn() };
+    const { container } = render(
+      <ReminderToastCard inline card={card} info={{ repeats: true, list: 'Work' }} queued={2} {...handlers} />,
+    );
+    const repeatIcon = container.querySelector('svg[aria-label]');
+    const listLabel = screen.getByText('Work');
+    const closeButton = screen.getByRole('button', { name: /关闭提醒|Close reminder/i });
+    const queuedLabel = screen.getByText(/还有 2|2 more/i);
+
+    for (const element of [repeatIcon, listLabel, closeButton, queuedLabel]) {
+      expect(element).toBeTruthy();
+      expect(element?.getAttribute('class')).toContain('text-[color:var(--text-muted)]');
+      expect(element?.getAttribute('class')).not.toContain('text-slate-400');
+    }
+  });
 });

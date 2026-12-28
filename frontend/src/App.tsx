@@ -842,7 +842,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                       <div className="text-15 font-semibold tracking-tight leading-snug break-words text-[color:var(--text-primary)] group-hover:text-[color:var(--accent)] transition-colors">
                         {greeting.headline}
                       </div>
-                      <div className="text-11 leading-snug break-words text-[#8C8880] dark:text-[#8E8A82] mt-0.5">
+                      <div className="text-11 leading-snug break-words text-[color:var(--text-muted)] mt-0.5">
                         {greeting.subtitle}
                       </div>
                     </button>
@@ -925,7 +925,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                             className={`w-4 h-4 shrink-0 ${
                               active
                                 ? 'text-[color:var(--accent)]'
-                                : 'text-[#8C8880] dark:text-[#7D7A73]'
+                                : 'text-[color:var(--text-muted)]'
                             }`}
                           />
                           <span className="truncate">{item.label}</span>

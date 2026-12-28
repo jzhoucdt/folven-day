@@ -99,14 +99,14 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
       <div className="flex min-w-0 items-center gap-2 text-12 font-medium text-[color:var(--accent)]">
         <span className="grid size-5 shrink-0 place-items-center rounded-md bg-[color:var(--accent)] text-[color:var(--on-accent)]"><Clock3 size={12 * UI_SCALE} aria-hidden="true" /></span>
         <span className="truncate tabular-nums">{formatReminderTime(timing)}</span>
-        {info.repeats && <Repeat2 size={13 * UI_SCALE} className="shrink-0 text-slate-400" aria-label={t('views.reminder.repeatTask')} />}
-        {info.list && <span className="truncate text-11 font-normal text-slate-400">{info.list}</span>}
+        {info.repeats && <Repeat2 size={13 * UI_SCALE} className="shrink-0 text-[color:var(--text-muted)]" aria-label={t('views.reminder.repeatTask')} />}
+        {info.list && <span className="truncate text-11 font-normal text-[color:var(--text-muted)]">{info.list}</span>}
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
         <button type="button" title={openLabel} aria-label={openLabel} onClick={onFocus}
           className="grid size-7 place-items-center rounded-full text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-95 transition-all"><Target size={17 * UI_SCALE} aria-hidden="true" /></button>
         <button type="button" title={t('views.common.close')} aria-label={t('views.reminder.closeReminder')} onClick={onClose}
-          className="grid size-7 place-items-center rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 active:scale-95 transition-all"><X size={16 * UI_SCALE} aria-hidden="true" /></button>
+          className="grid size-7 place-items-center rounded-full text-[color:var(--text-muted)] hover:bg-slate-100 dark:hover:bg-white/5 active:scale-95 transition-all"><X size={16 * UI_SCALE} aria-hidden="true" /></button>
       </div>
     </div>
     {inline ? (
@@ -120,7 +120,7 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
         {card.body.trim() && <p className={bodyClassName}>{card.body}</p>}
       </>
     )}
-    {queued > 0 && <p className="mt-1.5 text-11 text-slate-400">{t(queued === 1 ? 'views.reminder.oneQueued' : 'views.reminder.queued', { count: queued })}</p>}
+    {queued > 0 && <p className="mt-1.5 text-11 text-[color:var(--text-muted)]">{t(queued === 1 ? 'views.reminder.oneQueued' : 'views.reminder.queued', { count: queued })}</p>}
     <div data-reminder-snooze className="relative mt-3.5 grid grid-cols-2 gap-2">
       <button type="button" onClick={onComplete}
         className="inline-flex h-9 items-center justify-center gap-1 rounded-full bg-[color:var(--accent)] hover:bg-[color:var(--accent-hover)] text-13 font-medium text-[color:var(--on-accent)] active:scale-[0.97] transition-all"><Check size={14 * UI_SCALE} aria-hidden="true" />{t('views.common.done')}</button>

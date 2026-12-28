@@ -114,7 +114,7 @@ export function FocusStage({
               <>
                 <motion.button layout={reduced ? false : 'position'} type="button" disabled={busy} onClick={onFinish} title={t('views.focus.finishAndRecord')}
                   initial={reduced ? false : { opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: reduced ? 1 : 0.92 }}
-                  className="h-11 px-5 rounded-full border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] text-[#2DBE60] hover:bg-[#2DBE60]/10 flex items-center gap-1.5 text-sm active:scale-[0.97] transition-all whitespace-nowrap">
+                  className="h-11 px-5 rounded-full border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] text-[color:var(--sage)] hover:bg-[color:var(--sage-soft)] flex items-center gap-1.5 text-sm active:scale-[0.97] transition-all whitespace-nowrap">
                   <CheckCircle2 className="w-4 h-4" />{t('views.focus.finish')}
                 </motion.button>
                 <motion.button layout={reduced ? false : 'position'} type="button" disabled={busy} onClick={handleAbandonClick} title={t('views.focus.abandonSession')}

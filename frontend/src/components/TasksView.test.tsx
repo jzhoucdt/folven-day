@@ -234,6 +234,12 @@ describe('Today task groups', () => {
     expect(button('已放弃').textContent).toContain('已放弃 (1)');
     expect(container.textContent).toContain('Dropped today');
 
+    const droppedTitle = [...container.querySelectorAll('span')].find((el) => el.textContent === 'Dropped today');
+    expect(droppedTitle).toBeDefined();
+    expect(droppedTitle?.className).toContain('text-[color:var(--text-muted)]');
+    expect(droppedTitle?.className).not.toContain('text-[#A9ADB6]');
+    expect(droppedTitle?.className).not.toContain('dark:text-[#5A5750]');
+
     await click(button('恢复任务 Dropped today · 无优先级'));
     expect(observedTasks.find(({ id }) => id === 'Dropped today')?.status).toBe('todo');
     expect(container.querySelector('[role="status"]')).toBeNull();

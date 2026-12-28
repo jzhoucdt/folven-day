@@ -1003,7 +1003,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       className="flex-1 min-w-0 flex items-center gap-3.5 text-left cursor-pointer rounded-md fv-focus-ring after:absolute after:inset-0"
                     >
                       {task.status === 'abandoned' && <span className="shrink-0 rounded px-1.5 py-0.5 text-10-5 leading-none bg-[color:var(--border-hairline)] text-[color:var(--text-secondary)]">{t('tasks.abandoned')}</span>}
-                      <span className={`flex-1 text-14 line-through truncate ${task.status === 'abandoned' ? 'text-[#A9ADB6] dark:text-[#5A5750]' : 'text-[color:var(--text-muted)]'}`}>
+                      <span className="flex-1 text-14 line-through truncate text-[color:var(--text-muted)]">
                         {task.title}
                       </span>
                       <span className="text-xs text-[color:var(--text-muted)] tabular-nums shrink-0">

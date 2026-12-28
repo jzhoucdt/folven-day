@@ -204,14 +204,13 @@
   border-left: 0;
   border-bottom: 1px solid #F0F0F2;
   background: transparent;
-  color: #A1A1AA;
+  color: var(--text-muted);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 
 .dark [data-fold-control] {
   border-bottom-color: #1C1E24;
-  color: #5E6270;
 }
 
 .calendar-now-line {
