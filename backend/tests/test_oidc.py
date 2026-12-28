@@ -28,6 +28,7 @@ CLIENT_ID = "dailyos-test-client"
 CLIENT_SECRET = "oidc-test-client-secret"
 MEMBER_EMAIL = "member@example.test"
 DESKTOP_REDIRECT = "http://127.0.0.1:49152/oidc/callback"
+ANDROID_REDIRECT = oidc_service.ANDROID_OIDC_REDIRECT
 DESKTOP_STATE = "desktop-state-callback-check"
 DESKTOP_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 DESKTOP_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
@@ -313,6 +314,71 @@ def test_desktop_loopback_callback_requires_pkce_and_allows_exchange_once(client
         )
 
 
+def test_android_custom_tab_callback_requires_pkce_and_allows_exchange_once(client_factory):
+    redirect_uri = ANDROID_REDIRECT
+    verifier = DESKTOP_VERIFIER
+    challenge = urlsafe_b64encode(sha256(verifier.encode("ascii")).digest()).decode("ascii").rstrip("=")
+    params = {
+        "desktop_redirect": redirect_uri,
+        "desktop_state": DESKTOP_STATE,
+        "desktop_challenge": challenge,
+    }
+    with client_factory() as (client, provider, _):
+        response, authorization = _start(client, provider, **params)
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert authorization["code_challenge_method"] == "S256"
+        assert EXCHANGE_COOKIE not in response.headers.get("set-cookie", "")
+
+        callback = client.get(
+            f"{OIDC}/callback",
+            params={"state": authorization["state"], "code": "provider-code"},
+            follow_redirects=False,
+        )
+        assert callback.status_code == 302
+        assert callback.headers["location"].split("?", 1)[0] == ANDROID_REDIRECT
+        assert callback.headers["cache-control"] == "no-store"
+        assert callback.headers["referrer-policy"] == "no-referrer"
+        assert EXCHANGE_COOKIE not in callback.headers.get("set-cookie", "")
+        result = _query(callback)
+        assert result["desktop_state"] == DESKTOP_STATE
+        assert set(result) == {"oidc_code", "desktop_state"}
+
+        code = result["oidc_code"]
+        assert _exchange(client, code, desktop_verifier="x" * 43).status_code == 401
+        exchanged = _exchange(
+            client, code, desktop_verifier=verifier,
+            device_name="Folven Day Android", platform="android", client_id="oidc-android",
+        )
+        assert exchanged.status_code == 200, exchanged.text
+        assert exchanged.json()["access_token"]
+        assert exchanged.json()["refresh_token"]
+        replay = _exchange(client, code, desktop_verifier=verifier)
+        assert replay.status_code == 401
+        device, = _rows(client, DeviceSession)
+        assert (device.device_name, device.platform, device.client_id) == (
+            "Folven Day Android", "android", "oidc-android",
+        )
+
+
+def test_android_custom_tab_callback_error_redirects_with_state(client_factory):
+    params = {**DESKTOP_PARAMS, "desktop_redirect": ANDROID_REDIRECT}
+    with client_factory() as (client, provider, _):
+        _, authorization = _start(client, provider, **params)
+        response = client.get(
+            f"{OIDC}/callback",
+            params={"state": authorization["state"], "error": "access_denied"},
+            follow_redirects=False,
+        )
+        assert response.status_code == 302
+        assert response.headers["location"].split("?", 1)[0] == ANDROID_REDIRECT
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert EXCHANGE_COOKIE not in response.headers.get("set-cookie", "")
+        assert _query(response) == {"oidc_error": "login_failed", "desktop_state": DESKTOP_STATE}
+        assert provider.token_requests == []
+
+
 def test_oidc_exchange_separates_desktop_proof_from_web_cookie(client_factory):
     with client_factory() as (client, provider, _):
         web_code = _finish(client, provider)["oidc_code"]
@@ -342,6 +408,15 @@ def test_oidc_exchange_separates_desktop_proof_from_web_cookie(client_factory):
     f"{DESKTOP_REDIRECT}?",
     f"{DESKTOP_REDIRECT}#",
     f"\t{DESKTOP_REDIRECT}",
+    "folvenday://evil/callback",
+    "folvenday://oidc/other",
+    "folvenday://oidc/callback/",
+    "folvenday://oidc:8080/callback",
+    "folvenday://user@oidc/callback",
+    "folvenday://oidc/callback?extra=1",
+    "folvenday://oidc/callback#frag",
+    "FOLVENDAY://oidc/callback",
+    "javascript:alert(1)",
 ])
 def test_oidc_login_rejects_invalid_desktop_redirect(client_factory, redirect):
     with client_factory() as (client, provider, _):

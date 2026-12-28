@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useI18n, type MessageKey } from '../../i18n';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
 import { cancelDesktopOidcLogin, isTauri, startDesktopOidcLogin } from '../../native/tauriBridge';
+import { cancelAndroidOidcLogin, startAndroidOidcLogin } from '../../native/androidOidc';
+import { isAndroidCapacitor } from '../../native/androidBridge';
 import { apiClient } from '../../runtime';
 import { storeAuthSession, type LoginResult } from './authSession';
 import { oidcCallbackErrorKey } from './useOidcCallback';
@@ -51,7 +53,8 @@ export function OidcSignIn({
     const active = attempt.current;
     attempt.current = undefined;
     active.controller.abort();
-    void cancelDesktopOidcLogin().catch(() => undefined);
+    if (isTauri()) void cancelDesktopOidcLogin().catch(() => undefined);
+    else if (isAndroidCapacitor()) void cancelAndroidOidcLogin().catch(() => undefined);
     setPending(false);
     active.onPendingChange?.(false);
   }, [server]);
@@ -65,7 +68,9 @@ export function OidcSignIn({
 
     try {
       const serverBaseUrl = apiClient.resolveUrl('').href;
-      const callback = await startDesktopOidcLogin(serverBaseUrl, inviteCode);
+      const callback = isTauri()
+        ? await startDesktopOidcLogin(serverBaseUrl, inviteCode)
+        : await startAndroidOidcLogin(serverBaseUrl, inviteCode);
       if (controller.signal.aborted || callback.cancelled || apiClient.resolveUrl('').href !== serverBaseUrl) return;
       if (callback.error || !callback.code) {
         onError?.(oidcCallbackErrorKey(callback.error));
@@ -96,7 +101,8 @@ export function OidcSignIn({
   const label = t('auth.oidcSignIn', { display_name: name === 'Folven ID' ? t('suite.idName') : name });
   const className = variant === 'primary' ? primary : secondary;
   let action: ReactNode;
-  if (isTauri()) {
+  const nativeOidc = isTauri() || isAndroidCapacitor();
+  if (nativeOidc) {
     action = <button type="button" className={className} disabled={disabled || pending} aria-disabled={disabled || pending || undefined}
       onClick={() => void signInOnDesktop()}>
       {pending ? t('auth.oidcWaitingBrowser') : label}

@@ -17,6 +17,7 @@ from app.core.config import Settings
 
 OIDC_STATE_COOKIE = "dailyos_oidc_state"
 OIDC_STATE_TTL = 10 * 60
+ANDROID_OIDC_REDIRECT = "folvenday://oidc/callback"
 _PROVIDER_CACHE_TTL = 5 * 60
 _SIGNATURE_KEY_TYPES = {
     "RS256": "RSA",
@@ -58,6 +59,8 @@ def _is_desktop_redirect(value: str) -> bool:
     # before appending the callback query to the original URL.
     if re.search(r"[\x00-\x20\x7f?#]", value):
         return False
+    if value == ANDROID_OIDC_REDIRECT:
+        return True
     try:
         parts = urlsplit(value)
         port = parts.port
