@@ -25,7 +25,7 @@ const inviteRegistrationUrl = getInviteApplicationUrl({
   allowedOrigins: [folvenIdOrigin],
 });
 const field = 'grid min-w-0 gap-1.5 text-xs font-medium text-[color:var(--fv-ink-secondary)]';
-const input = 'h-10 w-full min-w-0 px-3.5 rounded-lg bg-[color:var(--fv-bg-canvas)] border border-[color:var(--border-hairline)] text-13 font-normal text-[color:var(--fv-ink-primary)] placeholder:text-[color:var(--fv-ink-tertiary)] focus:outline-none focus:border-[color:var(--fv-accent-fill)] transition-colors';
+const input = 'h-10 w-full min-w-0 px-3.5 rounded-lg bg-[color:var(--fv-bg-canvas)] border border-[color:var(--border-hairline)] text-13 font-normal text-[color:var(--fv-ink-primary)] placeholder:text-[color:var(--fv-ink-tertiary)] fv-focus-ring focus:border-[color:var(--fv-accent-fill)] transition-colors';
 
 function normalizePhone(value: string): string | null {
   const number = value.trim().replace(/[\s()-]/g, '');
