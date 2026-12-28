@@ -89,8 +89,8 @@ export function startNativeWorkspace(userId: string): () => void {
           return undefined;
         }
         const today = toDateKey(new Date());
-        const checkins = await database.habitCheckins.where('userId').equals(userId).toArray();
-        const existing = checkins.find((entry) => !entry.deletedAt && entry.habitId === targetId && entry.checkinDate === today);
+        const checkins = await database.habitCheckins.toArray();
+        const existing = checkins.find((entry) => entry.userId === userId && !entry.deletedAt && entry.habitId === targetId && entry.checkinDate === today);
         const target = Math.max(1, habit.targetCount);
         return (existing?.count ?? 0) < target ? { habit, today, existing, target } : undefined;
       };
