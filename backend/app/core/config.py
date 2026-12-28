@@ -48,7 +48,7 @@ class CorsSettings(EnvironmentSettings):
 
 class Settings(DatabaseSettings, CorsSettings):
     jwt_secret: SecretStr
-    auth_mode: Literal["password", "sms"] = "password"
+    auth_mode: Literal["password", "sms", "oidc"] = "password"
     signup_mode: SignupMode = "closed"
     allow_signup: bool = False
 
@@ -104,6 +104,20 @@ class Settings(DatabaseSettings, CorsSettings):
     avatar_oss_access_key_id: str = ""
     avatar_oss_access_key_secret: SecretStr = SecretStr("")
 
+    files_storage_provider: Literal["oss", "r2", "s3"] = "oss"
+    files_storage_bucket: str = ""
+    files_storage_endpoint: str = ""
+    files_storage_region: str = "auto"
+    files_storage_prefix: str = "attachments"
+    files_storage_access_key_id: str = ""
+    files_storage_access_key_secret: SecretStr = SecretStr("")
+    files_storage_cdn_base_url: str = ""
+    files_storage_presign_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+
+    @property
+    def oidc_configured(self) -> bool:
+        return bool(self.oidc_issuer_url.strip() and self.oidc_client_id.strip())
+
     @property
     def avatar_oss_enabled(self) -> bool:
         return all((
@@ -113,6 +127,20 @@ class Settings(DatabaseSettings, CorsSettings):
             self.avatar_oss_access_key_id.strip(),
             self.avatar_oss_access_key_secret.get_secret_value().strip(),
         ))
+
+    @property
+    def files_storage_enabled(self) -> bool:
+        return all((
+            self.files_storage_bucket.strip(),
+            self.files_storage_endpoint.strip(),
+            self.files_storage_access_key_id.strip(),
+            self.files_storage_access_key_secret.get_secret_value().strip(),
+        ))
+
+    @field_validator("files_storage_provider", mode="before")
+    @classmethod
+    def normalize_files_storage_provider(cls, value: object) -> object:
+        return (value.strip().lower() or "oss") if isinstance(value, str) else value
 
     @field_validator("signup_mode", mode="before")
     @classmethod
@@ -136,6 +164,12 @@ class Settings(DatabaseSettings, CorsSettings):
         if not value.get_secret_value().strip():
             raise ValueError("JWT_SECRET must not be blank")
         return value
+
+    @model_validator(mode="after")
+    def require_oidc_configuration(self) -> Self:
+        if self.auth_mode == "oidc" and not self.oidc_configured:
+            raise ValueError("AUTH_MODE=oidc requires OIDC_ISSUER_URL and OIDC_CLIENT_ID")
+        return self
 
     @model_validator(mode="after")
     def validate_captcha(self) -> Self:

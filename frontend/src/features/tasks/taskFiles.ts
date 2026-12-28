@@ -15,6 +15,15 @@ interface UploadResponse {
   sha256: string;
 }
 
+interface PresignResponse {
+  file_id: string;
+  upload_url: string;
+  method: string;
+  headers: Record<string, string>;
+  expires_in: number;
+  upload_token: string;
+}
+
 export interface AttachmentUploader {
   file: Blob;
   taskId: string;
@@ -24,11 +33,85 @@ export interface AttachmentUploader {
   error?: string;
 }
 
+async function computeSha256Hex(file: Blob): Promise<string | undefined> {
+  if (typeof globalThis.crypto?.subtle?.digest !== 'function' || typeof file.arrayBuffer !== 'function') {
+    return undefined;
+  }
+  try {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return undefined;
+  }
+}
+
+export async function uploadTaskAttachment(
+  api: Pick<ApiClient, 'getWorkspaceKey' | 'request'>,
+  file: Blob,
+  filename: string,
+  taskId?: string,
+  directFetch: typeof globalThis.fetch = globalThis.fetch,
+): Promise<UploadResponse> {
+  const workspace = api.getWorkspaceKey();
+  const assertCurrentWorkspace = () => {
+    if (workspace !== api.getWorkspaceKey()) throw new DOMException('The active workspace changed', 'AbortError');
+  };
+  const uploadMultipart = () => {
+    assertCurrentWorkspace();
+    const body = new FormData();
+    body.set('file', file, filename);
+    if (taskId) body.set('task_id', taskId);
+    return api.request<UploadResponse>('/files/upload', { method: 'POST', body });
+  };
+  let presigned: PresignResponse;
+  try {
+    presigned = await api.request<PresignResponse>('/files/presign', {
+      method: 'POST',
+      json: {
+        filename,
+        mime_type: file.type || 'application/octet-stream',
+        size_bytes: file.size,
+        ...(taskId ? { task_id: taskId } : {}),
+      },
+    });
+  } catch (error) {
+    if (!(error instanceof ApiError) || ![404, 405, 501].includes(error.status)) throw error;
+    if (error.status === 404 && typeof error.body === 'object' && error.body !== null
+      && 'detail' in error.body && error.body.detail === 'Task not found') throw error;
+    return uploadMultipart();
+  }
+  assertCurrentWorkspace();
+  const sha256Promise = computeSha256Hex(file);
+  let putResponse: Response;
+  try {
+    putResponse = await directFetch(presigned.upload_url, {
+      method: presigned.method,
+      headers: presigned.headers,
+      body: file,
+      credentials: 'omit',
+      redirect: 'error',
+    });
+  } catch (error) {
+    // Fetch rejects with TypeError when CORS or a network failure prevents reading the PUT response.
+    if (!(error instanceof TypeError)) throw error;
+    return uploadMultipart();
+  }
+  if (!putResponse.ok) {
+    throw new Error(`Object storage upload failed (HTTP ${putResponse.status})`);
+  }
+  const sha256 = await sha256Promise;
+  assertCurrentWorkspace();
+  return api.request<UploadResponse>('/files/confirm', {
+    method: 'POST',
+    json: {
+      upload_token: presigned.upload_token,
+      ...(sha256 ? { sha256 } : {}),
+    },
+  });
+}
+
 export function uploadAttachment(file: File, taskId?: string): Promise<{ id: string }> {
-  const body = new FormData();
-  body.set('file', file, file.name);
-  if (taskId) body.set('task_id', taskId);
-  return apiClient.request<{ id: string }>('/files/upload', { method: 'POST', body });
+  return uploadTaskAttachment(apiClient, file, file.name, taskId);
 }
 
 export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: SyncEngine, userId: string): () => void {
@@ -52,10 +135,7 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
         try {
           let uploaded = entry.uploaded;
           if (!uploaded) {
-            const body = new FormData();
-            body.set('file', entry.file, entry.filename);
-            body.set('task_id', entry.taskId);
-            const response = await api.request<UploadResponse>('/files/upload', { method: 'POST', body });
+            const response = await uploadTaskAttachment(api, entry.file, entry.filename, entry.taskId);
             uploaded = {
               id: response.id, filename: response.filename, mimeType: response.mime_type,
               sizeBytes: response.size_bytes, sha256: response.sha256,

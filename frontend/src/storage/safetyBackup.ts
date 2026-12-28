@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { SyncEntities, SyncEntityType } from '../types/domain';
-import { db, type DailyOSDB, type OutboxEntry, type SyncMeta, type TaskAttachmentUpload } from './db';
+import { getDb, type DailyOSDB, type OutboxEntry, type SyncMeta, type TaskAttachmentUpload } from './db';
 
 export type LocalSafetyBackupReason = 'pre-snapshot-reconcile' | 'owner-switch' | 'local-merge';
 
@@ -56,7 +56,7 @@ export async function createLocalSafetyBackup(
     previousOwnerUserId?: string | null;
     nextOwnerUserId?: string | null;
   },
-  sourceDb: DailyOSDB = db,
+  sourceDb: DailyOSDB = getDb(),
 ): Promise<LocalSafetyBackup> {
   const tables = Object.values(sourceDb.entityTables);
   const snapshot = await sourceDb.transaction('r', [...tables, sourceDb.outbox, sourceDb.syncMeta, sourceDb.taskAttachmentUploads], async () => {
@@ -113,7 +113,7 @@ export async function getLatestLocalSafetyBackup(): Promise<LocalSafetyBackup | 
 
 export async function restoreLocalSafetyBackup(
   backupOrId: LocalSafetyBackup | string,
-  targetDb: DailyOSDB = db,
+  targetDb: DailyOSDB = getDb(),
 ): Promise<void> {
   const backup = typeof backupOrId === 'string' ? await safetyBackupDb.backups.get(backupOrId) : backupOrId;
   if (!backup) throw new Error('Local safety backup not found');

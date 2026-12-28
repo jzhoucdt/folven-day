@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 import { compareSemver } from './appUpdater';
-import { GITEE_RELEASES_PAGE, GITHUB_RELEASES_PAGE, type LatestRelease } from './releaseCheck';
+import { CN_MIRROR_RELEASES_PAGE, GITHUB_RELEASES_PAGE, type LatestRelease } from './releaseCheck';
 import type { VersionCheckResult } from './versionCheck';
 import { hintId, LEGACY_SERVER_BELOW, UPGRADE_COMMAND, type VersionState } from './versionStatus';
 
@@ -18,11 +18,11 @@ export interface VersionNotice {
 
 /**
  * The release's own link is only trusted when it is not older than `minVersion` (e.g. the server version the
- * message mentions); otherwise fall back to that provider's Releases index page.
+ * message mentions); otherwise fall back to that provider's download page.
  */
 function releaseLink(latest: LatestRelease | null, minVersion: string | null): string {
   if (latest && (!minVersion || compareSemver(latest.version, minVersion) >= 0)) return latest.url;
-  return latest?.source === 'gitee' ? GITEE_RELEASES_PAGE : GITHUB_RELEASES_PAGE;
+  return latest?.source === 'mirror' ? CN_MIRROR_RELEASES_PAGE : GITHUB_RELEASES_PAGE;
 }
 
 /** Short server-version label for Settings -> About; null when the server status is unknown. */

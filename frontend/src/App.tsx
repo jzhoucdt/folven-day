@@ -12,16 +12,12 @@ import { WindowControls } from './components/WindowControls';
 import { useBackdropDismiss } from './lib/useBackdropDismiss';
 import { dispatchCloseTopOverlay, useCloseTopOverlay } from './lib/useCloseTopOverlay';
 import { fileToAvatarDataUrl, readLocalAvatar, writeLocalAvatar } from './lib/avatarImage';
-import { CalendarView } from './components/CalendarView';
+import { createLazyView, LazyViewBoundary } from './components/LazyViewBoundary';
 import type { DateTimeRangeValue } from './components/DateTimeRangeSheet';
-import { ProductionFocusView } from './components/FocusView';
-import { HabitsView } from './components/HabitsView';
 import { isScheduledOn } from './features/habits/habitSchedule';
-import { StatsView } from './components/StatsView';
 import { TaskDetailDrawer } from './components/TaskDetailDrawer';
 import { TaskWorkspaceLayout, useTaskWorkspaceViewport } from './components/TaskWorkspaceLayout';
 import { TasksView } from './components/TasksView';
-import { AuthView } from './features/auth/AuthView';
 import { hasRevocationNotice, subscribeRevocationNotice } from './sessionLifecycle';
 import { completeLogout } from './sessionLifecycle';
 import { OidcCallbackFeedback } from './features/auth/OidcCallbackFeedback';
@@ -29,7 +25,6 @@ import { useOidcCallback } from './features/auth/useOidcCallback';
 import { isDemoMode } from './demo/demoMode';
 import { FloatingFocusPill } from './features/focus/FloatingFocusPill';
 import { useFocusSession } from './features/focus/useFocusSession';
-import { SettingsView } from './features/settings/SettingsView';
 import { getMobileHistory, pushMobileHistory, subscribeNavigation } from './features/navigation/mobileHistory';
 import { childProjectIds, matchSmartFilter, tagLabel } from './features/tasks/taskData';
 import { defaultNavPrefs, navLabels, pinnedInOrder, readLocalNavPrefs, resolveHome } from './features/navigation/navPrefs';
@@ -49,12 +44,22 @@ import type { CloudSyncRestriction } from './lib/serverActionError';
 import { useActiveAnnouncements } from './lib/useActiveAnnouncements';
 import { ReminderLayer } from './components/ReminderLayer';
 import { DesktopUpdatePill } from './components/DesktopUpdatePill';
+import { LiveAnnouncer, announce } from './components/LiveAnnouncer';
+import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useFlipList } from './lib/useFlipList';
-import { apiClient, db, deleteEntity, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncEngine, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
+import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
 import { dayKey, formatDay, lunarDay, shiftDay, toFocusLogs } from './utils/viewData';
+import { useShowChineseCalendar } from './features/calendar/lunarPreference';
+
+const CalendarView = createLazyView(() => import('./components/CalendarView').then((m) => ({ default: m.CalendarView })));
+const ProductionFocusView = createLazyView(() => import('./components/FocusView').then((m) => ({ default: m.ProductionFocusView })));
+const HabitsView = createLazyView(() => import('./components/HabitsView').then((m) => ({ default: m.HabitsView })));
+const StatsView = createLazyView(() => import('./components/StatsView').then((m) => ({ default: m.StatsView })));
+const SettingsView = createLazyView(() => import('./features/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
+const AuthView = createLazyView(() => import('./features/auth/AuthView').then((m) => ({ default: m.AuthView })));
 
 const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ className?: string }> }[] = [
   { id: 'tasks', labelKey: 'app.nav.tasks', icon: CheckCircle2 },
@@ -65,6 +70,13 @@ const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ class
   { id: 'filters', labelKey: 'app.nav.filters', icon: Filter },
   { id: 'settings', labelKey: 'app.nav.settings', icon: Settings2 },
 ];
+const listTitleKeys = new Map<ListId, MessageKey>([
+  ['today', 'app.lists.today'],
+  ['next7', 'app.lists.next7'],
+  ['inbox', 'app.lists.inbox'],
+  ['filter', 'app.lists.filter'],
+  ['abandoned', 'app.lists.abandoned'],
+]);
 declare global { interface Window { __dailyosHandleBack?: () => boolean } }
 
 const getActiveTab = () => railItems.find(({ id }) => id === window.location.hash.slice(2).split('/')[0])?.id ?? resolveHome(readLocalNavPrefs() ?? defaultNavPrefs);
@@ -78,7 +90,8 @@ function useSyncStatus(userId: string, connected: boolean) {
   const [counts, setCounts] = useState({ pending: 0, conflicts: 0 });
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
-    const subscription = liveQuery(() => db.outbox.toArray()).subscribe({ next: (entries) => setCounts({
+    const database = getDb();
+    const subscription = liveQuery(() => database.outbox.toArray()).subscribe({ next: (entries) => setCounts({
       pending: entries.filter((entry) => entry.status === 'pending').length,
       conflicts: entries.filter((entry) => entry.status === 'conflict' || entry.status === 'failed').length,
     }) });
@@ -108,6 +121,7 @@ function getGreeting(hour: number, name: string) {
 
 function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const { t } = useI18n();
+  const showChineseCalendar = useShowChineseCalendar();
   const userId = useUserId();
   const preferences = usePreferences();
   const navPrefs = useNavPrefs();
@@ -162,13 +176,25 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     : t(syncMode === 'cloud' ? 'sidebar.sync.cloud' : 'sidebar.sync.selfHosted');
   const railSyncStatus = connected ? sidebarStatus : t('sidebar.sync.localRail');
   const SyncIcon = connected ? Cloud : CloudOff;
+  const syncPhase = !connected ? 'local'
+    : syncStatus.conflicts ? `conflicts:${syncStatus.conflicts}`
+    : !syncStatus.online ? `offline:${syncStatus.pending}`
+    : syncStatus.pending || !data.tasksReady ? 'syncing' : 'synced';
+  const syncStateKey = `${syncMode}:${syncPhase}`;
+  const previousSyncState = useRef(syncStateKey);
+  useEffect(() => {
+    if (previousSyncState.current === syncStateKey) return;
+    previousSyncState.current = syncStateKey;
+    if (connected && !inDemoShell) announce(sidebarStatus);
+  }, [syncStateKey, sidebarStatus, connected, inDemoShell]);
   const announcements = useActiveAnnouncements();
   const [syncRestriction, setSyncRestriction] = useState<CloudSyncRestriction | null>(null);
   const [dismissedRestrictionAt, setDismissedRestrictionAt] = useState<string | null>(null);
   useEffect(() => {
-    if (typeof syncEngine.subscribeRestriction !== 'function') return;
-    return syncEngine.subscribeRestriction((restriction) => setSyncRestriction(restriction));
-  }, []);
+    const engine = getSyncEngine();
+    if (typeof engine.subscribeRestriction !== 'function') return;
+    return engine.subscribeRestriction((restriction) => setSyncRestriction(restriction));
+  }, [userId]);
   let syncServerBaseUrl: string | null = null;
   try { syncServerBaseUrl = apiClient.resolveUrl('').href; } catch { /* A missing server URL only disables root-domain matching. */ }
   const userName = profile?.nickname?.trim() || t('app.friend');
@@ -187,7 +213,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   useEffect(() => {
     if (userId) void refreshProfile().catch(() => undefined);
   }, [userId]);
-  useEffect(() => syncEngine.subscribeEvents((event) => {
+  useEffect(() => getSyncEngine().subscribeEvents((event) => {
     if (event.type === 'preferences_updated') void refreshPreferences(userId).catch(() => undefined);
   }), [userId]);
   useEffect(() => {
@@ -197,7 +223,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     flush();
     return () => window.removeEventListener('online', flush);
   }, [userId]);
-  useEffect(() => startTaskAttachmentUploads(db, apiClient, syncEngine, userId), [userId]);
+  useEffect(() => startTaskAttachmentUploads(getDb(), apiClient, getSyncEngine(), userId), [userId]);
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
@@ -482,6 +508,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const projectMenuIndex = projectMenu ? baseProjectIds.indexOf(projectMenu.id) : -1;
   const tagMenuIndex = tagMenu ? baseTagIds.indexOf(tagMenu.id) : -1;
   const activeTagLabel = activeList.startsWith('tag:') ? activeList.slice(4) : undefined;
+  const listTitleKey = listTitleKeys.get(activeList);
+  const sectionTitle = mobileMoreOpen ? t('app.nav.more')
+    : activeTab !== 'tasks' ? t(railItems.find((item) => item.id === activeTab)?.labelKey ?? 'app.nav.tasks')
+    : listTitleKey ? t(listTitleKey)
+    : activeTagLabel || activeFilter?.name || customLists.find((list) => list.id === activeList)?.name || t('app.nav.tasks');
+  useDocumentTitle(inDemoShell ? undefined : sectionTitle);
   const editingTag = data.tags.find(({ id }) => id === editingTagId);
   const requestDeleteTag = (id: string) => {
     const tag = tagItems.find((item) => item.id === id);
@@ -522,28 +554,36 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           showWelcome={activeTab === 'tasks' && !inDemoShell && !welcomeDismissed && !activeFilter && openTasks.length === 0 && (activeList === 'today' || activeList === 'inbox')}
           onDismissWelcome={() => { localStorage.setItem(welcomeDismissedKey, '1'); setWelcomeDismissed(true); }} />
       </TaskWorkspaceLayout>}
-      {activeTab === 'calendar' && <>
+      {activeTab === 'calendar' && <LazyViewBoundary resetKey={activeTab} onRetry={CalendarView.reset}>
         <CalendarView isDark={isDark} isMobile={isMobile} onCreateTask={requestTask} onOpenTask={openTask} onRestoreTask={data.reopenTask} onToggleTask={data.toggleTask} customLists={customLists} onAddTask={handleAddTask} availableTags={tagItems} onUpsertTag={data.upsertTag} />
         {taskDetail}
-      </>}
-      {activeTab === 'focus' && <ProductionFocusView controller={focus} tasks={liveTasks} habits={habits} initialTaskId={focusTaskId}
-        defaultPomodoroMinutes={preferences.defaultPomodoroMin} isMobile={isMobile} />}
-      {activeTab === 'habits' && <HabitsView habits={data.allHabits} days={data.habitDays} checkins={data.checkins} now={now}
-        onToggleDate={(id, date) => { void data.toggleHabitDate(id, date).catch(report); }}
-        onSaveHabit={async (input) => { await data.saveHabit(input); }}
-        onSetArchived={(id, archived) => { void data.setHabitArchived(id, archived).catch(report); }}
-        onDeleteHabit={(id) => { void data.removeHabit(id).catch(report); }} isMobile={isMobile} />}
-      {activeTab === 'stats' && <StatsView tasks={liveTasks} habits={habits} focusLogs={toFocusLogs(focus.sessions, records)}
-        customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile} syncMode={syncMode} onNavigate={setActiveTab}
-        savedCanvas={preferences.statsCanvas} onSaveCanvas={(canvas) => { void updatePreferences({ statsCanvas: canvas }).catch(report); }} />}
+      </LazyViewBoundary>}
+      {activeTab === 'focus' && <LazyViewBoundary resetKey={activeTab} onRetry={ProductionFocusView.reset}>
+        <ProductionFocusView controller={focus} tasks={liveTasks} habits={habits} initialTaskId={focusTaskId}
+          defaultPomodoroMinutes={preferences.defaultPomodoroMin} isMobile={isMobile} />
+      </LazyViewBoundary>}
+      {activeTab === 'habits' && <LazyViewBoundary resetKey={activeTab} onRetry={HabitsView.reset}>
+        <HabitsView habits={data.allHabits} days={data.habitDays} checkins={data.checkins} now={now}
+          onToggleDate={(id, date) => { void data.toggleHabitDate(id, date).catch(report); }}
+          onSaveHabit={async (input) => { await data.saveHabit(input); }}
+          onSetArchived={(id, archived) => { void data.setHabitArchived(id, archived).catch(report); }}
+          onDeleteHabit={(id) => { void data.removeHabit(id).catch(report); }} isMobile={isMobile} />
+      </LazyViewBoundary>}
+      {activeTab === 'stats' && <LazyViewBoundary resetKey={activeTab} onRetry={StatsView.reset}>
+        <StatsView tasks={liveTasks} habits={habits} focusLogs={toFocusLogs(focus.sessions, records)}
+          customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile} syncMode={syncMode} onNavigate={setActiveTab}
+          savedCanvas={preferences.statsCanvas} onSaveCanvas={(canvas) => { void updatePreferences({ statsCanvas: canvas }).catch(report); }} />
+      </LazyViewBoundary>}
       {activeTab === 'settings' && <div className={`min-w-0 min-h-0 flex-1 h-full overflow-y-auto ${isMobile ? 'pb-[4.4rem]' : ''}`}>
-        <SettingsView avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onChangeAvatar={handleChangeAvatarFile} onSignIn={setAuthServer} connected={connected}
-          navigation={{
-            selected: settingsSection,
-            open: (section) => pushMobileHistory({ page: 'settings-detail', section }, section === 'syncServer' ? '#/settings/sync' : '#/settings'),
-            back: backInHistory,
-            backToPrevious: settingsHasPreviousView ? backInHistory : undefined,
-          }} />
+        <LazyViewBoundary resetKey={activeTab} onRetry={SettingsView.reset}>
+          <SettingsView avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onChangeAvatar={handleChangeAvatarFile} onSignIn={setAuthServer} connected={connected}
+            navigation={{
+              selected: settingsSection,
+              open: (section) => pushMobileHistory({ page: 'settings-detail', section }, section === 'syncServer' ? '#/settings/sync' : '#/settings'),
+              back: backInHistory,
+              backToPrevious: settingsHasPreviousView ? backInHistory : undefined,
+            }} />
+        </LazyViewBoundary>
       </div>}
     </ErrorBoundary>
   );
@@ -785,12 +825,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                         setProfileMenuOpen(true);
                       }}
                       title={t('app.profile.editDisplayName')}
-                      className="text-left min-w-0 group"
+                      className="text-left flex-1 min-w-0 group"
                     >
-                      <div className="text-15 font-semibold tracking-tight text-[color:var(--text-primary)] truncate group-hover:text-[color:var(--accent)] transition-colors">
+                      <div className="text-15 font-semibold tracking-tight leading-snug break-words text-[color:var(--text-primary)] group-hover:text-[color:var(--accent)] transition-colors">
                         {greeting.headline}
                       </div>
-                      <div className="text-11 text-[#8C8880] dark:text-[#8E8A82] truncate mt-0.5">
+                      <div className="text-11 leading-snug break-words text-[#8C8880] dark:text-[#8E8A82] mt-0.5">
                         {greeting.subtitle}
                       </div>
                     </button>
@@ -987,7 +1027,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   <div className="font-medium text-[color:var(--text-primary)] dark:text-[#E2E0D8] tabular-nums">
                     {formatDay(now)}
                   </div>
-                  <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>
+                  {showChineseCalendar && <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>}
                 </div>
                 {!inDemoShell && <button type="button" className="sidebar-sync-card" onClick={openSyncSettings}>
                   <strong>{sidebarStatus}</strong>
@@ -1012,12 +1052,14 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         {announcements.length > 0 && <AnnouncementBanner announcements={announcements} />}
         {connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt && <CloudSyncRestrictedBanner
           restriction={syncRestriction} serverBaseUrl={syncServerBaseUrl}
-          onRetry={() => syncEngine.retryAfterRestriction()}
+          onRetry={() => getSyncEngine().retryAfterRestriction()}
           onUseOffline={() => completeLogout({ clearCache: false })}
           onDismiss={() => setDismissedRestrictionAt(syncRestriction.occurredAt)} />}
       </div>}
       {isMobile ? mobileView : desktopView}
-      {authServer !== null && <AuthView serverUrl={authServer} onClose={closeAuth} onAuthenticated={closeAuth} />}
+      {authServer !== null && <LazyViewBoundary resetKey={authServer} onRetry={AuthView.reset} onDismiss={closeAuth} overlay>
+        <AuthView serverUrl={authServer} onClose={closeAuth} onAuthenticated={closeAuth} />
+      </LazyViewBoundary>}
       {isMobile && <MobileNavDrawer open={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)}
         userName={userName} avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onOpenSettings={() => setActiveTab('settings')}
         smartItems={[
@@ -1179,6 +1221,7 @@ export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) 
     </div>}
   </>;
   const appContent = <>
+    <LiveAnnouncer />
     {content}
     {revoked && <div role="alert" className="fixed inset-x-4 top-4 z-[100] mx-auto max-w-xl rounded-xl border border-[color:var(--priority-high)] bg-[color:var(--surface)] px-4 py-3 text-sm text-[color:var(--priority-high)] shadow-lg">{t('auth.sessionRevoked')}</div>}
   </>;

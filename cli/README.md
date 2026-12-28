@@ -24,7 +24,7 @@ The CLI uses `--url` and `--token` first, then `DAILYOS_URL` and `DAILYOS_TOKEN`
 
 ## Check for updates
 
-Run `dailyos check-update` or `dailyos check-update --json` to check the latest release without a DailyOS login. The CLI tries GitHub first and falls back to Gitee if the GitHub check fails. In JSON, `source` is `github` or `gitee` after a successful check. Both `source` and `update_available` are `null` when the check is disabled or neither source returns a release version.
+Run `dailyos check-update` or `dailyos check-update --json` to check the latest release without a DailyOS login. The CLI tries GitHub first and falls back to the official China mirror (https://dl.jzhou.zj.cn/dailyos/latest.json) if the GitHub check fails. In JSON, `source` is `github` or `mirror` after a successful check. Both `source` and `update_available` are `null` when the check is disabled or neither source returns a release version.
 
 Successful commands check for updates using a 24-hour cache at `~/.config/dailyos/update_check.json`. Update hints go to stderr, so `--json` stdout stays machine-readable. Set `DAILYOS_NO_UPDATE_CHECK=1` to disable both checks.
 

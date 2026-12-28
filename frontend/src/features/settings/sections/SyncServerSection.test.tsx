@@ -24,7 +24,7 @@ vi.mock('../../../runtime', () => ({
     resolveUrl: (path: string) => new URL(path, mocks.configured),
     getUserId: () => 'account-a',
   },
-  syncEngine: { stop: mocks.stop, syncNow: mocks.syncNow, pushOutbox: mocks.pushOutbox, pullDelta: vi.fn() },
+  getSyncEngine: () => ({ stop: mocks.stop, syncNow: mocks.syncNow, pushOutbox: mocks.pushOutbox, pullDelta: vi.fn() }),
 }));
 vi.mock('../../../i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key }) }));
 vi.mock('../../../sessionLifecycle', () => ({

@@ -1,4 +1,4 @@
-"""Check GitHub and Gitee releases for newer stable CLI versions."""
+"""Check GitHub releases and the official China mirror for newer stable CLI versions."""
 
 import json
 import os
@@ -14,11 +14,11 @@ from .config import write_private_json
 
 RELEASE_API_URLS = {
     "github": "https://api.github.com/repos/jzhoucdt/folven-day/releases/latest",
-    "gitee": "https://gitee.com/api/v5/repos/jzhoucdt/DailyOS/releases/latest",
+    "mirror": "https://dl.jzhou.zj.cn/dailyos/latest.json",
 }
 RELEASE_PAGE_URLS = {
     "github": "https://github.com/jzhoucdt/folven-day/releases/latest",
-    "gitee": "https://gitee.com/jzhoucdt/DailyOS/releases",
+    "mirror": "https://www.znovel.xyz/zh/download/",
 }
 CACHE_TTL_SECONDS = 24 * 60 * 60
 RELEASE_VERSION = re.compile(r"v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -46,7 +46,9 @@ def read_cache(path: Path, now: float) -> tuple[str | None, str | None] | None:
     if not isinstance(cached, dict) or "latest_version" not in cached:
         return None
     checked_at = cached.get("checked_at")
-    if type(checked_at) not in (int, float) or not now - CACHE_TTL_SECONDS < checked_at <= now:
+    if isinstance(checked_at, bool) or not isinstance(checked_at, (int, float)):
+        return None
+    if not now - CACHE_TTL_SECONDS < checked_at <= now:
         return None
     latest = cached["latest_version"]
     if latest is None:
@@ -67,14 +69,21 @@ def fetch_latest_version(timeout: float) -> tuple[str | None, str | None]:
             release = response.json()
         except (httpx.HTTPError, OSError, ValueError):
             continue
-        tag = release.get("tag_name") if isinstance(release, dict) else None
-        if version_parts(tag) is not None:
-            return tag.removeprefix("v"), source
+        if not isinstance(release, dict):
+            continue
+        version = release.get("tag_name" if source == "github" else "version")
+        if isinstance(version, str) and version_parts(version) is not None:
+            return version.removeprefix("v"), source
     return None, None
 
 
-def check_update(*, force: bool = False) -> dict:
-    result = {"current_version": __version__, "latest_version": None, "update_available": None, "source": None}
+def check_update(*, force: bool = False) -> dict[str, object]:
+    result: dict[str, object] = {
+        "current_version": __version__,
+        "latest_version": None,
+        "update_available": None,
+        "source": None,
+    }
     if os.environ.get("DAILYOS_NO_UPDATE_CHECK") == "1":
         return result
 
@@ -99,8 +108,14 @@ def check_update(*, force: bool = False) -> dict:
         latest, source = cached
 
     if latest is not None:
-        result.update(latest_version=latest, source=source,
-                      update_available=version_parts(latest) > version_parts(__version__))
+        latest_parts = version_parts(latest)
+        current_parts = version_parts(__version__)
+        update_available = (
+            latest_parts > current_parts
+            if latest_parts is not None and current_parts is not None
+            else False
+        )
+        result.update(latest_version=latest, source=source, update_available=update_available)
     return result
 
 

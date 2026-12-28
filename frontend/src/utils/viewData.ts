@@ -3,7 +3,7 @@ import { sha256Digest } from '../polyfills';
 import type { DailyFocusStat, FocusLog, Habit, Task } from '../types';
 import type { Attachment, FocusSession, Habit as HabitRecord, HabitCheckin, Subtask, Tag, Task as TaskRecord, TaskComment } from '../types/domain';
 import { formatTaskActivity, localDateTime, taskDay, tagLabel, timezone } from '../features/tasks/taskData';
-import { formatSchedule, parseSchedule } from '../features/habits/habitSchedule';
+import { formatSchedule, habitCategoryLabel, parseSchedule } from '../features/habits/habitSchedule';
 
 const dateFormat = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' });
 const chineseCalendar = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { month: 'long', day: 'numeric' });
@@ -253,7 +253,7 @@ export function habitView(habit: HabitRecord, rows: HabitCheckin[], days: Date[]
   const schedule = parseSchedule(habit.frequency);
   return {
     id: habit.id, name: habit.name, color: habit.colorHex ?? '#2DBE60', streak, bestStreak,
-    category: typeof habit.frequency.category === 'string' ? habit.frequency.category : t('tasks.defaultHabitCategory'),
+    category: habitCategoryLabel(typeof habit.frequency.category === 'string' ? habit.frequency.category : undefined),
     targetLabel: formatSchedule(schedule, target), completedToday: currentCount >= target,
     targetCount: target, reminderTime: habit.reminderTime, icon: habit.icon, archived: Boolean(habit.archivedAt), schedule,
     weekHistory: habitDayKeys.map((key) => positiveDates.has(key)),

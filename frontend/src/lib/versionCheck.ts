@@ -9,14 +9,14 @@ export interface VersionCheckResult {
   /** True when the server answered HTTP 200 JSON without a version (a pre-0.1.10 server). */
   legacy: boolean;
   latest: LatestRelease | null;
-  /** True when neither GitHub nor Gitee could be reached (and no fresh cache existed). */
+  /** True when neither GitHub nor the China mirror returned a release (and no fresh cache existed). */
   offline: boolean;
 }
 
 export interface VersionCheckInput extends ReleaseCheckOptions {
   client: string;
   request: VersionRequest;
-  /** Skip GitHub/Gitee entirely (editions that ship their own updater): only client vs server is compared. */
+  /** Compare only the client and server versions for editions with their own updater. */
   serverOnly?: boolean;
   /** Permit startup server probes when a configured connection or authenticated session exists. */
   serverCheckAllowed?: boolean;

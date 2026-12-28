@@ -12,7 +12,8 @@ from app.core.config import Settings
 from app.core.security import as_utc
 from app.db.models import Attachment, SyncChangelog, User, UserPreference
 from app.db.session import get_session
-from app.services.avatar_oss import avatar_cdn_url
+from app.schemas.preferences import UserPreferencesResponse, UserProfileResponse
+from app.services.object_storage import remote_avatar_url
 from app.services.sync_engine import acquire_user_sync_lock, commit_changes
 from app.services.time_preferences import validate_time_preferences
 from app.ws.hub import hub
@@ -31,10 +32,12 @@ async def avatar_storage_path(db: AsyncSession, user: User) -> str | None:
 
 
 async def resolve_avatar_url(db: AsyncSession, user: User, settings: Settings | None) -> str | None:
-    if settings is None or not settings.avatar_cdn_base_url.strip():
+    if settings is None or user.avatar_file_id is None or not (
+        settings.avatar_cdn_base_url.strip() or settings.files_storage_cdn_base_url.strip()
+    ):
         return None
     path = await avatar_storage_path(db, user)
-    return avatar_cdn_url(settings, path) if path else None
+    return remote_avatar_url(settings, path, user.id, user.avatar_file_id) if path else None
 
 
 def profile_payload(user: User, avatar_url: str | None = None) -> dict[str, Any]:
@@ -79,13 +82,13 @@ async def commit_profile(db: AsyncSession, user: User, avatar_url: str | None = 
     return payload
 
 
-@router.get("/me")
+@router.get("/me", response_model=UserProfileResponse, response_model_exclude_unset=True)
 async def get_me(request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     avatar_url = await resolve_avatar_url(db, user, getattr(request.app.state, "settings", None))
     return profile_payload(user, avatar_url)
 
 
-@router.patch("/me")
+@router.patch("/me", response_model=UserProfileResponse, response_model_exclude_unset=True)
 async def patch_me(
     data: dict[str, Any], request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session),
 ):
@@ -106,7 +109,7 @@ async def patch_me(
     return await commit_profile(db, user, avatar_url=avatar_url)
 
 
-@router.get("/preferences")
+@router.get("/preferences", response_model=UserPreferencesResponse)
 async def get_preferences(user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     pref = await db.get(UserPreference, user.id)
     return {"prefs_json": pref.prefs_json if pref else {}, "version": pref.version if pref else 0}
@@ -119,7 +122,7 @@ def language_revision(value: Any) -> datetime | None:
         return None
 
 
-@router.patch("/preferences")
+@router.patch("/preferences", response_model=UserPreferencesResponse)
 async def patch_preferences(data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
     incoming = data.get("prefs_json", data)
     if not isinstance(incoming, dict):

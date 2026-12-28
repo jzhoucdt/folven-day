@@ -27,16 +27,16 @@ vi.mock('./runtime', () => ({
     resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
     subscribeSession: () => () => undefined,
   },
-  db: {
+  getDb: () => ({
     outbox: { toArray: async () => [] },
     taskAttachmentUploads: { where: () => ({ equals: () => ({ sortBy: async () => [] }) }) },
-  },
+  }),
   deleteEntity: vi.fn(async () => undefined),
   refreshPreferences: async () => undefined,
   refreshProfile: async () => undefined,
   saveProfile: async () => undefined,
   startNativeWorkspace: () => () => undefined,
-  syncEngine: { subscribeEvents: () => () => undefined },
+  getSyncEngine: () => ({ subscribeEvents: () => () => undefined }),
   syncPendingPreferences: async () => undefined,
   updatePreferences: spies.updatePreferences,
   useEntities: (type: string) => {

@@ -27,7 +27,7 @@ body:has(dialog.auth-dialog[data-cloud-captcha])::after {
 /* Shield Aliyun Captcha controls from unwrapped Tailwind v4 preflight resets (:not(#\#) x4 = 4,0,1 specificity). */
 #aliyunCaptcha-window-popup #aliyunCaptcha-btn-close,
 #aliyunCaptcha-window-popup #aliyunCaptcha-btn-refresh {
-  font-family: aliyun-captcha-iconfont !important;
+  font-family: aliyun-captcha-iconfont, sans-serif !important;
   font-size: 20px !important;
   line-height: 1 !important;
   padding: 0 4px !important;

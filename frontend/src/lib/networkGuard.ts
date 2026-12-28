@@ -59,11 +59,12 @@ export function validateAuthConfigResponse(data: unknown): Record<string, unknow
   for (const key of ['auth_mode', 'signup_mode', 'provider', 'site_key', 'canonical_origin', 'terms_version', 'privacy_version', 'version', 'server_version', 'api_version']) {
     if (key in result && typeof result[key] !== 'string') delete result[key];
   }
-  for (const key of ['allow_signup', 'needs_setup', 'folvenId', 'enabled']) {
+  for (const key of ['allow_signup', 'needs_setup', 'folvenId', 'enabled', 'local_login_enabled']) {
     if (key in result && typeof result[key] !== 'boolean') delete result[key];
   }
   if ('announcements' in result && !Array.isArray(result.announcements)) delete result.announcements;
   if ('aliyunCaptcha' in result && !plainObject(result.aliyunCaptcha)) delete result.aliyunCaptcha;
+  if ('oidc' in result && !plainObject(result.oidc)) delete result.oidc;
   return result;
 }
 

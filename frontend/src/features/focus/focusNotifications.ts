@@ -1,3 +1,5 @@
+import { t } from '../../i18n';
+
 /**
  * Clean focus notification utility with graceful permission handling.
  */
@@ -31,7 +33,7 @@ export function showFocusCompleteNotification(title: string, duration: string) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
 
   try {
-    const notification = new Notification('专注完成 · Focus Complete', {
+    const notification = new Notification(t('views.focus.notificationCompleteTitle'), {
       body: `${title}\n${duration}`,
       tag: 'dailyos-focus-complete',
       requireInteraction: false,
@@ -52,8 +54,8 @@ export function showBreakEndNotification() {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
 
   try {
-    const notification = new Notification('休息结束 · Break Complete', {
-      body: '休息时间到，准备开始新一轮专注吧',
+    const notification = new Notification(t('views.focus.notificationBreakEndTitle'), {
+      body: t('views.focus.notificationBreakEndBody'),
       tag: 'dailyos-break-end',
       requireInteraction: false,
       silent: false,

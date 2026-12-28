@@ -55,8 +55,8 @@ def test_captcha_config_disabled_and_enabled(tmp_path):
         assert config.status_code == 200
         assert config.json() == {
             **response.json(),
-            "version": "1.0.0",
-            "server_version": "1.0.0",
+            "version": "1.0.3",
+            "server_version": "1.0.3",
             "api_version": "v1",
             "signup_mode": "closed",
             "announcements": [],
@@ -1338,7 +1338,7 @@ def test_sync_push_rejects_cross_tenant_entity_id_collision(tmp_path):
             headers=headers_b,
             json={"date": "2026-12-18", "count": 2, "note": "tenant-b-secret", "timezone": "UTC"},
         ).json()
-        task_b = client.post("/api/v1/tasks", headers=headers_b, json={"title": "Tenant B Task"}).json()
+        client.post("/api/v1/tasks", headers=headers_b, json={"title": "Tenant B Task"}).json()
 
         colliding_checkin = {
             "client_mutation_id": str(uuid4()),
