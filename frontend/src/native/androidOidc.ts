@@ -22,6 +22,7 @@ interface CapacitorRuntime {
 interface PendingAttempt { serverBaseUrl: string; state: string; verifier: string; createdAt: number }
 interface ActiveAttempt { resolve: (value: DesktopOidcCallback) => void; plugin?: OidcBrowserPlugin; listeners: Array<{ remove(): void | Promise<void> }>; timer?: number; settled: boolean }
 let activeAttempt: ActiveAttempt | undefined;
+let attemptSequence = 0;
 
 function getPlugin(): OidcBrowserPlugin | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -120,8 +121,10 @@ export async function startAndroidOidcLogin(serverBaseUrl: string, inviteCode?: 
   const plugin = getPlugin();
   if (!plugin) throw new Error('Android OIDC browser plugin is unavailable');
   if (activeAttempt) await cancelAndroidOidcLogin();
+  const sequence = ++attemptSequence;
   const state = randomBase64Url(); const verifier = randomBase64Url();
   const challenge = await createChallenge(verifier);
+  if (sequence !== attemptSequence) return { cancelled: true, desktopVerifier: '' };
   const pending: PendingAttempt = { serverBaseUrl, state, verifier, createdAt: Date.now() };
   savePending(pending);
   const url = new URL('/api/v1/auth/oidc/login', serverBaseUrl);
@@ -175,6 +178,7 @@ export async function startAndroidOidcLogin(serverBaseUrl: string, inviteCode?: 
 }
 
 export async function cancelAndroidOidcLogin(): Promise<void> {
+  attemptSequence += 1;
   const attempt = activeAttempt;
   if (attempt && !attempt.settled) {
     attempt.settled = true; activeAttempt = undefined; cleanupAttempt(attempt);
