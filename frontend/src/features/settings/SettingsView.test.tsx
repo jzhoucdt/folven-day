@@ -24,6 +24,7 @@ vi.mock('../../sessionLifecycle', () => ({
   completeLogout: vi.fn(),
   flushPendingOutbox: vi.fn(),
   getPendingOutboxCount: async () => 2,
+  getPendingSyncCounts: async () => ({ outboxCount: 2, attachmentUploadCount: 0 }),
   getLocalTaskCount: async () => 12,
 }));
 vi.mock('../../runtime', () => ({
@@ -361,7 +362,7 @@ describe('SettingsView', () => {
       expect(container.textContent).toContain('Missing UID');
     });
 
-    it('downloads the authenticated calendar export as dailyos.ics', async () => {
+    it('downloads the authenticated calendar export as folven-day.ics', async () => {
       const blob = new Blob(['BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n'], { type: 'text/calendar' });
       const createObjectURL = vi.fn(() => 'blob:calendar');
       const revokeObjectURL = vi.fn();
@@ -380,7 +381,7 @@ describe('SettingsView', () => {
       await click(button('Download .ics'));
       expect(mocks.requestBlob).toHaveBeenCalledExactlyOnceWith('/api/v1/calendar/export.ics');
       expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(blob);
-      expect(downloads).toEqual([{ filename: 'dailyos.ics', href: 'blob:calendar' }]);
+      expect(downloads).toEqual([{ filename: 'folven-day.ics', href: 'blob:calendar' }]);
       await vi.advanceTimersByTimeAsync(30_000);
       expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:calendar');
     });

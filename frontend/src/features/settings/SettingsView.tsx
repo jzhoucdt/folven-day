@@ -53,7 +53,7 @@ export function SettingsView({ avatarUrl, avatarCustom, onChangeAvatar, navigati
       onBack={nav.back} onUpdateFound={setUpdateVersion} onSignIn={onSignIn} />
   );
   const title = (
-    <header className='mb-5 flex shrink-0 items-center gap-1'>
+    <header className='window-titlebar-safe-header mb-5 flex shrink-0 items-center gap-1'>
       {!nav.isWide && navigation?.backToPrevious && <SettingsBackButton label={t('app.nav.back')} onBack={navigation.backToPrevious} />}
       <h1 className='text-22 font-semibold tracking-tight text-[color:var(--text-primary)]'>{t('settings.title')}</h1>
     </header>
@@ -67,7 +67,7 @@ export function SettingsView({ avatarUrl, avatarCustom, onChangeAvatar, navigati
         {wide ? (
           <>
             {title}
-            <div className='grid flex-1 min-h-0 gap-6 grid-cols-[calc(240px*var(--ui-scale))_minmax(0,1fr)]'>
+            <div className='grid flex-1 min-h-0 gap-6 grid-cols-[min(44%,calc(368px*var(--ui-scale)))_minmax(0,1fr)]'>
               <SettingsMenu groups={groups} selected={nav.selected!} summaries={summaries} onSelect={nav.open} />
               <div className='min-w-0 min-h-0 max-w-2xl overflow-y-auto overscroll-contain pb-5'>{detail}</div>
             </div>

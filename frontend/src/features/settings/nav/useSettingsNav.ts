@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
+import { subscribeMediaQuery } from '../../../lib/domCompat';
 import type { SectionId, SectionMeta } from '../sections';
 import { createNavState, resolveSelected, settingsNavReducer } from './settingsNav';
 
@@ -23,8 +24,7 @@ export function useSettingsNav(visible: readonly SectionMeta[], navigation?: Set
     const sync = () => dispatch({ type: 'VIEWPORT', isWide: getWide() });
     sync();
     if (media) {
-      media.addEventListener?.('change', sync);
-      return () => media.removeEventListener?.('change', sync);
+      return subscribeMediaQuery(media, sync);
     }
     window.addEventListener('resize', sync);
     return () => window.removeEventListener('resize', sync);

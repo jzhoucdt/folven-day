@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
-import { completeLogout, flushPendingOutbox, getLocalTaskCount, getPendingOutboxCount } from '../../../sessionLifecycle';
+import { completeLogout, flushPendingOutbox, getLocalTaskCount, getPendingSyncCounts } from '../../../sessionLifecycle';
 import { messageFor } from '../common';
 import { dangerButton, primaryButton, quietButton } from '../styles';
 import './safe-offline-modal.css';
 
 export function SafeOfflineModal({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
-  const [pending, setPending] = useState<number | null>(null);
+  const [pending, setPending] = useState<{ outboxCount: number; attachmentUploadCount: number } | null>(null);
   const [localTasks, setLocalTasks] = useState<number | null>(null);
   const [clearCache, setClearCache] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -27,8 +27,8 @@ export function SafeOfflineModal({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     let active = true;
-    void Promise.all([getPendingOutboxCount(), getLocalTaskCount()]).then(([outbox, count]) => {
-      if (active) { setPending(outbox); setLocalTasks(count); }
+    void Promise.all([getPendingSyncCounts(), getLocalTaskCount()]).then(([counts, count]) => {
+      if (active) { setPending(counts); setLocalTasks(count); }
     }).catch((reason: unknown) => { if (active) setError(messageFor(reason)); });
     return () => { active = false; };
   }, []);
@@ -41,7 +41,7 @@ export function SafeOfflineModal({ onClose }: { onClose: () => void }) {
     try {
       if (syncFirst) {
         await flushPendingOutbox();
-        setPending(0);
+        setPending({ outboxCount: 0, attachmentUploadCount: 0 });
       }
       await completeLogout({ clearCache });
       onClose();
@@ -54,6 +54,7 @@ export function SafeOfflineModal({ onClose }: { onClose: () => void }) {
   }
 
   const count = localTasks ?? 0;
+  const pendingCount = pending ? pending.outboxCount + pending.attachmentUploadCount : 0;
   return <dialog ref={dialog} className="safe-offline-dialog" aria-modal="true" aria-labelledby="safe-offline-title" aria-describedby="safe-offline-description"
     onCancel={(event) => { event.preventDefault(); if (!detaching.current) onClose(); }}
     onMouseDown={(event) => { if (event.target === event.currentTarget && !detaching.current) onClose(); }}>
@@ -61,7 +62,8 @@ export function SafeOfflineModal({ onClose }: { onClose: () => void }) {
       <h2 id="safe-offline-title">{t('settings.offline.title')}</h2>
       <p id="safe-offline-description">{clearCache ? t('settings.offline.reassuranceClear') : count > 0 ? t('settings.offline.reassuranceCount', { count }) : t('settings.offline.reassurance')}</p>
       {pending === null && !error && <p className="safe-offline-loading" role="status">{t('settings.offline.loading')}</p>}
-      {pending !== null && pending > 0 && <div className="safe-offline-warning" role="status">{t('settings.offline.pending', { count: pending })}</div>}
+      {pending !== null && pending.outboxCount > 0 && <div className="safe-offline-warning" role="status">{t('settings.offline.pending', { count: pending.outboxCount })}</div>}
+      {pending !== null && pending.attachmentUploadCount > 0 && <div className="safe-offline-warning" role="status">{t('settings.offline.pendingAttachments', { count: pending.attachmentUploadCount })}</div>}
       <label className="safe-offline-wipe">
         <input type="checkbox" checked={clearCache} disabled={busy} onChange={(event) => setClearCache(event.target.checked)} />
         <span><strong>{t('settings.offline.clearLocal')}</strong><small>{t('settings.offline.clearLocalHelp')}</small></span>
@@ -69,7 +71,7 @@ export function SafeOfflineModal({ onClose }: { onClose: () => void }) {
       {error && <p className="safe-offline-error" role="alert">{t('settings.profile.logoutError', { message: error })}</p>}
       <div className="safe-offline-actions">
         <button type="button" className={`${quietButton} safe-offline-cancel`} autoFocus disabled={busy} onClick={onClose}>{t('app.cancel')}</button>
-        {pending !== null && pending > 0 ? <>
+        {pending !== null && pendingCount > 0 ? <>
           <button type="button" className={clearCache ? dangerButton : quietButton} disabled={busy} onClick={() => void detach(false)}>{clearCache ? t('settings.offline.directClear') : t('settings.offline.directKeep')}</button>
           <button type="button" className={primaryButton} disabled={busy} onClick={() => void detach(true)}>{t('settings.offline.syncThenDisconnect')}</button>
         </> : <button type="button" className={clearCache ? dangerButton : primaryButton} disabled={busy || pending === null} onClick={() => void detach(false)}>{t(clearCache ? 'settings.offline.disconnectClear' : 'settings.offline.disconnectKeep')}</button>}

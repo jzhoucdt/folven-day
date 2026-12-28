@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta, timezone, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -12,7 +12,6 @@ from icalendar.prop import vRecur
 
 from app.db.models import Task
 
-_UTC = timezone.utc
 _DAY = timedelta(days=1)
 _WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 _SINGLE_RULE_PARTS = {"freq", "interval", "count", "until", "wkst", "rscale", "skip"}
@@ -25,6 +24,7 @@ _DAILYOS_DUE = "X-DAILYOS-DUE"
 _DAILYOS_END = "X-DAILYOS-END"
 _DAILYOS_STATUS = "X-DAILYOS-STATUS"
 _DAILYOS_COMPLETED = "X-DAILYOS-COMPLETED-AT"
+_DAILYOS_PINNED = "X-DAILYOS-PINNED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +42,7 @@ class IcalItem:
     timezone: str | None
     rrule_json: dict[str, Any] | None
     completed_at: datetime | None
+    is_pinned: bool | None = None
 
 
 @dataclass(slots=True)
@@ -60,10 +61,10 @@ def _zone(name: str | None) -> ZoneInfo | None:
     return None
 
 
-def _utc_datetime(value: date, default_zone: tzinfo = _UTC) -> datetime:
+def _utc_datetime(value: date, default_zone: tzinfo = UTC) -> datetime:
     if not isinstance(value, datetime):
-        return datetime.combine(value, time.min, _UTC)
-    return value.replace(tzinfo=value.tzinfo or default_zone).astimezone(_UTC)
+        return datetime.combine(value, time.min, UTC)
+    return value.replace(tzinfo=value.tzinfo or default_zone).astimezone(UTC)
 
 
 def _date_only(value: date | None) -> bool:
@@ -177,7 +178,7 @@ def _parse_item(
         raise ValueError("DTEND must follow DTSTART")
 
     status_value = str(_value(component, "STATUS") or "").upper()
-    completed = _temporal(component, "COMPLETED", _UTC, local_zones)
+    completed = _temporal(component, "COMPLETED", UTC, local_zones)
     if completed is None and is_event:
         completed = _local_extension(component, _DAILYOS_COMPLETED)
     if status_value == "CANCELLED":
@@ -192,6 +193,7 @@ def _parse_item(
     zone_key = getattr(anchor.tzinfo, "key", None) if isinstance(anchor, datetime) else None
     title = str(_value(component, "SUMMARY") or "Untitled").replace("\x00", "")
     description = _value(component, "DESCRIPTION")
+    pinned = str(_value(component, _DAILYOS_PINNED)).upper()
     return IcalItem(
         ical_uid=uid,
         ical_component=component.name,
@@ -206,6 +208,7 @@ def _parse_item(
         timezone=zone_key if zone_key and len(zone_key) <= 64 and _zone(zone_key) else "UTC" if anchor is not None else None,
         rrule_json=normalize_ical_rule(_value(component, "RRULE")),
         completed_at=_utc_datetime(completed) if completed is not None else None,
+        is_pinned={"TRUE": True, "FALSE": False}.get(pinned),
     )
 
 
@@ -241,7 +244,7 @@ def parse_vcalendar(ics_bytes: bytes) -> IcalParseResult:
                 if prop in _DATE_ERRORS:
                     raise ValueError(f"Invalid {prop}")
                 result.warnings.append(f"{label}: Ignored invalid {prop or 'property'}")
-            result.items.append(_parse_item(component, uid, floating_zone or _UTC, local_zones))
+            result.items.append(_parse_item(component, uid, floating_zone or UTC, local_zones))
             seen.add(uid)
             if "RDATE" in component or "EXDATE" in component:
                 result.warnings.append(f"{label}: Additional recurrence dates and exclusions are unsupported")
@@ -289,18 +292,19 @@ def _task_component(task: Task, timezones: set[str]) -> Event | Todo:
     )
     component = Event() if is_event else Todo()
     component.add("UID", task.ical_uid or f"{task.id}@dailyos")
-    stamp = task.updated_at or task.created_at or datetime.now(_UTC)
+    stamp = task.updated_at or task.created_at or datetime.now(UTC)
     component.add("DTSTAMP", _utc_datetime(stamp))
     component.add("SUMMARY", task.title)
     if task.content is not None:
         component.add("DESCRIPTION", task.content)
     component.add("PRIORITY", {0: 0, 1: 9, 2: 5, 3: 1}.get(task.priority, 0))
+    component.add(_DAILYOS_PINNED, "TRUE" if task.is_pinned else "FALSE")
 
-    zone = _zone(task.timezone) or _UTC
+    zone = _zone(task.timezone) or UTC
     rule = _export_rule(task.rrule_json, task.is_all_day, zone)
     if rule is not None:
         component.add("RRULE", rule)
-    timed_zone = _UTC
+    timed_zone = UTC
     if not task.is_all_day and isinstance(zone, ZoneInfo) and zone.key not in {"UTC", "Etc/UTC"}:
         # Retain the originating timezone, including wall-clock recurrence across offset changes.
         timed_zone = zone

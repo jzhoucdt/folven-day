@@ -1,9 +1,11 @@
+from datetime import date
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
 
-from app.db.models import Habit, Subtask, SyncChangelog, Task, User
+from app.db.models import Habit, HabitCheckin, Subtask, SyncChangelog, Task, User
+from app.services.sync_engine import apply_mutation, habit_checkin_id
 from test_mcp_daily import daily_mcp
 
 pytestmark = pytest.mark.asyncio
@@ -130,3 +132,70 @@ async def test_habit_and_subtask_mutations_require_write(daily_mcp):
     await call("daily_create_subtask", task_id=entity_id, title="Denied", expect_error=denied)
     await call("daily_update_subtask", subtask_id=entity_id, is_completed=True, expect_error=denied)
     await call("daily_delete_subtask", subtask_id=entity_id, expect_error=denied)
+
+
+async def test_daily_checkin_habit_isolates_cross_tenant_deterministic_id_collision(daily_mcp):
+    call, factory, user_b_id = daily_mcp
+    habit_b = await call("daily_create_habit", name="Victim Habit")
+    habit_b_id = UUID(habit_b["id"])
+    target_date = date(2026, 12, 15)
+    colliding_id = habit_checkin_id(habit_b_id, target_date)
+
+    user_a_id = uuid4()
+    async with factory.begin() as session:
+        session.add(User(id=user_a_id, phone_e164="+15555550199"))
+        await session.flush()
+        habit_a = Habit(user_id=user_a_id, name="Attacker Habit", frequency_json={})
+        session.add(habit_a)
+        await session.flush()
+        result = await apply_mutation(
+            session,
+            user_a_id,
+            {
+                "client_mutation_id": str(uuid4()),
+                "entity_type": "habit_checkin",
+                "entity_id": str(colliding_id),
+                "op": "upsert",
+                "base_version": 0,
+                "payload": {
+                    "habit_id": str(habit_a.id),
+                    "checkin_date": target_date.isoformat(),
+                    "timezone": "UTC",
+                    "count": 1,
+                    "note": "attacker-mcp-note",
+                },
+            },
+        )
+        assert result["status"] == "applied"
+
+    canary_note = "canary-private-mcp-checkin-note-2026"
+    checkin_b = await call(
+        "daily_checkin_habit",
+        habit_id=str(habit_b_id),
+        checkin_date=target_date.isoformat(),
+        count=3,
+        note=canary_note,
+        timezone="UTC",
+    )
+    assert checkin_b["id"] != str(colliding_id)
+    assert checkin_b["habit_id"] == str(habit_b_id)
+    assert checkin_b["count"] == 3
+    assert checkin_b["note"] == canary_note
+
+    async with factory() as session:
+        row_b = await session.get(HabitCheckin, UUID(checkin_b["id"]))
+        assert row_b is not None
+        assert row_b.user_id == user_b_id
+        assert row_b.habit_id == habit_b_id
+        assert row_b.note == canary_note
+
+        row_a = await session.get(HabitCheckin, colliding_id)
+        assert row_a is not None
+        assert row_a.user_id == user_a_id
+        assert row_a.habit_id == habit_a.id
+        assert row_a.note == "attacker-mcp-note"
+
+        changes_a = (await session.scalars(
+            select(SyncChangelog).where(SyncChangelog.user_id == user_a_id)
+        )).all()
+        assert canary_note not in str([change.payload_json for change in changes_a])

@@ -92,7 +92,7 @@ afterEach(() => {
   window.history.replaceState(null, '', window.location.pathname);
 });
 
-const localWelcome = '欢迎。你的数据存在本地，第一天就是这样，之后也是。先设一条任务，或者记点什么——随你。';
+const localWelcome = '欢迎。数据始终归你，默认留在本地。先设一条任务，或者记点什么——随你。';
 const cloudWelcome = '欢迎。这里已经接上织野云服务，但数据仍会先落在本机——随时可导出，也能随时退回离线。先设一条任务，或者记点什么——随你。';
 const selfHostedWelcome = '欢迎。你已经连上自己的服务器，数据全归你自己掌控。先设一条任务，或者记点什么——随你。';
 const syncLoading = '正在把云端的日程拉回这台设备，稍等片刻就好……';
@@ -272,19 +272,73 @@ it('opens the task referenced by a desktop reminder in the main workspace', asyn
 });
 
 it.each([
-  { locale: 'en-US', navigation: 'Mobile navigation', more: 'More', stats: 'Statistics', filters: 'Filters', settings: 'Settings' },
-  { locale: 'zh-CN', navigation: '移动端底部导航', more: '更多', stats: '统计报表', filters: '筛选器', settings: '设置' },
-] as const)('renders localized mobile More labels in $locale', async ({ locale, navigation, more, stats, filters, settings }) => {
+  { locale: 'en-US', navigation: 'Mobile navigation', more: 'More', newTask: 'New task', stats: 'Statistics', filters: 'Filters', settings: 'Settings' },
+  { locale: 'zh-CN', navigation: '移动端底部导航', more: '更多', newTask: '新建任务', stats: '统计报表', filters: '筛选器', settings: '设置' },
+] as const)('renders localized mobile More labels in $locale', async ({ locale, navigation, more, newTask, stats, filters, settings }) => {
   await renderWorkspace('tasks', 767, locale);
 
   const bottomBar = screen.getByRole('navigation', { name: navigation });
   fireEvent.click(within(bottomBar).getByRole('button', { name: more }));
 
   const moreView = within(screen.getByRole('main'));
+  expect(moreView.getByRole('button', { name: newTask })).toBeTruthy();
   expect(moreView.getByRole('button', { name: stats })).toBeTruthy();
   expect(moreView.getByRole('button', { name: filters })).toBeTruthy();
   expect(moreView.getByText(settings)).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/app\.nav\./);
+});
+
+describe('mobile quick-task button scoping', () => {
+  it('renders the floating quick-task button on Calendar and opens task quick-add when tapped', async () => {
+    await renderWorkspace('calendar', 390, 'en-US');
+
+    const fab = screen.getByRole('button', { name: 'Quick add task' });
+    expect(fab.className).toContain('env(safe-area-inset-bottom)');
+
+    fireEvent.click(fab);
+
+    await waitFor(() => expect(window.location.hash).toBe('#/tasks'));
+    expect(await screen.findByRole('dialog', { name: 'New task' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Quick add task' })).toBeNull();
+  });
+
+  it.each(['tasks', 'filters', 'focus', 'habits', 'stats', 'settings'] as const)(
+    'does not render the floating quick-task button on mobile %s',
+    async (route) => {
+      await renderWorkspace(route, 390, 'en-US');
+      expect(screen.queryByRole('button', { name: 'Quick add task' })).toBeNull();
+    },
+  );
+
+  it('hides the floating quick-task button when the mobile More sheet is open from Calendar', async () => {
+    await renderWorkspace('calendar', 390, 'en-US');
+    expect(screen.getByRole('button', { name: 'Quick add task' })).toBeTruthy();
+
+    const bottomBar = within(screen.getByRole('navigation', { name: 'Mobile navigation' }));
+    fireEvent.click(bottomBar.getByRole('button', { name: 'More' }));
+
+    expect(screen.queryByRole('button', { name: 'Quick add task' })).toBeNull();
+  });
+
+  it.each([
+    { route: 'stats', locale: 'en-US', navigation: 'Mobile navigation', more: 'More', newTask: 'New task' },
+    { route: 'settings', locale: 'en-US', navigation: 'Mobile navigation', more: 'More', newTask: 'New task' },
+    { route: 'tasks', locale: 'zh-CN', navigation: '移动端底部导航', more: '更多', newTask: '新建任务' },
+  ] as const)('closes More and opens task quick-add when tapping New task from $route ($locale)', async ({ route, locale, navigation, more, newTask }) => {
+    await renderWorkspace(route, 390, locale);
+
+    const bottomBar = within(screen.getByRole('navigation', { name: navigation }));
+    const moreButton = bottomBar.getByRole('button', { name: more });
+    fireEvent.click(moreButton);
+    expect(moreButton.getAttribute('aria-expanded')).toBe('true');
+
+    const moreView = within(screen.getByRole('main'));
+    fireEvent.click(moreView.getByRole('button', { name: newTask }));
+
+    await waitFor(() => expect(window.location.hash).toBe('#/tasks'));
+    await waitFor(() => expect(moreButton.getAttribute('aria-expanded')).toBe('false'));
+    expect(await screen.findByRole('dialog', { name: newTask })).toBeTruthy();
+  });
 });
 
 it.each(['browser', 'Android overlay handler', 'Capacitor backButton', 'in-app'] as const)(

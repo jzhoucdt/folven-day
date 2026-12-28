@@ -260,7 +260,7 @@ async def authorize_post(request: Request):
     scopes = SCOPES
     async with factory() as session:
         if credential.startswith("dos_pat_"):
-            pat = await verify_pat(credential, session)
+            pat = await verify_pat(credential, session, active_only=False)
             if pat is not None:
                 if not await session.scalar(select(User.is_active).where(User.id == pat.user_id)):
                     raise HTTPException(403, "Account is disabled")
@@ -429,28 +429,39 @@ async def token(request: Request):
             refresh_jti = claims.get("jti")
             if not refresh_jti:
                 raise ValueError("Refresh token missing jti")
-            async with session_factory() as session:
-                grant = await session.scalar(
-                    select(McpOAuthGrant).where(McpOAuthGrant.refresh_jti == refresh_jti)
-                )
-                if grant is None or grant.revoked_at is not None:
-                    raise ValueError("Unknown or replayed refresh token")
-                if str(grant.user_id) != claims["sub"]:
-                    raise ValueError("Refresh token subject mismatch")
-                if not await session.scalar(select(User.is_active).where(User.id == grant.user_id)):
-                    raise HTTPException(403, "Account is disabled")
+            owner_id = UUID(claims["sub"])
+            grant_client_id = claims.get("client_id", "")
             tokens, new_refresh_jti, expires_at = _issue_tokens(
-                request, claims["sub"], claims.get("client_id", ""), claims["scopes"]
+                request, claims["sub"], grant_client_id, claims["scopes"]
             )
             async with session_factory() as session:
-                grant = await session.scalar(
-                    select(McpOAuthGrant).where(McpOAuthGrant.refresh_jti == refresh_jti)
+                is_active = await session.scalar(
+                    select(User.is_active).where(User.id == owner_id)
                 )
-                grant.revoked_at = datetime.now(UTC)
-                grant.rotated_to_jti = new_refresh_jti
+                if is_active is None:
+                    raise ValueError("Unknown refresh token subject")
+                if not is_active:
+                    raise HTTPException(403, "Account is disabled")
+                now = datetime.now(UTC)
+                rotated = await session.execute(
+                    update(McpOAuthGrant)
+                    .where(
+                        McpOAuthGrant.refresh_jti == refresh_jti,
+                        McpOAuthGrant.user_id == owner_id,
+                        McpOAuthGrant.client_id == grant_client_id,
+                        McpOAuthGrant.revoked_at.is_(None),
+                        McpOAuthGrant.expires_at > now,
+                    )
+                    .values(revoked_at=now, rotated_to_jti=new_refresh_jti)
+                )
+                if rotated.rowcount != 1:
+                    await session.rollback()
+                    raise ValueError("Unknown or replayed refresh token")
                 session.add(McpOAuthGrant(
-                    user_id=UUID(claims["sub"]), refresh_jti=new_refresh_jti,
-                    client_id=claims.get("client_id", ""), scopes_json=claims["scopes"],
+                    user_id=owner_id,
+                    refresh_jti=new_refresh_jti,
+                    client_id=grant_client_id,
+                    scopes_json=claims["scopes"],
                     expires_at=expires_at,
                 ))
                 await session.commit()

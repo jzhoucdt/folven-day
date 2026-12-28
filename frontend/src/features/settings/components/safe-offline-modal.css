@@ -1,11 +1,15 @@
-.safe-offline-dialog {
+dialog.safe-offline-dialog[open] {
   position: fixed;
-  inset: 0;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
   box-sizing: border-box;
   width: min(540px, 100vw);
   max-height: calc(100vh - 16px);
   max-height: calc(100dvh - 16px);
-  margin: auto;
+  margin: 0;
   padding: 16px;
   border: 0;
   background: transparent;
@@ -15,6 +19,24 @@
 }
 .safe-offline-dialog::backdrop {
   background: rgba(15, 16, 18, 0.42);
+}
+
+.safe-offline-dialog.compat-dialog-fallback {
+  z-index: 60;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 16, 18, 0.42);
+}
+
+.safe-offline-dialog.compat-dialog-fallback > .safe-offline-modal {
+  max-width: 508px;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
 }
 
 .safe-offline-modal {

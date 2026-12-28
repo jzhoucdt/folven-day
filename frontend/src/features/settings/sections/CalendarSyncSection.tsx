@@ -71,7 +71,7 @@ export function CalendarSyncSection({ notify }: { notify: SettingsResult }) {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'dailyos.ics';
+      link.download = 'folven-day.ics';
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
     } catch (error) {

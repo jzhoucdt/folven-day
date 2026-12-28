@@ -1,0 +1,2 @@
+html { color-scheme: light; background-color: var(--canvas, #FFFFFF); }
+html.dark { color-scheme: dark; background-color: var(--canvas, #0F1012); }

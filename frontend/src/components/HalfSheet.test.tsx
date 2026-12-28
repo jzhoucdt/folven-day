@@ -103,3 +103,24 @@ describe('HalfSheet touch gestures', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('HalfSheet viewport height fallback', () => {
+  it('uses vh instead of dvh for inline height when dvh is unsupported', () => {
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 800);
+    vi.stubGlobal('CSS', { supports: () => false });
+    render(<HalfSheet open onDismiss={vi.fn()}><span>Body</span></HalfSheet>);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.style.height).toContain('52vh');
+    expect(dialog.style.height).not.toContain('dvh');
+  });
+
+  it('uses dvh for inline height when CSS.supports reports dvh support', () => {
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 800);
+    vi.stubGlobal('CSS', { supports: (prop: string, val: string) => prop === 'height' && val === '100dvh' });
+    render(<HalfSheet open onDismiss={vi.fn()}><span>Body</span></HalfSheet>);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.style.height).toContain('52dvh');
+  });
+});

@@ -1,34 +1,73 @@
+[data-windows-titlebar='true'] {
+  --window-controls-width: 132px;
+  --window-drag-height: 34px;
+}
+
 .window-titlebar-chrome {
-  display: flex;
-  align-items: stretch;
-  flex: none;
-  height: 30px;
-  background: var(--canvas);
-  border-bottom: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--window-drag-height, 34px);
+  background: transparent;
+  pointer-events: none;
   user-select: none;
-  z-index: 40;
+  z-index: 50;
 }
 
 .window-titlebar-drag-region {
-  flex: 1;
-  min-width: 0;
-  user-select: none;
+  position: absolute;
+  top: 0;
+  left: 62px;
+  right: var(--window-controls-width, 132px);
+  height: var(--window-drag-height, 34px);
+  pointer-events: auto;
+  touch-action: none;
+  app-region: drag;
+  -webkit-app-region: drag;
 }
 
 .window-controls {
+  position: absolute;
+  top: 0;
+  right: 0;
   display: flex;
-  flex: none;
-  align-items: stretch;
-  margin-right: 0;
+  pointer-events: auto;
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+/* Reserve the top drag strip cleanly inside the canvas while keeping both sidebars flush. */
+[data-windows-titlebar='true'] .window-titlebar-workspace,
+[data-windows-titlebar='true'] .window-titlebar-banners {
+  padding-top: var(--window-drag-height);
+}
+
+[data-windows-titlebar='true'] .window-titlebar-sidebar-actions > button {
+  position: relative;
+  z-index: 51;
+  border-radius: 4px;
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+}
+
+[data-windows-titlebar='true'] .window-titlebar-sidebar-actions > button > * {
+  pointer-events: none;
+}
+
+[data-windows-titlebar='true'] .window-titlebar-safe-header,
+[data-windows-titlebar='true'] .window-titlebar-banners {
+  padding-right: calc(var(--window-controls-width) + 8px);
 }
 
 .window-controls button {
   display: grid;
   width: 44px;
-  height: 30px;
+  height: var(--window-drag-height, 34px);
   place-items: center;
-  color: var(--text-primary);
   transition: background-color 120ms ease, color 120ms ease;
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
 }
 
 .window-controls svg {
@@ -37,16 +76,7 @@
   stroke-width: 1px;
 }
 
-.window-controls button:hover {
-  background: var(--surface-hover);
-}
-
 .window-controls button:focus-visible {
   outline: 2px solid var(--fv-focus-ring);
   outline-offset: -2px;
-}
-
-.window-controls .window-controls-close:hover {
-  background: #C42B1C;
-  color: #FFFFFF;
 }

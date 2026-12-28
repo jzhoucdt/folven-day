@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 from datetime import UTC, datetime, timedelta
@@ -252,6 +253,106 @@ async def test_refresh_rotation_rejects_replayed_old_token(oauth_app):
         data={"grant_type": "refresh_token", "refresh_token": second["refresh_token"], "client_id": client_id},
     )
     assert revived.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_concurrent_refresh_rotation_allows_only_one_winner(tmp_path):
+    db_url = f"sqlite+aiosqlite:///{tmp_path / 'concurrent_oauth.db'}"
+    engine = create_db_engine(db_url)
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    user_id = uuid4()
+    async with factory() as session:
+        session.add(User(id=user_id, email=PHONE, password_hash=_hash_password(PASSWORD)))
+        await session.commit()
+
+    settings = Settings(database_url=db_url, jwt_secret=SECRET)
+    app = FastAPI()
+    app.state.settings = settings
+    app.state.session_factory = factory
+    app.include_router(oauth_router)
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=MCP_BASE, follow_redirects=False
+        ) as client:
+            client_id = await _register(client)
+            verifier, challenge = _pkce_pair()
+
+            auth = await _authorize(client, client_id, challenge)
+            assert auth.status_code == 302
+            code = _code_from(auth.headers["location"])
+            initial = (await _exchange(client, client_id, code, verifier)).json()
+            initial_refresh = initial["refresh_token"]
+            initial_jti = jwt.decode(
+                initial_refresh, SECRET, algorithms=["HS256"], audience=f"{MCP_BASE}/mcp/"
+            )["jti"]
+
+            responses = await asyncio.gather(*(
+                client.post(
+                    "/oauth/token",
+                    data={"grant_type": "refresh_token", "refresh_token": initial_refresh, "client_id": client_id},
+                )
+                for _ in range(6)
+            ))
+
+            assert sorted(r.status_code for r in responses) == [200] + [400] * 5
+            assert sum(
+                1 for r in responses if r.status_code == 400 and r.json().get("error") == "invalid_grant"
+            ) == 5
+
+            winner = next(r for r in responses if r.status_code == 200)
+            winner_jti = jwt.decode(
+                winner.json()["refresh_token"], SECRET, algorithms=["HS256"], audience=f"{MCP_BASE}/mcp/"
+            )["jti"]
+
+            async with factory() as session:
+                grants = (await session.scalars(select(McpOAuthGrant))).all()
+                active_grants = [g for g in grants if g.revoked_at is None]
+                assert len(active_grants) == 1
+                assert active_grants[0].refresh_jti == winner_jti
+                initial_grant = next(g for g in grants if g.refresh_jti == initial_jti)
+                assert initial_grant.revoked_at is not None
+                assert initial_grant.rotated_to_jti == winner_jti
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_disabled_user_refresh_returns_403_without_revoking_grant(oauth_app):
+    client, user_id, factory = oauth_app
+    client_id = await _register(client)
+    verifier, challenge = _pkce_pair()
+
+    auth = await _authorize(client, client_id, challenge)
+    assert auth.status_code == 302
+    code = _code_from(auth.headers["location"])
+    initial = (await _exchange(client, client_id, code, verifier)).json()
+    initial_refresh = initial["refresh_token"]
+    initial_jti = jwt.decode(
+        initial_refresh, SECRET, algorithms=["HS256"], audience=f"{MCP_BASE}/mcp/"
+    )["jti"]
+
+    async with factory() as session:
+        user = await session.get(User, user_id)
+        user.is_active = False
+        await session.commit()
+
+    response = await client.post(
+        "/oauth/token",
+        data={"grant_type": "refresh_token", "refresh_token": initial_refresh, "client_id": client_id},
+    )
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Account is disabled"
+
+    async with factory() as session:
+        grant = await session.scalar(
+            select(McpOAuthGrant).where(McpOAuthGrant.refresh_jti == initial_jti)
+        )
+        assert grant is not None
+        assert grant.revoked_at is None
+        assert grant.rotated_to_jti is None
 
 
 # --- Regression: an already-bound Spark-style client still works -------------

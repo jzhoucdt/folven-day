@@ -21,7 +21,6 @@
       ]
     },
     "notification:default",
-    "updater:default",
-    "dialog:default"
+    "updater:default"
   ]
 }

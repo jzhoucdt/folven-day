@@ -1,29 +1,13 @@
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import logging
-import secrets
-from datetime import UTC, datetime
-from urllib.parse import quote
 
 import httpx
 
+from app.services.aliyun_acs3 import sign_acs3_request
+
 logger = logging.getLogger(__name__)
-
-
-def _encode(value: str) -> str:
-    return quote(value, safe="-_.~")
-
-
-def _canonical_query(values: dict[str, str]) -> str:
-    return "&".join(f"{_encode(key)}={_encode(values[key])}" for key in sorted(values))
-
-
-def _signature(secret: str, canonical_request: str) -> str:
-    string_to_sign = "ACS3-HMAC-SHA256\n" + hashlib.sha256(canonical_request.encode()).hexdigest()
-    return hmac.new(secret.encode(), string_to_sign.encode(), hashlib.sha256).hexdigest()
 
 
 def _normalize_domestic_phone(phone: str) -> str:
@@ -46,29 +30,16 @@ class AliyunSmsClient:
         secret = self.settings.aliyun_sms_access_key_secret.get_secret_value()
         if not access_key or not secret:
             raise RuntimeError("Aliyun SMS credentials are not configured")
-        canonical_qs = _canonical_query(params)
-        empty_sha256 = hashlib.sha256(b"").hexdigest()
-        host = self.settings.aliyun_sms_endpoint
-        timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        headers = {
-            "host": host,
-            "x-acs-action": action,
-            "x-acs-version": "2017-05-25",
-            "x-acs-date": timestamp,
-            "x-acs-signature-nonce": secrets.token_hex(16),
-            "x-acs-content-sha256": empty_sha256,
-        }
-        signed_headers = ";".join(sorted(headers))
-        canonical_headers = "\n".join(f"{key}:{headers[key].strip()}" for key in sorted(headers))
-        canonical_request = (
-            f"POST\n/\n{canonical_qs}\n{canonical_headers}\n\n{signed_headers}\n{empty_sha256}"
-        )
-        signature = _signature(secret, canonical_request)
-        headers["Authorization"] = (
-            f"ACS3-HMAC-SHA256 Credential={access_key},SignedHeaders={signed_headers},Signature={signature}"
+        url, headers = sign_acs3_request(
+            host=self.settings.aliyun_sms_endpoint,
+            action=action,
+            version="2017-05-25",
+            access_key=access_key,
+            secret=secret,
+            params=params,
         )
         async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.post(f"https://{host}/?{canonical_qs}", headers=headers)
+            response = await client.post(url, headers=headers)
         if response.status_code >= 400:
             logger.error("Aliyun Dypnsapi %s HTTP %s: %s", action, response.status_code, response.text[:300])
             response.raise_for_status()

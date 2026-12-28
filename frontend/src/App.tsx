@@ -1,9 +1,10 @@
-import { t, useI18n, type MessageKey } from './i18n';
+﻿import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
 import { Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { AddTagDialog } from './components/AddTagDialog';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { HalfSheet } from './components/HalfSheet';
 import { MobileNavDrawer } from './components/MobileNavDrawer';
 import { SuiteSwitcher } from './components/SuiteSwitcher';
@@ -38,7 +39,7 @@ import { ProjectFormDialog } from './components/ProjectFormDialog';
 import { startTaskAttachmentUploads } from './features/tasks/taskFiles';
 import { taskRange } from './features/tasks/taskTiming';
 import { subscribeAndroidBack } from './native/androidBridge';
-import { isTauri, onDesktopTaskReminderOpen, sendNativeToast } from './native/tauriBridge';
+import { getWindowsTitlebarWindow, isTauri, onDesktopTaskReminderOpen, sendNativeToast } from './native/tauriBridge';
 import { APP_VERSION, checkLatestRelease, compareSemver, detectUpdatePlatform, dismissUpdate, downloadAndInstallUpdate, isUpdateDismissed, type ReleaseInfo } from './lib/appUpdater';
 import { deliverWebTaskReminder } from './native/webNotifications';
 import { VersionHintBanner } from './components/VersionHintBanner';
@@ -54,6 +55,7 @@ import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
 import { dayKey, formatDay, lunarDay, shiftDay, toFocusLogs } from './utils/viewData';
+import { useShowChineseCalendar } from './features/calendar/lunarPreference';
 
 const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ className?: string }> }[] = [
   { id: 'tasks', labelKey: 'app.nav.tasks', icon: CheckCircle2 },
@@ -107,6 +109,7 @@ function getGreeting(hour: number, name: string) {
 
 function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const { t } = useI18n();
+  const showChineseCalendar = useShowChineseCalendar();
   const userId = useUserId();
   const preferences = usePreferences();
   const navPrefs = useNavPrefs();
@@ -337,14 +340,70 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
   const selectedRecord = records.find(({ id }) => id === selectedTaskId);
   const today = dayKey(now);
-  const todayHabits = habits.filter((habit) => habit.schedule?.showInToday !== false && (!habit.schedule || isScheduledOn(habit.schedule, now)));
-  const nextWeek = dayKey(shiftDay(now, 6));
-  const liveTasks = tasks.filter((task) => task.status !== 'abandoned');
-  const openTasks = liveTasks.filter((task) => !task.completed);
-  const inboxCount = openTasks.filter((task) => task.listId === 'inbox').length;
-  const abandonedCount = tasks.filter((task) => task.status === 'abandoned').length;
-  const todayCount = openTasks.filter((task) => task.dueDate === today).length;
-  const next7Count = openTasks.filter((task) => task.dueDate >= today && task.dueDate <= nextWeek).length;
+  const todayHabits = useMemo(() => {
+    const anchor = new Date(`${today}T12:00:00`);
+    return habits.filter((habit) => habit.schedule?.showInToday !== false && (!habit.schedule || isScheduledOn(habit.schedule, anchor)));
+  }, [habits, today]);
+  const nextWeek = useMemo(() => dayKey(shiftDay(new Date(`${today}T12:00:00`), 6)), [today]);
+  const {
+    liveTasks, openTasks, inboxCount, abandonedCount, todayCount, next7Count, highPriorityCount, projectCounts, tagCounts,
+  } = useMemo(() => {
+    const live: Task[] = [];
+    const open: Task[] = [];
+    let inbox = 0;
+    let abandoned = 0;
+    let todayTotal = 0;
+    let next7Total = 0;
+    let highPriority = 0;
+    const byProject = new Map<string, number>();
+    const byTag = new Map<string, number>();
+
+    for (const task of tasks) {
+      if (task.status === 'abandoned') {
+        abandoned += 1;
+        continue;
+      }
+      live.push(task);
+      if (task.completed) continue;
+      open.push(task);
+      if (task.listId === 'inbox') inbox += 1;
+      byProject.set(task.listId, (byProject.get(task.listId) ?? 0) + 1);
+      if (task.dueDate === today) todayTotal += 1;
+      if (task.dueDate >= today && task.dueDate <= nextWeek) next7Total += 1;
+      if (task.priority === 'high') highPriority += 1;
+      if (task.tags.length === 1) {
+        const label = task.tags[0]!;
+        byTag.set(label, (byTag.get(label) ?? 0) + 1);
+      } else if (task.tags.length > 1) {
+        for (const label of new Set(task.tags)) {
+          byTag.set(label, (byTag.get(label) ?? 0) + 1);
+        }
+      }
+    }
+
+    return {
+      liveTasks: live,
+      openTasks: open,
+      inboxCount: inbox,
+      abandonedCount: abandoned,
+      todayCount: todayTotal,
+      next7Count: next7Total,
+      highPriorityCount: highPriority,
+      projectCounts: byProject,
+      tagCounts: byTag,
+    };
+  }, [tasks, today, nextWeek]);
+  const filterCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const filter of filters) {
+      let count = 0;
+      for (const record of records) {
+        if (record.status === 'todo' && matchSmartFilter(record, filter.query, today)) count += 1;
+      }
+      counts.set(filter.id, count);
+    }
+    return counts;
+  }, [records, filters, today]);
   const activeFilter = filters.find(({ id }) => id === activeList);
   const projectScope = data.projects.some(({ id }) => id === activeList) ? childProjectIds(data.projects, activeList) : null;
   const visibleTasks = activeFilter ? tasks.filter((task) => {
@@ -352,12 +411,15 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     return record && matchSmartFilter(record, activeFilter.query, today);
   }) : tasks;
 
-  const tagLabels = data.tags.map(({ name }) => tagLabel(name));
+  const tagLabels = useMemo(() => data.tags.map(({ name }) => tagLabel(name)), [data.tags]);
   const tagOrder = preferences.tagOrder ?? readLocalTagOrder(userId);
-  const tagItems = applyOrder(data.tags.map((tag) => ({
-    id: tag.id, label: tagLabel(tag.name), color: tag.colorHex,
-    count: openTasks.filter((task) => task.tags.includes(tagLabel(tag.name))).length,
-  })), tagOrder);
+  const tagItems = useMemo(() => applyOrder(data.tags.map((tag) => {
+    const label = tagLabel(tag.name);
+    return {
+      id: tag.id, label, color: tag.colorHex,
+      count: tagCounts.get(label) ?? 0,
+    };
+  }), tagOrder), [data.tags, tagCounts, tagOrder]);
   const editingProject = projectDialog?.id ? data.projects.find(({ id }) => id === projectDialog.id) : undefined;
   const excludedFolderIds = isDemoMode() && editingProject ? childProjectIds(data.projects, editingProject.id) : undefined;
   const requestDeleteProject = (id: string) => {
@@ -431,11 +493,14 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       presentation={isTaskWorkspace ? taskViewport : 'mobile'} />
   );
 
+  const navItem = (id: NavTab) => railItems.find((item) => item.id === id)!;
+  const activeTabItem = railItems.find((item) => item.id === activeTab);
+
   const workspaceView = (
-    <>
+    <ErrorBoundary key={activeTab} scope="tab" tabLabel={activeTabItem ? t(activeTabItem.labelKey) : undefined}>
       {isTaskWorkspace && <TaskWorkspaceLayout viewport={taskViewport} selectedTaskId={selectedTask?.id ?? null} detail={taskDetail}>
         <TasksView tasks={activeTab === 'filters' ? tasks : visibleTasks} activeList={activeTab === 'filters' ? 'filter' : activeFilter ? 'filter' : activeList} selectedTaskId={selectedTaskId} onSelectTask={setSelectedTaskId}
-          onToggleTask={data.toggleTask} onAddTask={handleAddTask} onRescheduleTask={data.rescheduleTasks}
+          onToggleTask={data.toggleTask} onSetTaskPinned={(id, isPinned) => data.updateTask(id, { isPinned })} onAddTask={handleAddTask} onRescheduleTask={data.rescheduleTasks}
           tagColors={tagColors} tagLabels={tagLabels} customLists={customLists} quickAddRequest={quickAdd.request} initialSchedule={quickAdd.schedule}
           onQuickAddHandled={clearQuickAdd} scopedProjectIds={projectScope ?? undefined}
           customFilters={filters} activeFilterId={activeTab === 'filters' ? undefined : activeFilter?.id} onSelectFilter={selectList}
@@ -459,7 +524,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         onSetArchived={(id, archived) => { void data.setHabitArchived(id, archived).catch(report); }}
         onDeleteHabit={(id) => { void data.removeHabit(id).catch(report); }} isMobile={isMobile} />}
       {activeTab === 'stats' && <StatsView tasks={liveTasks} habits={habits} focusLogs={toFocusLogs(focus.sessions, records)}
-        customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile}
+        customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile} syncMode={syncMode} onNavigate={setActiveTab}
         savedCanvas={preferences.statsCanvas} onSaveCanvas={(canvas) => { void updatePreferences({ statsCanvas: canvas }).catch(report); }} />}
       {activeTab === 'settings' && <div className={`min-w-0 min-h-0 flex-1 h-full overflow-y-auto ${isMobile ? 'pb-[4.4rem]' : ''}`}>
         <SettingsView avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onChangeAvatar={handleChangeAvatarFile} onSignIn={setAuthServer} connected={connected}
@@ -470,10 +535,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             backToPrevious: settingsHasPreviousView ? backInHistory : undefined,
           }} />
       </div>}
-    </>
+    </ErrorBoundary>
   );
 
-  const navItem = (id: NavTab) => railItems.find((item) => item.id === id)!;
   const mobileItems = pinnedInOrder(navPrefs).map((id) => ({ ...navItem(id), label: navLabels[id] }));
   const moreItems = navPrefs.order.filter((id) => !navPrefs.pinned.includes(id)).map(navItem);
   const railNav = navPrefs.order.map(navItem);
@@ -494,6 +558,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
               </div>
             </button>
             <div className="rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] divide-y divide-[color:var(--border-hairline)]">
+              <button type="button" onClick={() => requestTask()} className="w-full px-4 py-3.5 flex items-center justify-between text-sm text-[color:var(--text-primary)]">
+                <span className="flex items-center gap-3"><Plus className="w-4 h-4 text-[color:var(--accent)]" /><span>{t('tasks.newTask')}</span></span>
+              </button>
               <button type="button" onClick={toggleDark} className="w-full px-4 py-3.5 flex items-center justify-between text-sm text-[color:var(--text-primary)]">
                 <span className="flex items-center gap-3">{isDark ? <Sun className="w-4 h-4 text-[#F59E0B]" /> : <Moon className="w-4 h-4 text-[color:var(--accent)]" />}<span>{isDark ? t('app.theme.toLight') : t('app.theme.toDark')}</span></span>
                 <span className="text-xs text-[color:var(--text-muted)]">{isDark ? t('app.theme.dark') : t('app.theme.light')}</span>
@@ -519,11 +586,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           </div>
         ) : workspaceView}
       </main>
-      <button type="button" onClick={() => requestTask()} aria-label={t('app.nav.quickTask')}
-        tabIndex={activeTab === 'tasks' || activeTab === 'filters' ? -1 : undefined}
-        className={`${activeTab === 'tasks' || activeTab === 'filters' ? 'invisible pointer-events-none ' : ''}absolute right-4 bottom-[calc(4.7rem+env(safe-area-inset-bottom))] z-20 w-11 h-11 rounded-2xl bg-[color:var(--accent)] text-[color:var(--on-accent)] shadow-lg flex items-center justify-center hover:scale-105 active:scale-95 transition-transform`}>
-        <Plus className="w-5 h-5" />
-      </button>
+      {activeTab === 'calendar' && !mobileMoreOpen && (
+        <button type="button" onClick={() => requestTask()} aria-label={t('app.nav.quickTask')}
+          className="absolute right-4 bottom-[calc(4.7rem+env(safe-area-inset-bottom))] z-20 w-11 h-11 rounded-2xl bg-[color:var(--accent)] text-[color:var(--on-accent)] shadow-lg flex items-center justify-center hover:scale-105 active:scale-95 transition-transform">
+          <Plus className="w-5 h-5" />
+        </button>
+      )}
       <nav aria-label={t('app.nav.mobile')} className="absolute bottom-0 left-0 right-0 h-[calc(3.75rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] z-20 bg-[color:color-mix(in_srgb,var(--surface)_92%,transparent)] backdrop-blur-md border-t border-[color:var(--border-hairline)] grid items-center px-1" style={{ gridTemplateColumns: `repeat(${mobileItems.length + 1}, minmax(0, 1fr))` }}>
         {mobileItems.map(({ id, label, icon: Icon }) => {
           const active = !mobileMoreOpen && activeTab === id;
@@ -699,7 +767,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
               <div className="space-y-6">
                 {/* Sidebar Header with Time-Aware Greeting, Light/Dark Toggle & Sleep Mode Pill Button */}
                 <div className="space-y-3 px-1">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="window-titlebar-sidebar-actions flex items-start justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -707,12 +775,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                         setProfileMenuOpen(true);
                       }}
                       title={t('app.profile.editDisplayName')}
-                      className="text-left min-w-0 group"
+                      className="text-left flex-1 min-w-0 group"
                     >
-                      <div className="text-15 font-semibold tracking-tight text-[color:var(--text-primary)] truncate group-hover:text-[color:var(--accent)] transition-colors">
+                      <div className="text-15 font-semibold tracking-tight leading-snug break-words text-[color:var(--text-primary)] group-hover:text-[color:var(--accent)] transition-colors">
                         {greeting.headline}
                       </div>
-                      <div className="text-11 text-[#8C8880] dark:text-[#8E8A82] truncate mt-0.5">
+                      <div className="text-11 leading-snug break-words text-[#8C8880] dark:text-[#8E8A82] mt-0.5">
                         {greeting.subtitle}
                       </div>
                     </button>
@@ -763,12 +831,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                         id: 'filter' as const,
                         label: t('app.lists.filter'),
                         icon: Filter,
-                        count: openTasks.filter((t) => t.priority === 'high').length,
+                        count: highPriorityCount,
                         subHint: undefined,
                       },
                       ...filters.map((filter) => ({
                         id: filter.id, label: filter.name, icon: Filter,
-                        count: records.filter((record) => record.status === 'todo' && matchSmartFilter(record, filter.query, today)).length,
+                        count: filterCounts.get(filter.id) ?? 0,
                         subHint: undefined,
                       })),
                       { id: 'abandoned', label: t('app.lists.abandoned'), icon: Ban, count: abandonedCount, subHint: undefined },
@@ -823,7 +891,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                     </button>
                   </div>
                   {shownProjects.map((list) => {
-                    const count = openTasks.filter((t) => t.listId === list.id).length;
+                    const count = projectCounts.get(list.id) ?? 0;
                     const active = activeTab === 'tasks' && activeList === list.id;
 
                     return (
@@ -909,7 +977,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   <div className="font-medium text-[color:var(--text-primary)] dark:text-[#E2E0D8] tabular-nums">
                     {formatDay(now)}
                   </div>
-                  <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>
+                  {showChineseCalendar && <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>}
                 </div>
                 {!inDemoShell && <button type="button" className="sidebar-sync-card" onClick={openSyncSettings}>
                   <strong>{sidebarStatus}</strong>
@@ -919,17 +987,18 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             </aside>
           )}
 
-          <main id="workspace" tabIndex={-1} className="flex-1 flex min-w-0 min-h-0 h-full overflow-hidden">
+          <main id="workspace" tabIndex={-1} className="window-titlebar-workspace flex-1 flex min-w-0 min-h-0 h-full overflow-hidden">
             {workspaceView}
           </main>
         </div>
   );
+  const windowsTitlebar = !isMobile && Boolean(getWindowsTitlebarWindow());
   return (
-    <div className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
+    <div data-windows-titlebar={windowsTitlebar || undefined} className={`${inDemoShell ? 'min-h-0 flex-1' : 'h-dvh md:h-screen'} w-full overflow-hidden flex flex-col bg-[color:var(--canvas)] text-[color:var(--text-primary)] transition-colors duration-200`}>
       <a href="#workspace" onClick={(event) => { event.preventDefault(); document.getElementById('workspace')?.focus(); }}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-white focus:p-2 focus:text-[color:var(--text-primary)]">{t('app.nav.skip')}</a>
-      {!isMobile && <WindowControls />}
-      {(announcements.length > 0 || (connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt)) && <div className="shrink-0 grid gap-1.5 px-3 pt-2">
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-xl focus:bg-[color:var(--accent)] focus:p-2 focus:text-[color:var(--on-accent)]">{t('app.nav.skip')}</a>
+      {windowsTitlebar && <WindowControls />}
+      {(announcements.length > 0 || (connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt)) && <div className="window-titlebar-banners shrink-0 grid gap-1.5 px-3 pt-2">
         {announcements.length > 0 && <AnnouncementBanner announcements={announcements} />}
         {connected && syncRestriction && dismissedRestrictionAt !== syncRestriction.occurredAt && <CloudSyncRestrictedBanner
           restriction={syncRestriction} serverBaseUrl={syncServerBaseUrl}
@@ -945,12 +1014,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           { id: 'today', label: t('app.lists.today'), icon: SunMedium, count: todayCount },
           { id: 'next7', label: t('app.lists.next7'), icon: CalendarDays, count: next7Count },
           { id: 'inbox', label: t('app.lists.inbox'), icon: Inbox, count: inboxCount },
-          { id: 'filter', label: t('app.lists.filter'), icon: Filter, count: openTasks.filter((task) => task.priority === 'high').length },
+          { id: 'filter', label: t('app.lists.filter'), icon: Filter, count: highPriorityCount },
           ...filters.map((filter) => ({ id: filter.id, label: filter.name, icon: Filter,
-            count: records.filter((record) => record.status === 'todo' && matchSmartFilter(record, filter.query, today)).length })),
+            count: filterCounts.get(filter.id) ?? 0 })),
         ]}
         tags={tagItems}
-        projects={customLists.map((list) => ({ id: list.id, name: list.name, color: list.color, count: openTasks.filter((task) => task.listId === list.id).length }))}
+        projects={customLists.map((list) => ({ id: list.id, name: list.name, color: list.color, count: projectCounts.get(list.id) ?? 0 }))}
         abandonedCount={abandonedCount} activeList={activeList} activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined}
         onSelectList={(id) => { setActiveList(id); setActiveTab('tasks'); }}
         onAddTag={() => setTagDialogOpen(true)} onAddProject={() => setProjectDialog({})}
@@ -1087,3 +1156,4 @@ export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) 
 }
 
 let sessionUpdateChecked = false;
+
