@@ -427,3 +427,33 @@ it('returns to the previous tab when mobile Settings is opened from the drawer',
   expect(window.location.hash).toBe('#/filters');
   expect(screen.queryByRole('dialog', { name: 'Navigation menu' })).toBeNull();
 });
+
+it.each([
+  {
+    locale: 'en-US',
+    openProfile: 'Open profile settings',
+    resetAvatar: 'Restore default avatar',
+    displayName: 'Display name / username',
+    save: 'Save',
+  },
+  {
+    locale: 'zh-CN',
+    openProfile: '打开个人资料设置',
+    resetAvatar: '恢复默认头像',
+    displayName: '称呼 / 用户名',
+    save: '保存',
+  },
+] as const)('names the profile popover controls in $locale', async ({ locale, openProfile, resetAvatar, displayName, save }) => {
+  const avatarKey = 'dailyos-avatar:layout-user';
+  localStorage.setItem(avatarKey, 'data:image/png;base64,iVBORw0KGgo=');
+  try {
+    await renderWorkspace('tasks', 1280, locale);
+
+    fireEvent.click(screen.getByRole('button', { name: openProfile }));
+    expect(screen.getByRole('button', { name: resetAvatar })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: displayName })).toBe(screen.getByLabelText(displayName));
+    expect(screen.getByRole('button', { name: save }).getAttribute('type')).toBe('submit');
+  } finally {
+    localStorage.removeItem(avatarKey);
+  }
+});
