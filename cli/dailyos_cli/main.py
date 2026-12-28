@@ -77,7 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     login = add(commands, "login", "Save the instance URL and access token")
     login.add_argument("--no-verify", action="store_true", help="Save without connecting to the server")
     add(commands, "status", "Verify authentication and list server capabilities")
-    add(commands, "check-update", "Check GitHub or Gitee for a newer CLI version")
+    add(commands, "check-update", "Check GitHub or the official China mirror for a newer CLI version")
 
     tasks = add(commands, "tasks", "List and manage tasks").add_subparsers(dest="action", required=True)
     listing = add(tasks, "list", "List tasks with optional filters")

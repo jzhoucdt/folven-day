@@ -12,16 +12,12 @@ import { WindowControls } from './components/WindowControls';
 import { useBackdropDismiss } from './lib/useBackdropDismiss';
 import { dispatchCloseTopOverlay, useCloseTopOverlay } from './lib/useCloseTopOverlay';
 import { fileToAvatarDataUrl, readLocalAvatar, writeLocalAvatar } from './lib/avatarImage';
-import { CalendarView } from './components/CalendarView';
+import { createLazyView, LazyViewBoundary } from './components/LazyViewBoundary';
 import type { DateTimeRangeValue } from './components/DateTimeRangeSheet';
-import { ProductionFocusView } from './components/FocusView';
-import { HabitsView } from './components/HabitsView';
 import { isScheduledOn } from './features/habits/habitSchedule';
-import { StatsView } from './components/StatsView';
 import { TaskDetailDrawer } from './components/TaskDetailDrawer';
 import { TaskWorkspaceLayout, useTaskWorkspaceViewport } from './components/TaskWorkspaceLayout';
 import { TasksView } from './components/TasksView';
-import { AuthView } from './features/auth/AuthView';
 import { hasRevocationNotice, subscribeRevocationNotice } from './sessionLifecycle';
 import { completeLogout } from './sessionLifecycle';
 import { OidcCallbackFeedback } from './features/auth/OidcCallbackFeedback';
@@ -29,7 +25,6 @@ import { useOidcCallback } from './features/auth/useOidcCallback';
 import { isDemoMode } from './demo/demoMode';
 import { FloatingFocusPill } from './features/focus/FloatingFocusPill';
 import { useFocusSession } from './features/focus/useFocusSession';
-import { SettingsView } from './features/settings/SettingsView';
 import { getMobileHistory, pushMobileHistory, subscribeNavigation } from './features/navigation/mobileHistory';
 import { childProjectIds, matchSmartFilter, tagLabel } from './features/tasks/taskData';
 import { defaultNavPrefs, navLabels, pinnedInOrder, readLocalNavPrefs, resolveHome } from './features/navigation/navPrefs';
@@ -55,6 +50,14 @@ import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
 import { dayKey, formatDay, lunarDay, shiftDay, toFocusLogs } from './utils/viewData';
+import { useShowChineseCalendar } from './features/calendar/lunarPreference';
+
+const CalendarView = createLazyView(() => import('./components/CalendarView').then((m) => ({ default: m.CalendarView })));
+const ProductionFocusView = createLazyView(() => import('./components/FocusView').then((m) => ({ default: m.ProductionFocusView })));
+const HabitsView = createLazyView(() => import('./components/HabitsView').then((m) => ({ default: m.HabitsView })));
+const StatsView = createLazyView(() => import('./components/StatsView').then((m) => ({ default: m.StatsView })));
+const SettingsView = createLazyView(() => import('./features/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
+const AuthView = createLazyView(() => import('./features/auth/AuthView').then((m) => ({ default: m.AuthView })));
 
 const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ className?: string }> }[] = [
   { id: 'tasks', labelKey: 'app.nav.tasks', icon: CheckCircle2 },
@@ -108,6 +111,7 @@ function getGreeting(hour: number, name: string) {
 
 function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const { t } = useI18n();
+  const showChineseCalendar = useShowChineseCalendar();
   const userId = useUserId();
   const preferences = usePreferences();
   const navPrefs = useNavPrefs();
@@ -510,28 +514,36 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           showWelcome={activeTab === 'tasks' && !inDemoShell && !welcomeDismissed && !activeFilter && openTasks.length === 0 && (activeList === 'today' || activeList === 'inbox')}
           onDismissWelcome={() => { localStorage.setItem(welcomeDismissedKey, '1'); setWelcomeDismissed(true); }} />
       </TaskWorkspaceLayout>}
-      {activeTab === 'calendar' && <>
+      {activeTab === 'calendar' && <LazyViewBoundary resetKey={activeTab} onRetry={CalendarView.reset}>
         <CalendarView isDark={isDark} isMobile={isMobile} onCreateTask={requestTask} onOpenTask={openTask} onRestoreTask={data.reopenTask} onToggleTask={data.toggleTask} customLists={customLists} onAddTask={handleAddTask} availableTags={tagItems} onUpsertTag={data.upsertTag} />
         {taskDetail}
-      </>}
-      {activeTab === 'focus' && <ProductionFocusView controller={focus} tasks={liveTasks} habits={habits} initialTaskId={focusTaskId}
-        defaultPomodoroMinutes={preferences.defaultPomodoroMin} isMobile={isMobile} />}
-      {activeTab === 'habits' && <HabitsView habits={data.allHabits} days={data.habitDays} checkins={data.checkins} now={now}
-        onToggleDate={(id, date) => { void data.toggleHabitDate(id, date).catch(report); }}
-        onSaveHabit={async (input) => { await data.saveHabit(input); }}
-        onSetArchived={(id, archived) => { void data.setHabitArchived(id, archived).catch(report); }}
-        onDeleteHabit={(id) => { void data.removeHabit(id).catch(report); }} isMobile={isMobile} />}
-      {activeTab === 'stats' && <StatsView tasks={liveTasks} habits={habits} focusLogs={toFocusLogs(focus.sessions, records)}
-        customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile} syncMode={syncMode} onNavigate={setActiveTab}
-        savedCanvas={preferences.statsCanvas} onSaveCanvas={(canvas) => { void updatePreferences({ statsCanvas: canvas }).catch(report); }} />}
+      </LazyViewBoundary>}
+      {activeTab === 'focus' && <LazyViewBoundary resetKey={activeTab} onRetry={ProductionFocusView.reset}>
+        <ProductionFocusView controller={focus} tasks={liveTasks} habits={habits} initialTaskId={focusTaskId}
+          defaultPomodoroMinutes={preferences.defaultPomodoroMin} isMobile={isMobile} />
+      </LazyViewBoundary>}
+      {activeTab === 'habits' && <LazyViewBoundary resetKey={activeTab} onRetry={HabitsView.reset}>
+        <HabitsView habits={data.allHabits} days={data.habitDays} checkins={data.checkins} now={now}
+          onToggleDate={(id, date) => { void data.toggleHabitDate(id, date).catch(report); }}
+          onSaveHabit={async (input) => { await data.saveHabit(input); }}
+          onSetArchived={(id, archived) => { void data.setHabitArchived(id, archived).catch(report); }}
+          onDeleteHabit={(id) => { void data.removeHabit(id).catch(report); }} isMobile={isMobile} />
+      </LazyViewBoundary>}
+      {activeTab === 'stats' && <LazyViewBoundary resetKey={activeTab} onRetry={StatsView.reset}>
+        <StatsView tasks={liveTasks} habits={habits} focusLogs={toFocusLogs(focus.sessions, records)}
+          customLists={customLists} checkins={data.checkins} now={now} isMobile={isMobile} syncMode={syncMode} onNavigate={setActiveTab}
+          savedCanvas={preferences.statsCanvas} onSaveCanvas={(canvas) => { void updatePreferences({ statsCanvas: canvas }).catch(report); }} />
+      </LazyViewBoundary>}
       {activeTab === 'settings' && <div className={`min-w-0 min-h-0 flex-1 h-full overflow-y-auto ${isMobile ? 'pb-[4.4rem]' : ''}`}>
-        <SettingsView avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onChangeAvatar={handleChangeAvatarFile} onSignIn={setAuthServer} connected={connected}
-          navigation={{
-            selected: settingsSection,
-            open: (section) => pushMobileHistory({ page: 'settings-detail', section }, section === 'syncServer' ? '#/settings/sync' : '#/settings'),
-            back: backInHistory,
-            backToPrevious: settingsHasPreviousView ? backInHistory : undefined,
-          }} />
+        <LazyViewBoundary resetKey={activeTab} onRetry={SettingsView.reset}>
+          <SettingsView avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onChangeAvatar={handleChangeAvatarFile} onSignIn={setAuthServer} connected={connected}
+            navigation={{
+              selected: settingsSection,
+              open: (section) => pushMobileHistory({ page: 'settings-detail', section }, section === 'syncServer' ? '#/settings/sync' : '#/settings'),
+              back: backInHistory,
+              backToPrevious: settingsHasPreviousView ? backInHistory : undefined,
+            }} />
+        </LazyViewBoundary>
       </div>}
     </ErrorBoundary>
   );
@@ -773,12 +785,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                         setProfileMenuOpen(true);
                       }}
                       title={t('app.profile.editDisplayName')}
-                      className="text-left min-w-0 group"
+                      className="text-left flex-1 min-w-0 group"
                     >
-                      <div className="text-15 font-semibold tracking-tight text-[color:var(--text-primary)] truncate group-hover:text-[color:var(--accent)] transition-colors">
+                      <div className="text-15 font-semibold tracking-tight leading-snug break-words text-[color:var(--text-primary)] group-hover:text-[color:var(--accent)] transition-colors">
                         {greeting.headline}
                       </div>
-                      <div className="text-11 text-[#8C8880] dark:text-[#8E8A82] truncate mt-0.5">
+                      <div className="text-11 leading-snug break-words text-[#8C8880] dark:text-[#8E8A82] mt-0.5">
                         {greeting.subtitle}
                       </div>
                     </button>
@@ -975,7 +987,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   <div className="font-medium text-[color:var(--text-primary)] dark:text-[#E2E0D8] tabular-nums">
                     {formatDay(now)}
                   </div>
-                  <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>
+                  {showChineseCalendar && <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>}
                 </div>
                 {!inDemoShell && <button type="button" className="sidebar-sync-card" onClick={openSyncSettings}>
                   <strong>{sidebarStatus}</strong>
@@ -1005,7 +1017,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           onDismiss={() => setDismissedRestrictionAt(syncRestriction.occurredAt)} />}
       </div>}
       {isMobile ? mobileView : desktopView}
-      {authServer !== null && <AuthView serverUrl={authServer} onClose={closeAuth} onAuthenticated={closeAuth} />}
+      {authServer !== null && <LazyViewBoundary resetKey={authServer} onRetry={AuthView.reset} onDismiss={closeAuth} overlay>
+        <AuthView serverUrl={authServer} onClose={closeAuth} onAuthenticated={closeAuth} />
+      </LazyViewBoundary>}
       {isMobile && <MobileNavDrawer open={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)}
         userName={userName} avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onOpenSettings={() => setActiveTab('settings')}
         smartItems={[

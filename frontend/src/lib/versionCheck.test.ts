@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useI18nStore } from '../i18n';
-import { AUTO_RELEASE_CHECK_KEY, GITEE_LATEST_API, GITEE_RELEASES_PAGE, GITHUB_LATEST_API, GITHUB_RELEASES_PAGE } from './releaseCheck';
+import { AUTO_RELEASE_CHECK_KEY, CN_MIRROR_LATEST_API, CN_MIRROR_RELEASES_PAGE, GITHUB_LATEST_API, GITHUB_RELEASES_PAGE } from './releaseCheck';
 import { runVersionCheck } from './versionCheck';
 import { describeServer, describeVersion } from './versionMessages';
 import { UPGRADE_COMMAND } from './versionStatus';
@@ -11,7 +11,7 @@ const release = (tag: string) => ({ tag_name: tag, html_url: `https://github.com
 function fetcherFor(latestTag: string | null) {
   return vi.fn(async (input: RequestInfo | URL) => {
     if (latestTag && String(input) === GITHUB_LATEST_API) return json(release(latestTag));
-    if (String(input) === GITEE_LATEST_API) return json({}, false);
+    if (String(input) === CN_MIRROR_LATEST_API) return json({}, false);
     throw new Error('offline');
   }) as unknown as typeof globalThis.fetch;
 }
@@ -71,7 +71,7 @@ describe('runVersionCheck + describeVersion', () => {
     expect(describeVersion(same)).toBeNull();
   });
 
-  it('serverOnly never touches GitHub/Gitee and only reports client-ahead / client-upgrade', async () => {
+  it('serverOnly compares client and server versions without querying release hosts', async () => {
     const fetcher = fetcherFor('v0.9.9');
     const ahead = await runVersionCheck({ client: '0.1.11', request: serverAt('0.1.9'), fetcher, serverOnly: true, serverCheckAllowed: true });
     expect(fetcher).not.toHaveBeenCalled();
@@ -126,14 +126,14 @@ describe('runVersionCheck + describeVersion', () => {
     expect(describeVersion(newer)?.linkUrl).toBe('https://github.com/jzhoucdt/folven-day/releases/tag/v0.1.13');
   });
 
-  it('client-upgrade fallback uses the Gitee Releases index when the stale release came from Gitee', async () => {
-    const giteeOnly = vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === GITEE_LATEST_API) return json({ tag_name: 'v0.1.9', html_url: 'https://gitee.com/jzhoucdt/DailyOS/releases/tag/v0.1.9', body: '' });
+  it('client-upgrade uses the China download page when the mirror release is stale', async () => {
+    const mirrorOnly = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === CN_MIRROR_LATEST_API) return json({ version: '0.1.9', notes: '' });
       return json({}, false);
     }) as unknown as typeof globalThis.fetch;
-    const result = await checkVersion({ client: '0.1.9', request: serverAt('0.1.11'), fetcher: giteeOnly });
-    expect(result.latest?.source).toBe('gitee');
-    expect(describeVersion(result)?.linkUrl).toBe(GITEE_RELEASES_PAGE);
+    const result = await checkVersion({ client: '0.1.9', request: serverAt('0.1.11'), fetcher: mirrorOnly });
+    expect(result.latest?.source).toBe('mirror');
+    expect(describeVersion(result)?.linkUrl).toBe(CN_MIRROR_RELEASES_PAGE);
   });
 
   it('force bypasses the 24h cache; automatic checks reuse it', async () => {
