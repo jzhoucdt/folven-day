@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from fastapi import Request
 from icalendar import Calendar
 from sqlalchemy import select
 
@@ -318,7 +317,7 @@ def test_feed_lifecycle_scopes_data_and_stores_only_hashes(tmp_path, caplog):
 
         session_factory = client.app.state.session_factory
         second_user, second_session = client.portal.call(_create_second_owner, session_factory)
-        second_token = create_access_token(Request({"type": "http", "app": client.app}), second_user, second_session)
+        second_token = create_access_token(client.app.state.settings, second_user, second_session)
         second_headers = {"Authorization": f"Bearer {second_token}"}
         assert _upload(client, headers, GOOGLE_ICS).json()["created"] == 4
         other_calendar = GOOGLE_ICS.replace(b"Shanghai meeting", b"Other owner's meeting")

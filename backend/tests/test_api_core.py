@@ -354,7 +354,7 @@ def test_sms_account_otp_refresh_grace_and_pat(tmp_path, monkeypatch):
         assert len(token.split("_")[2]) == 8
         assert len(token.split("_", 3)[3]) == 32
         assert client.get("/api/v1/auth/pats", headers=headers).json()[0]["key_prefix"] == token.split("_")[2]
-        from app.core.security import verify_pat
+        from app.services.auth_verification import verify_pat
 
         async def verify_issued_pat():
             async with session_factory() as db:
