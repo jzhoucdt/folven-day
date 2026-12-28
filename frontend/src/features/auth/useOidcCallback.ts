@@ -13,6 +13,10 @@ const callbackErrors = new Map<string, MessageKey>([
   ['setup_required', 'auth.oidcSetupRequired'],
 ]);
 
+export function oidcCallbackErrorKey(errorCode?: string | null): MessageKey {
+  return callbackErrors.get(errorCode ?? '') ?? 'auth.oidcFailed';
+}
+
 export function useOidcCallback() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<MessageKey>();
@@ -29,7 +33,7 @@ export function useOidcCallback() {
     window.history.replaceState(window.history.state, '', url);
 
     if (errorCode !== null || !code) {
-      setError(callbackErrors.get(errorCode ?? '') ?? 'auth.oidcFailed');
+      setError(oidcCallbackErrorKey(errorCode));
       return;
     }
 

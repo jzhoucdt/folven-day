@@ -3,15 +3,14 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from uuid import UUID, uuid4
 
-import jwt
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import func, select, text, update
+from sqlalchemy import CursorResult, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -31,7 +30,18 @@ from app.core.security import (
 )
 from app.db.models import DeviceSession, InviteCode, McpToken, SmsOtpCode, User
 from app.db.session import get_session
-
+from app.schemas.auth import (
+    AuthUserResponse,
+    ChangePasswordResponse,
+    DeviceSessionResponse,
+    OtpMessageResponse,
+    PatCreatedResponse,
+    PatSummaryResponse,
+    RefreshTokenResponse,
+    RevokeSessionsResponse,
+    TokenSessionResponse,
+)
+from app.schemas.common import ApiResponseModel
 from app.services.accounts import (
     SeatLimitReachedError,
     authenticate_password,
@@ -95,38 +105,19 @@ class SignupRequest(SetupRequest):
     invite_code: str | None = None
 
 
-class AuthUserResponse(BaseModel):
-    id: UUID
-    phone: str | None
-    nickname: str | None
-    username: str | None
-    email: str | None
-    is_admin: bool
-    is_active: bool
-    has_password: bool = False
-
-    @classmethod
-    def from_user(cls, user: User) -> AuthUserResponse:
-        return cls(
-            id=user.id,
-            phone=user.phone_e164,
-            nickname=user.nickname,
-            username=user.username,
-            email=user.email,
-            is_admin=user.is_admin,
-            is_active=user.is_active,
-            has_password=bool(user.password_hash),
-        )
-
-
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=1024)
     new_password: str = Field(min_length=8, max_length=1024)
     revoke_other_sessions: bool = False
 
 
-class AuthConfigResponse(BaseModel):
-    auth_mode: Literal["password", "sms"]
+class OidcProviderConfig(ApiResponseModel):
+    enabled: bool
+    display_name: str
+
+
+class AuthConfigResponse(ApiResponseModel):
+    auth_mode: Literal["password", "sms", "oidc"]
     allow_signup: bool
     provider: Literal["none", "aliyun", "turnstile"]
     enabled: bool
@@ -140,6 +131,8 @@ class AuthConfigResponse(BaseModel):
     signup_mode: SignupMode
     announcements: list[AnnouncementResponse]
     needs_setup: bool
+    local_login_enabled: bool = True
+    oidc: OidcProviderConfig | None = None
 
 
 ThemeKey = Literal[
@@ -155,12 +148,17 @@ class CustomTheme(BaseModel):
     dark: dict[ThemeKey, ThemeColor]
 
 
-class ThemeResponse(BaseModel):
-    custom_theme: CustomTheme | None
+class CustomThemeResponse(CustomTheme, ApiResponseModel):
+    pass
+
+
+class ThemeResponse(ApiResponseModel):
+    custom_theme: CustomThemeResponse | None
     updated_at: AwareDatetime | None
 
 
-class ThemeUpdate(ThemeResponse):
+class ThemeUpdate(BaseModel):
+    custom_theme: CustomTheme | None
     updated_at: AwareDatetime
 
 
@@ -221,12 +219,12 @@ async def _new_login_session(
     now = datetime.now(UTC)
     revoked_ids: list[UUID] = []
     if client_id is not None:
-        revoked_ids = (await session.scalars(update(DeviceSession).where(
+        revoked_ids = list((await session.scalars(update(DeviceSession).where(
             DeviceSession.user_id == user.id,
             DeviceSession.client_id == client_id,
             DeviceSession.revoked_at.is_(None),
             DeviceSession.expires_at > now,
-        ).values(revoked_at=now).returning(DeviceSession.id))).all()
+        ).values(revoked_at=now).returning(DeviceSession.id))).all())
 
     refresh = secrets.token_urlsafe(48)
     device = DeviceSession(
@@ -271,31 +269,35 @@ async def _needs_setup(session: AsyncSession) -> bool:
     return not await session.scalar(select(select(User.id).exists()))
 
 
-async def _require_initial_setup(session: AsyncSession = Depends(get_session)) -> None:
+async def _require_initial_setup(request: Request, session: AsyncSession = Depends(get_session)) -> None:
+    if request.app.state.settings.auth_mode == "oidc":
+        raise HTTPException(404, "Local setup is disabled")
     async with session.begin():
         if not await _needs_setup(session):
             raise HTTPException(403, "Initial setup already completed")
 
 
-@router.get("/config")
+@router.get("/config", response_model=AuthConfigResponse)
 async def auth_config(request: Request, session: AsyncSession = Depends(get_session)) -> AuthConfigResponse:
+    config = await captcha_config(request)
+    if config["local_login_enabled"]:
+        config["needs_setup"] = await _needs_setup(session)
     return AuthConfigResponse(
-        **await captcha_config(request),
+        **config,
         version=APP_VERSION,
         server_version=APP_VERSION,
         api_version=API_VERSION,
         signup_mode=request.app.state.settings.signup_mode,
         announcements=await get_active_announcements(session),
-        needs_setup=await _needs_setup(session),
     )
 
 
-@router.get("/me")
+@router.get("/me", response_model=AuthUserResponse)
 async def auth_me(user: User = Depends(get_current_user)) -> AuthUserResponse:
     return AuthUserResponse.from_user(user)
 
 
-@router.post("/change-password")
+@router.post("/change-password", response_model=ChangePasswordResponse)
 async def change_password(
     payload: ChangePasswordRequest,
     request: Request,
@@ -333,16 +335,23 @@ async def change_password(
 @router.get("/captcha/config", include_in_schema=False)
 async def captcha_config(request: Request) -> dict:
     settings = request.app.state.settings
-    return {
+    local_login_enabled = settings.auth_mode != "oidc"
+    provider = settings.captcha_provider if local_login_enabled else "none"
+    config = {
         "auth_mode": settings.auth_mode,
         "allow_signup": settings.signup_mode == "open",
-        "provider": settings.captcha_provider,
-        "enabled": settings.captcha_provider != "none",
+        "provider": provider,
+        "enabled": provider != "none",
         "prefix": settings.aliyun_captcha_prefix,
         "scene_id": settings.aliyun_captcha_scene_id,
         "region": settings.aliyun_captcha_region,
         "site_key": settings.turnstile_site_key,
+        "local_login_enabled": local_login_enabled,
+        "oidc": {"enabled": settings.oidc_configured, "display_name": settings.oidc_display_name},
     }
+    if not local_login_enabled:
+        config["needs_setup"] = False
+    return config
 
 
 async def _check_captcha(request: Request, token: str | None) -> None:
@@ -373,9 +382,9 @@ async def _sms_allowed(session: AsyncSession, settings, phone: str) -> bool:
     return settings.signup_mode == "open" or await session.scalar(select(User.id).where(User.phone_e164 == phone)) is not None
 
 
-@router.post("/sms/send")
-@router.post("/request-code")
-@router.post("/send-code", include_in_schema=False)
+@router.post("/sms/send", response_model=OtpMessageResponse)
+@router.post("/request-code", response_model=OtpMessageResponse)
+@router.post("/send-code", include_in_schema=False, response_model=OtpMessageResponse)
 async def request_code(
     payload: SmsSendRequest,
     request: Request,
@@ -403,7 +412,7 @@ async def request_code(
             SmsOtpCode.phone_e164 == phone,
             SmsOtpCode.created_at >= now - timedelta(days=1),
         )
-    )
+    ) or 0
     if daily_count >= 10:
         raise HTTPException(status_code=429, detail="Daily SMS limit reached")
     code = f"{secrets.randbelow(1_000_000):06d}"
@@ -429,7 +438,7 @@ async def request_code(
     return GENERIC_OTP_RESPONSE.copy()
 
 
-@router.post("/verify-code")
+@router.post("/verify-code", response_model=TokenSessionResponse)
 async def verify_code(
     payload: VerifyRequest,
     request: Request,
@@ -464,7 +473,7 @@ async def verify_code(
         await session.commit()
         raise HTTPException(status_code=400, detail="Invalid or expired verification code")
     # Consume in the same transaction as user/session creation so concurrent replays cannot both log in.
-    consume_result = await session.execute(
+    consume_result = cast(CursorResult, await session.execute(
         update(SmsOtpCode)
         .where(
             SmsOtpCode.id == otp.id,
@@ -475,7 +484,7 @@ async def verify_code(
         )
         .values(consumed_at=now)
         .execution_options(synchronize_session=False)
-    )
+    ))
     if consume_result.rowcount != 1:
         await session.rollback()
         raise HTTPException(status_code=400, detail="Invalid or expired verification code")
@@ -493,7 +502,7 @@ async def verify_code(
         raise HTTPException(403, "Seat limit reached") from None
 
 
-@router.post("/login")
+@router.post("/login", response_model=TokenSessionResponse)
 async def password_login(
     payload: PasswordLoginRequest, request: Request, session: AsyncSession = Depends(get_session),
 ) -> dict:
@@ -511,7 +520,7 @@ async def password_login(
     )
 
 
-@router.post("/setup", dependencies=[Depends(_require_initial_setup)])
+@router.post("/setup", dependencies=[Depends(_require_initial_setup)], response_model=TokenSessionResponse)
 async def setup(
     payload: SetupRequest, request: Request, session: AsyncSession = Depends(get_session),
 ) -> dict:
@@ -544,7 +553,7 @@ async def setup(
 
 async def _consume_invite(session: AsyncSession, code: str) -> UUID:
     now = datetime.now(UTC)
-    result = await session.execute(
+    result = cast(CursorResult, await session.execute(
         update(InviteCode)
         .where(
             InviteCode.code == code,
@@ -554,7 +563,7 @@ async def _consume_invite(session: AsyncSession, code: str) -> UUID:
         )
         .values(used_count=InviteCode.used_count + 1)
         .execution_options(synchronize_session=False)
-    )
+    ))
     invite = await session.scalar(select(InviteCode).where(InviteCode.code == code))
     if result.rowcount == 1 and invite is not None:
         return invite.id
@@ -569,12 +578,14 @@ async def _consume_invite(session: AsyncSession, code: str) -> UUID:
     raise HTTPException(400, "Invalid invite code")
 
 
-@router.post("/register", status_code=201)
-@router.post("/signup", status_code=201)
+@router.post("/register", status_code=201, response_model=AuthUserResponse)
+@router.post("/signup", status_code=201, response_model=AuthUserResponse)
 async def signup(
     payload: SignupRequest, request: Request, session: AsyncSession = Depends(get_session),
 ) -> AuthUserResponse:
     settings = request.app.state.settings
+    if settings.auth_mode == "oidc":
+        raise HTTPException(404, "Account signup is disabled")
     if settings.auth_mode != "password" or settings.signup_mode == "closed":
         raise HTTPException(403, "Account signup is disabled")
     code = (payload.invite_code or "").strip().upper()
@@ -603,13 +614,14 @@ async def signup(
     return response
 
 
-@router.get("/theme")
+@router.get("/theme", response_model=ThemeResponse)
 async def get_theme(user: User = Depends(get_current_user)) -> ThemeResponse:
     timestamp = user.custom_theme_updated_at
-    return ThemeResponse(custom_theme=user.custom_theme, updated_at=as_utc(timestamp) if timestamp else None)
+    theme = CustomThemeResponse.model_validate(user.custom_theme) if user.custom_theme is not None else None
+    return ThemeResponse(custom_theme=theme, updated_at=as_utc(timestamp) if timestamp else None)
 
 
-@router.put("/theme")
+@router.put("/theme", response_model=ThemeResponse)
 async def put_theme(
     payload: ThemeUpdate,
     user: User = Depends(get_current_user),
@@ -619,7 +631,7 @@ async def put_theme(
     await acquire_user_sync_lock(session, user.id)
     # Compare in the write so concurrent devices cannot overwrite a newer theme.
     await session.execute(
-        update(User.__table__)
+        update(User)
         .where(
             User.id == user.id,
             (User.custom_theme_updated_at.is_(None)) | (User.custom_theme_updated_at < incoming),
@@ -629,13 +641,14 @@ async def put_theme(
             custom_theme_updated_at=incoming,
             updated_at=User.updated_at,
         )
+        .execution_options(synchronize_session=False)
     )
     await session.refresh(user, ["custom_theme", "custom_theme_updated_at"])
     await session.commit()
     return await get_theme(user)
 
 
-@router.post("/refresh")
+@router.post("/refresh", response_model=RefreshTokenResponse)
 async def refresh(
     payload: RefreshRequest,
     request: Request,
@@ -700,7 +713,7 @@ async def refresh(
     }
 
 
-@router.get("/sessions")
+@router.get("/sessions", response_model=list[DeviceSessionResponse])
 async def list_sessions(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
@@ -712,7 +725,7 @@ async def list_sessions(
     return [{"id": str(item.id), "device_name": item.device_name, "platform": item.platform, "created_at": item.created_at, "last_active_at": item.last_active_at, "last_ip": item.last_ip, "expires_at": item.expires_at} for item in devices]
 
 
-@router.post("/sessions/revoke-others")
+@router.post("/sessions/revoke-others", response_model=RevokeSessionsResponse)
 async def revoke_other_sessions(
     request: Request,
     user: User = Depends(get_current_user),
@@ -757,13 +770,13 @@ async def kick_session(
     return Response(status_code=204)
 
 
-@router.get("/pats")
+@router.get("/pats", response_model=list[PatSummaryResponse])
 async def list_pats(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)) -> list[dict]:
     rows = (await session.scalars(select(McpToken).where(McpToken.user_id == user.id, McpToken.revoked_at.is_(None)).order_by(McpToken.created_at.desc()))).all()
     return [{"id": str(item.id), "key_prefix": item.key_prefix, "name": item.name, "scopes": item.scopes_json, "created_at": item.created_at, "expires_at": item.expires_at, "revoked_at": item.revoked_at, "last_used_at": item.last_used_at} for item in rows]
 
 
-@router.post("/pats", status_code=201)
+@router.post("/pats", status_code=201, response_model=PatCreatedResponse)
 async def create_pat(payload: PatCreateRequest, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)) -> dict:
     scopes = sorted(set(payload.scopes))
     if not scopes or not set(scopes) <= {"read", "write"}:

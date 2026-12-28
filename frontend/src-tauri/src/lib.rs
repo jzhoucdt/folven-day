@@ -1,10 +1,16 @@
 use std::{
     fs,
+    io::{self, Read, Write},
+    net::{TcpListener, TcpStream},
     path::PathBuf,
-    sync::{atomic::{AtomicBool, Ordering}, Mutex, MutexGuard},
+    sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex, MutexGuard},
+    thread,
+    time::{Duration, Instant},
 };
 
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -340,7 +346,7 @@ struct ReminderWorkArea {
 
 /// CSS-px window height for `visible` cards plus an optional overflow badge row.
 fn reminder_window_height_css(visible: usize, overflow: bool) -> f64 {
-    let cards = visible.min(REMINDER_MAX_CARDS).max(1);
+    let cards = visible.clamp(1, REMINDER_MAX_CARDS);
     let gaps = cards.saturating_sub(1) as f64 * REMINDER_CARD_GAP;
     let badge = if overflow { REMINDER_BADGE_HEIGHT + REMINDER_CARD_GAP } else { 0.0 };
     REMINDER_PADDING_Y * 2.0 + cards as f64 * REMINDER_CARD_HEIGHT + gaps + badge
@@ -810,6 +816,354 @@ fn open_release_in_browser(target: Url) -> Result<(), String> {
     Ok(())
 }
 
+const DESKTOP_OIDC_CALLBACK_PATH: &str = "/oidc/callback";
+const DESKTOP_OIDC_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const DESKTOP_OIDC_POLL_INTERVAL: Duration = Duration::from_millis(50);
+const DESKTOP_OIDC_SOCKET_TIMEOUT: Duration = Duration::from_millis(300);
+
+#[derive(Default)]
+struct DesktopOidcState(Mutex<Option<Arc<AtomicBool>>>);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopOidcCallback {
+    code: Option<String>,
+    error: Option<String>,
+    desktop_verifier: String,
+    cancelled: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum DesktopOidcResponse {
+    Code(String),
+    Error(String),
+}
+
+enum DesktopOidcRequest {
+    Callback(DesktopOidcResponse),
+    Favicon,
+}
+
+fn desktop_oidc_server_url(input: &str) -> Option<Url> {
+    let (_, address) = input.split_once("://")?;
+    let authority = address.split(['/', '?', '#']).next()?;
+    if authority.is_empty()
+        || authority.contains('@')
+        || input.chars().any(|character| {
+            character.is_whitespace() || character.is_control() || character == '\\'
+        })
+    {
+        return None;
+    }
+
+    let server = Url::parse(input).ok()?;
+    let host = server.host_str()?;
+    if !server.username().is_empty() || server.password().is_some() || server.fragment().is_some() {
+        return None;
+    }
+    let allowed_scheme = server.scheme() == "https"
+        || (server.scheme() == "http" && matches!(host, "localhost" | "127.0.0.1" | "[::1]"));
+    allowed_scheme.then_some(server)
+}
+
+fn desktop_oidc_nonce() -> Result<String, String> {
+    let mut bytes = [0; 32];
+    getrandom::getrandom(&mut bytes).map_err(|error| error.to_string())?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn desktop_oidc_challenge(verifier: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+}
+
+fn desktop_oidc_login_url(
+    server: &Url,
+    port: u16,
+    state: &str,
+    challenge: &str,
+    invite_code: Option<&str>,
+) -> Result<Url, String> {
+    let mut url = server
+        .join("/api/v1/auth/oidc/login")
+        .map_err(|error| error.to_string())?;
+    let callback = format!("http://127.0.0.1:{port}{DESKTOP_OIDC_CALLBACK_PATH}");
+    {
+        let mut query = url.query_pairs_mut();
+        query
+            .append_pair("desktop_redirect", &callback)
+            .append_pair("desktop_state", state)
+            .append_pair("desktop_challenge", challenge);
+        if let Some(invite) = invite_code
+            .map(str::trim)
+            .filter(|invite| !invite.is_empty())
+        {
+            query.append_pair("invite", invite);
+        }
+    }
+    Ok(url)
+}
+
+fn desktop_oidc_state_matches(actual: &[u8], expected: &[u8]) -> bool {
+    actual.len() == expected.len()
+        && actual
+            .iter()
+            .zip(expected)
+            .fold(0, |diff, (actual, expected)| diff | (actual ^ expected))
+            == 0
+}
+
+fn parse_desktop_oidc_request(line: &str, expected_state: &str) -> Option<DesktopOidcRequest> {
+    let mut parts = line.split(' ');
+    if parts.next()? != "GET" {
+        return None;
+    }
+    let target = parts.next()?;
+    if !matches!(parts.next()?, "HTTP/1.0" | "HTTP/1.1")
+        || parts.next().is_some()
+        || target.contains('#')
+    {
+        return None;
+    }
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    if path == "/favicon.ico" {
+        return Some(DesktopOidcRequest::Favicon);
+    }
+    if path != DESKTOP_OIDC_CALLBACK_PATH {
+        return None;
+    }
+
+    let mut state = None;
+    let mut callback = None;
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        match key.as_ref() {
+            "desktop_state" if state.is_none() => state = Some(value),
+            "oidc_code" if callback.is_none() && !value.is_empty() => {
+                callback = Some(DesktopOidcResponse::Code(value.into_owned()));
+            }
+            "oidc_error" if callback.is_none() && !value.is_empty() => {
+                callback = Some(DesktopOidcResponse::Error(value.into_owned()));
+            }
+            "desktop_state" | "oidc_code" | "oidc_error" => return None,
+            _ => {}
+        }
+    }
+    if !desktop_oidc_state_matches(state?.as_bytes(), expected_state.as_bytes()) {
+        return None;
+    }
+    callback.map(DesktopOidcRequest::Callback)
+}
+
+fn read_desktop_oidc_request(
+    stream: &mut TcpStream,
+    expected_state: &str,
+    deadline: Instant,
+) -> Option<DesktopOidcRequest> {
+    stream.set_nonblocking(false).ok()?;
+    let mut buffer = [0; 8192];
+    let mut used = 0;
+    while used < buffer.len() {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())?
+            .max(Duration::from_millis(1));
+        stream.set_read_timeout(Some(remaining)).ok()?;
+        let read = stream.read(&mut buffer[used..]).ok()?;
+        if read == 0 {
+            return None;
+        }
+        // Consume the headers before replying so unread request bytes cannot reset the response.
+        let scan_from = used.saturating_sub(3);
+        used += read;
+        if buffer[scan_from..used]
+            .windows(4)
+            .any(|bytes| bytes == b"\r\n\r\n")
+        {
+            let newline = buffer[..used].iter().position(|&byte| byte == b'\n')?;
+            let line = buffer[..newline].strip_suffix(b"\r")?;
+            return parse_desktop_oidc_request(std::str::from_utf8(line).ok()?, expected_state);
+        }
+    }
+    None
+}
+
+fn write_desktop_oidc_response(stream: &mut TcpStream, status: &str, body: &str) -> io::Result<()> {
+    stream.set_write_timeout(Some(DESKTOP_OIDC_SOCKET_TIMEOUT))?;
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\
+         Cache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\n\
+         Referrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}",
+        body.len(),
+    );
+    stream.write_all(response.as_bytes())
+}
+
+fn desktop_oidc_browser_page(response: &DesktopOidcResponse, is_zh: bool) -> String {
+    let lang = desktop_text(is_zh, "zh-CN", "en");
+    let heading = match response {
+        DesktopOidcResponse::Code(_) => desktop_text(is_zh, "登录成功", "Sign-in succeeded"),
+        DesktopOidcResponse::Error(_) => desktop_text(is_zh, "登录失败", "Sign-in failed"),
+    };
+    let instructions = desktop_text(
+        is_zh,
+        "您可以关闭此标签页并返回行板 · Folven Day。",
+        "You can close this tab and return to Folven Day.",
+    );
+    format!(
+        "<!doctype html><html lang=\"{lang}\"><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <title>{heading} · Folven Day</title>\
+         <body style=\"font-family:system-ui;max-width:36rem;margin:4rem auto;padding:0 1rem\">\
+         <h1>{heading}</h1><p>{instructions}</p></body></html>"
+    )
+}
+
+fn wait_for_desktop_oidc_callback(
+    listener: TcpListener,
+    expected_state: &str,
+    cancelled: &AtomicBool,
+    is_zh: bool,
+    timeout: Duration,
+) -> Result<Option<DesktopOidcResponse>, String> {
+    let deadline = Instant::now() + timeout;
+    while !cancelled.load(Ordering::Acquire) {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err("Desktop OIDC login timed out".to_string());
+        }
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let request = read_desktop_oidc_request(
+                    &mut stream,
+                    expected_state,
+                    deadline.min(Instant::now() + DESKTOP_OIDC_SOCKET_TIMEOUT),
+                );
+                if cancelled.load(Ordering::Acquire) {
+                    return Ok(None);
+                }
+                match request {
+                    Some(DesktopOidcRequest::Callback(response)) => {
+                        let page = desktop_oidc_browser_page(&response, is_zh);
+                        let _ = write_desktop_oidc_response(&mut stream, "200 OK", &page);
+                        return Ok(Some(response));
+                    }
+                    Some(DesktopOidcRequest::Favicon) => {
+                        let _ = write_desktop_oidc_response(&mut stream, "404 Not Found", "");
+                    }
+                    None => {
+                        let _ = write_desktop_oidc_response(&mut stream, "400 Bad Request", "");
+                    }
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(DESKTOP_OIDC_POLL_INTERVAL.min(remaining));
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(None)
+}
+
+fn run_desktop_oidc_login(
+    app: &AppHandle,
+    server_base_url: &str,
+    invite_code: Option<&str>,
+    cancelled: &AtomicBool,
+) -> Result<DesktopOidcCallback, String> {
+    let server = desktop_oidc_server_url(server_base_url)
+        .ok_or_else(|| "Invalid desktop OIDC server URL".to_string())?;
+    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|error| error.to_string())?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| error.to_string())?;
+    let port = listener
+        .local_addr()
+        .map_err(|error| error.to_string())?
+        .port();
+    let state = desktop_oidc_nonce()?;
+    let desktop_verifier = desktop_oidc_nonce()?;
+    let challenge = desktop_oidc_challenge(&desktop_verifier);
+    let login_url = desktop_oidc_login_url(&server, port, &state, &challenge, invite_code)?;
+    let response = if cancelled.load(Ordering::Acquire) {
+        None
+    } else {
+        #[cfg(windows)]
+        let open_result = open_release_in_browser(login_url);
+        #[cfg(not(windows))]
+        let open_result: Result<(), String> = {
+            let _ = login_url;
+            Err("The desktop system browser opener is only available on Windows".to_string())
+        };
+        open_result?;
+        wait_for_desktop_oidc_callback(
+            listener,
+            &state,
+            cancelled,
+            desktop_is_zh(app),
+            DESKTOP_OIDC_TIMEOUT,
+        )?
+    };
+    let Some(response) = response.filter(|_| !cancelled.load(Ordering::Acquire)) else {
+        return Ok(DesktopOidcCallback {
+            code: None,
+            error: None,
+            desktop_verifier,
+            cancelled: true,
+        });
+    };
+    let (code, error) = match response {
+        DesktopOidcResponse::Code(code) => (Some(code), None),
+        DesktopOidcResponse::Error(error) => (None, Some(error)),
+    };
+    restore_main_window(app);
+    Ok(DesktopOidcCallback {
+        code,
+        error,
+        desktop_verifier,
+        cancelled: false,
+    })
+}
+
+#[tauri::command]
+async fn start_desktop_oidc_login(
+    app: AppHandle,
+    server_base_url: String,
+    invite_code: Option<String>,
+) -> Result<DesktopOidcCallback, String> {
+    let state = app.state::<DesktopOidcState>();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    {
+        let mut active = state.0.lock().map_err(|error| error.to_string())?;
+        if let Some(previous) = active.replace(cancelled.clone()) {
+            previous.store(true, Ordering::Release);
+        }
+    }
+    let result = tauri::async_runtime::spawn_blocking({
+        let app = app.clone();
+        let cancelled = cancelled.clone();
+        move || run_desktop_oidc_login(&app, &server_base_url, invite_code.as_deref(), &cancelled)
+    })
+    .await;
+
+    let mut active = state.0.lock().map_err(|error| error.to_string())?;
+    if active
+        .as_ref()
+        .is_some_and(|flag| Arc::ptr_eq(flag, &cancelled))
+    {
+        active.take();
+    }
+    result.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn cancel_desktop_oidc_login(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<DesktopOidcState>();
+    let active = state.0.lock().map_err(|error| error.to_string())?;
+    if let Some(flag) = active.as_ref() {
+        flag.store(true, Ordering::Release);
+    }
+    Ok(())
+}
+
 fn restore_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(MAIN_LABEL) {
         let _ = window.show();
@@ -1008,13 +1362,16 @@ pub fn run() {
             predownload_desktop_update,
             install_predownloaded_update,
             open_trusted_release_url,
-            open_external_action_url
+            open_external_action_url,
+            start_desktop_oidc_login,
+            cancel_desktop_oidc_login
         ])
         .setup(|app| {
             app.manage(Mutex::new(load_state(app.handle())));
             app.manage(Mutex::<ReminderStack>::default());
             app.manage(PendingDesktopUpdate::new(None));
             app.manage(DesktopLocale(AtomicBool::new(false)));
+            app.manage(DesktopOidcState::default());
             build_tray(app.handle())?;
             install_window_handlers(app.handle());
             install_task_reminder_actions(app.handle())?;
@@ -1025,6 +1382,242 @@ pub fn run() {
     #[cfg(windows)]
     drop(startup_lock);
     app.run(|_, _| {});
+}
+
+#[cfg(test)]
+mod desktop_oidc_tests {
+    use super::*;
+    use std::{net::SocketAddr, thread::JoinHandle};
+
+    #[test]
+    fn allows_https_and_the_loopback_http_origins() {
+        for server in [
+            "https://daily.example.com",
+            "https://daily.example.com:8443/path",
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+            "http://[::1]:8000",
+        ] {
+            assert!(desktop_oidc_server_url(server).is_some(), "{server}");
+        }
+    }
+
+    #[test]
+    fn rejects_other_http_hosts_schemes_userinfo_and_fragments() {
+        for server in [
+            "http://daily.example.com",
+            "http://127.0.0.2",
+            "http://localhost.example.com",
+            "http://[::2]:8000",
+            "https://alice:secret@daily.example.com",
+            "https://alice@daily.example.com",
+            "https://@daily.example.com",
+            "https:////@daily.example.com",
+            "https://daily.example.com/#fragment",
+            "https://daily.example.com/#",
+            "https://",
+            "ftp://localhost",
+            "javascript:alert(1)",
+        ] {
+            assert!(desktop_oidc_server_url(server).is_none(), "{server}");
+        }
+    }
+
+    #[test]
+    fn pkce_s256_matches_rfc_7636_appendix_b() {
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        assert_eq!(
+            desktop_oidc_challenge(verifier),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
+
+    #[test]
+    fn nonces_encode_32_random_bytes_without_padding() {
+        let state = desktop_oidc_nonce().unwrap();
+        let verifier = desktop_oidc_nonce().unwrap();
+        for nonce in [&state, &verifier] {
+            assert_eq!(nonce.len(), 43);
+            assert_eq!(URL_SAFE_NO_PAD.decode(nonce).unwrap().len(), 32);
+        }
+        assert_ne!(state, verifier);
+    }
+
+    #[test]
+    fn login_url_uses_server_origin_and_encodes_loopback_pkce_and_invite() {
+        let server =
+            desktop_oidc_server_url("https://daily.example.com:8443/base?previous=1").unwrap();
+        let url = desktop_oidc_login_url(&server, 54321, "state", "challenge", Some("  a&b + c  "))
+            .unwrap();
+        assert_eq!(url.origin(), server.origin());
+        assert_eq!(url.path(), "/api/v1/auth/oidc/login");
+        let query: Vec<_> = url.query_pairs().collect();
+        assert_eq!(
+            query
+                .iter()
+                .map(|(key, value)| (key.as_ref(), value.as_ref()))
+                .collect::<Vec<_>>(),
+            [
+                ("desktop_redirect", "http://127.0.0.1:54321/oidc/callback"),
+                ("desktop_state", "state"),
+                ("desktop_challenge", "challenge"),
+                ("invite", "a&b + c"),
+            ],
+        );
+        for invite in [None, Some("  ")] {
+            let url = desktop_oidc_login_url(&server, 54321, "state", "challenge", invite).unwrap();
+            assert_eq!(url.query_pairs().count(), 3);
+        }
+    }
+
+    type TestCallback = JoinHandle<Result<Option<DesktopOidcResponse>, String>>;
+
+    fn listen(is_zh: bool) -> (SocketAddr, Arc<AtomicBool>, TestCallback) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let flag = cancelled.clone();
+        let handle = thread::spawn(move || {
+            wait_for_desktop_oidc_callback(
+                listener,
+                "test-state",
+                &flag,
+                is_zh,
+                Duration::from_secs(5),
+            )
+        });
+        (address, cancelled, handle)
+    }
+
+    fn request(address: SocketAddr, line: &str) -> String {
+        let mut stream = TcpStream::connect(address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        write!(
+            stream,
+            "{line}\r\nHost: {address}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut result = String::new();
+        stream.read_to_string(&mut result).unwrap();
+        result
+    }
+
+    #[test]
+    fn loopback_returns_code_with_a_noncacheable_browser_confirmation() {
+        let (address, _, handle) = listen(false);
+        let page = request(
+            address,
+            "GET /oidc/callback?oidc_code=exchange-code&desktop_state=test-state HTTP/1.1",
+        );
+        assert!(page.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(page.contains("\r\nContent-Type: text/html; charset=utf-8\r\n"));
+        assert!(page.contains("\r\nCache-Control: no-store\r\n"));
+        assert!(page.contains(
+            "\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\n"
+        ));
+        assert!(page.contains("\r\nConnection: close\r\n"));
+        assert!(page.contains("Sign-in succeeded"));
+        assert!(page.contains("You can close this tab and return to Folven Day."));
+        assert!(!page.contains("exchange-code"));
+        assert_eq!(
+            handle.join().unwrap().unwrap(),
+            Some(DesktopOidcResponse::Code("exchange-code".into()))
+        );
+    }
+
+    #[test]
+    fn loopback_returns_oidc_error_with_a_localized_browser_confirmation() {
+        let (address, _, handle) = listen(true);
+        let page = request(
+            address,
+            "GET /oidc/callback?oidc_error=invite_required&desktop_state=test-state HTTP/1.1",
+        );
+        assert!(page.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(page.contains("<html lang=\"zh-CN\">"));
+        assert!(page.contains("登录失败"));
+        assert!(page.contains("您可以关闭此标签页并返回"));
+        assert!(!page.contains("invite_required"));
+        assert_eq!(
+            handle.join().unwrap().unwrap(),
+            Some(DesktopOidcResponse::Error("invite_required".into()))
+        );
+    }
+
+    #[test]
+    fn loopback_reads_request_headers_split_across_writes() {
+        let (address, _, handle) = listen(false);
+        let mut stream = TcpStream::connect(address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        write!(stream, "GET /oidc/callback?oidc_code=valid&desktop_state=test-state HTTP/1.1\r\nHost: {address}\r\n").unwrap();
+        thread::sleep(Duration::from_millis(60));
+        stream.write_all(b"Connection: close\r\n\r\n").unwrap();
+
+        let mut page = String::new();
+        stream.read_to_string(&mut page).unwrap();
+        assert!(page.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert_eq!(
+            handle.join().unwrap().unwrap(),
+            Some(DesktopOidcResponse::Code("valid".into()))
+        );
+    }
+
+    #[test]
+    fn loopback_ignores_favicon_and_invalid_requests_until_a_valid_callback() {
+        let (address, _, handle) = listen(false);
+        assert!(
+            request(address, "GET /favicon.ico HTTP/1.1").starts_with("HTTP/1.1 404 Not Found\r\n")
+        );
+        for line in [
+            "POST /oidc/callback?oidc_code=one&desktop_state=test-state HTTP/1.1",
+            "GET /wrong?oidc_code=one&desktop_state=test-state HTTP/1.1",
+            "GET /oidc/callback?oidc_code=one&desktop_state=bad--state HTTP/1.1",
+            "GET /oidc/callback?oidc_code=one&desktop_state=test-state&desktop_state=test-state HTTP/1.1",
+            "GET /oidc/callback?oidc_code=one&oidc_error=failed&desktop_state=test-state HTTP/1.1",
+            "GET /oidc/callback?desktop_state=test-state HTTP/1.1",
+        ] {
+            assert!(request(address, line).starts_with("HTTP/1.1 400 Bad Request\r\n"), "{line}");
+        }
+        let response = request(
+            address,
+            "GET /oidc/callback?oidc_code=valid&desktop_state=test-state HTTP/1.1",
+        );
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert_eq!(
+            handle.join().unwrap().unwrap(),
+            Some(DesktopOidcResponse::Code("valid".into()))
+        );
+    }
+
+    #[test]
+    fn loopback_stops_waiting_on_cancellation() {
+        let (address, cancelled, handle) = listen(false);
+        assert!(
+            request(address, "GET /favicon.ico HTTP/1.1").starts_with("HTTP/1.1 404 Not Found\r\n")
+        );
+        cancelled.store(true, Ordering::Release);
+        assert_eq!(handle.join().unwrap().unwrap(), None);
+        assert!(TcpStream::connect(address).is_err());
+    }
+
+    #[test]
+    fn loopback_times_out_without_a_callback() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let timeout = Duration::from_millis(10);
+        let result = wait_for_desktop_oidc_callback(
+            listener,
+            "test-state",
+            &AtomicBool::new(false),
+            false,
+            timeout,
+        );
+        assert_eq!(result.unwrap_err(), "Desktop OIDC login timed out");
+    }
 }
 
 #[cfg(test)]

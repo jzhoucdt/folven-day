@@ -79,6 +79,22 @@ export const getWidgetPinned = (): Promise<boolean | undefined> => invoke<boolea
 export const showMainWindow = (): Promise<void | undefined> => invoke<void>('show_main_window');
 export const setDesktopLocale = (locale: ResolvedLocale): Promise<void | undefined> =>
   invoke<void>('set_desktop_locale', { locale });
+
+export interface DesktopOidcCallback {
+  code?: string | null;
+  error?: string | null;
+  desktopVerifier: string;
+  cancelled: boolean;
+}
+
+export async function startDesktopOidcLogin(serverBaseUrl: string, inviteCode?: string): Promise<DesktopOidcCallback> {
+  const runtime = tauriInternals();
+  if (typeof runtime?.invoke !== 'function') throw new Error('Tauri IPC is unavailable');
+  return runtime.invoke<DesktopOidcCallback>('start_desktop_oidc_login', { serverBaseUrl, inviteCode });
+}
+
+export const cancelDesktopOidcLogin = (): Promise<void | undefined> => invoke<void>('cancel_desktop_oidc_login');
+
 export interface DesktopUpdateMeta {
   version: string;
   notes: string;

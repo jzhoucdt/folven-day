@@ -64,6 +64,12 @@ describe('network response boundary validators', () => {
     expect(() => validateHealthResponse([])).toThrow(NetworkGuardError);
   });
 
+  it('preserves valid OIDC config and drops fields with unexpected types', () => {
+    const oidcConfig = { auth_mode: 'oidc', local_login_enabled: false, oidc: { enabled: true, display_name: 'Folven ID' } };
+    expect(validateAuthConfigResponse(oidcConfig)).toEqual(oidcConfig);
+    expect(validateAuthConfigResponse({ auth_mode: 'password', local_login_enabled: 'false', oidc: [] })).toEqual({ auth_mode: 'password' });
+  });
+
   it('requires sync arrays and validates optional cursors and flags safely', () => {
     expect(validateSyncPullResponse({ changes: [], last_seq: 3, has_more: false })).toMatchObject({ changes: [], lastSeq: 3, hasMore: false });
     expect(validateSyncPullResponse({ changes: [], latest_seq: 5 })).toMatchObject({ changes: [], lastSeq: 5 });
