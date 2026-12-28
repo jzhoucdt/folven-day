@@ -3,13 +3,14 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, ConfigDict
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import as_utc
 from app.db.models import SystemAnnouncement
 from app.db.session import get_session
+from app.schemas.common import ApiResponseModel
 
 router = APIRouter(prefix="/announcements", tags=["announcements"])
 
@@ -17,7 +18,7 @@ AnnouncementLevel = Literal["info", "warning", "maintenance"]
 UtcTimestamp = Annotated[datetime, AfterValidator(as_utc)]
 
 
-class AnnouncementResponse(BaseModel):
+class AnnouncementResponse(ApiResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID

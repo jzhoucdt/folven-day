@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useI18n, type MessageKey } from '../../i18n';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
 import { cancelDesktopOidcLogin, isTauri, startDesktopOidcLogin } from '../../native/tauriBridge';
@@ -95,7 +95,7 @@ export function OidcSignIn({
   const name = provider.display_name;
   const label = t('auth.oidcSignIn', { display_name: name === 'Folven ID' ? t('suite.idName') : name });
   const className = variant === 'primary' ? primary : secondary;
-  let action;
+  let action: ReactNode;
   if (isTauri()) {
     action = <button type="button" className={className} disabled={disabled || pending} aria-disabled={disabled || pending || undefined}
       onClick={() => void signInOnDesktop()}>

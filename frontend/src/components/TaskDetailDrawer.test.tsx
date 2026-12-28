@@ -45,6 +45,7 @@ describe('docked task detail panel', () => {
   const titleValue = () => container.querySelector<HTMLTextAreaElement>('textarea')?.value;
 
   beforeEach(() => {
+    vi.useFakeTimers();
     environment.IS_REACT_ACT_ENVIRONMENT = true;
     onClose = vi.fn();
     onUpdateTask.mockClear();
@@ -55,6 +56,8 @@ describe('docked task detail panel', () => {
 
   afterEach(async () => {
     await act(async () => root.unmount());
+    await act(async () => { await vi.runAllTimersAsync(); });
+    vi.useRealTimers();
     container.remove();
     delete environment.IS_REACT_ACT_ENVIRONMENT;
   });
@@ -182,7 +185,7 @@ describe('docked task detail panel', () => {
     await render(null);
     expect(aside()).not.toBeNull();
     expect(titleValue()).toBe('任务 A');
-    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
     expect(aside()).toBeNull();
     expect(container.querySelector('.task-workspace')?.classList.contains('task-workspace-docked')).toBe(false);
   });
@@ -190,7 +193,7 @@ describe('docked task detail panel', () => {
   it('reopens the column with the newly selected task after it collapsed', async () => {
     await render(makeTask('a', '任务 A'));
     await render(null);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
     expect(aside()).toBeNull();
     await render(makeTask('b', '任务 B'));
     expect(aside()).not.toBeNull();
