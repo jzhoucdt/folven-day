@@ -19,6 +19,7 @@ import { isScheduledOn } from './features/habits/habitSchedule';
 import { TaskDetailDrawer } from './components/TaskDetailDrawer';
 import { TaskWorkspaceLayout, useTaskWorkspaceViewport } from './components/TaskWorkspaceLayout';
 import { TasksView } from './components/TasksView';
+import { UndoSnackbar, type UndoSnackbarNotice } from './components/UndoSnackbar';
 import { FormField } from './components/ui/FormField';
 import { IconButton } from './components/ui/IconButton';
 import { hasRevocationNotice, subscribeRevocationNotice } from './sessionLifecycle';
@@ -50,7 +51,7 @@ import { DesktopUpdatePill } from './components/DesktopUpdatePill';
 import { LiveAnnouncer, announce } from './components/LiveAnnouncer';
 import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useFlipList } from './lib/useFlipList';
-import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
+import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, restoreEntity, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
@@ -533,12 +534,24 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     if (activeTab === 'filters') window.location.hash = '/tasks';
   };
 
+  const [deleteUndo, setDeleteUndo] = useState<UndoSnackbarNotice | null>(null);
+  const showDeleteUndo = useCallback((label: string, undo: () => Promise<void>) => {
+    setDeleteUndo({ id: crypto.randomUUID(), label, undo });
+  }, []);
+
   const taskDetail = (isTaskWorkspace || activeTab === 'calendar') && (
     <TaskDetailDrawer task={selectedTask} onClose={() => setSelectedTaskId(null)}
       customLists={customLists} onUpdateTask={data.updateTask} availableTags={tagItems} onUpsertTag={data.upsertTag}
       schedule={selectedRecord ? taskRange(selectedRecord, true) : undefined}
       blockSchedule={selectedRecord ? taskRange(selectedRecord) : undefined}
-      onDeleteTask={async (id) => { await deleteEntity('task', id); }}
+      onDeleteTask={async (id) => {
+        await deleteEntity('task', id);
+        showDeleteUndo(t('tasks.taskDeleted'), async () => { await restoreEntity('task', id); });
+      }}
+      onDeleteSubtask={async (taskId, subtaskId) => {
+        const undo = await data.deleteSubtask(taskId, subtaskId);
+        if (undo) showDeleteUndo(t('tasks.subtaskDeleted'), undo);
+      }}
       onStartFocusWithTask={startFocus} onUploadAttachments={data.uploadAttachments} onOpenAttachment={data.openAttachment}
       onRemoveAttachment={async (_taskId, id) => { await deleteEntity('attachment', id); }}
       presentation={isTaskWorkspace ? taskViewport : 'mobile'} />
@@ -569,7 +582,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       </LazyViewBoundary>}
       {activeTab === 'focus' && <LazyViewBoundary resetKey={activeTab} onRetry={ProductionFocusView.reset}>
         <ProductionFocusView controller={focus} tasks={liveTasks} habits={habits} initialTaskId={focusTaskId}
-          defaultPomodoroMinutes={preferences.defaultPomodoroMin} isMobile={isMobile} />
+          defaultPomodoroMinutes={preferences.defaultPomodoroMin} isMobile={isMobile}
+          onSessionDeleted={(undo) => showDeleteUndo(t('views.focus.sessionDeleted'), undo)} />
       </LazyViewBoundary>}
       {activeTab === 'habits' && <LazyViewBoundary resetKey={activeTab} onRetry={HabitsView.reset}>
         <HabitsView habits={data.allHabits} days={data.habitDays} checkins={data.checkins} now={now}
@@ -1190,6 +1204,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           </div>
         </div>}
       </HalfSheet>
+      <UndoSnackbar notice={deleteUndo} onDismiss={() => setDeleteUndo(null)} onError={report} />
       {data.notice && <div role="alert" className="fixed z-[75] top-3 right-4 max-w-[calc(100%-2rem)] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3 py-2 text-xs text-[color:var(--priority-high)] shadow-sm flex items-center gap-2">
         <span className="min-w-0 break-words line-clamp-2">{data.notice}</span><button type="button" aria-label={t('app.notice.dismiss')} className="shrink-0" onClick={() => data.setNotice('')}><X className="w-4 h-4" /></button>
       </div>}

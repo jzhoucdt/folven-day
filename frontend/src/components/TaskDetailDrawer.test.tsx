@@ -256,4 +256,99 @@ describe('docked task detail panel', () => {
     expect(headings.map((el) => el.tagName)).toEqual(['H2', 'H3', 'H3', 'H3']);
     expect(headings[0]?.textContent).toBe('任务详情');
   });
+
+  it('places Delete task inside the More actions overflow menu away from Close and closes menu on Escape without closing drawer', async () => {
+    const onDeleteTask = vi.fn();
+    await act(async () => root.render(
+      <TaskWorkspaceLayout viewport="docked" selectedTaskId="a" detail={
+        <TaskDetailDrawer task={makeTask('a', '任务 A')} presentation="docked" onClose={onClose}
+          onUpdateTask={onUpdateTask} onDeleteTask={onDeleteTask} />
+      }>
+        <div />
+      </TaskWorkspaceLayout>,
+    ));
+
+    expect(container.querySelector('button[aria-label="删除任务"]')).toBeNull();
+    const moreBtn = container.querySelector<HTMLButtonElement>('button[aria-label="更多操作"]');
+    expect(moreBtn).not.toBeNull();
+    expect(moreBtn?.getAttribute('aria-haspopup')).toBe('menu');
+
+    await act(async () => { moreBtn?.click(); });
+    const deleteItem = container.querySelector<HTMLButtonElement>('[role="menuitem"]');
+    expect(deleteItem?.textContent).toContain('删除任务');
+
+    await act(async () => {
+      deleteItem?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => { moreBtn?.click(); });
+    const deleteMenuItem = container.querySelector<HTMLButtonElement>('[role="menuitem"]');
+    await act(async () => { deleteMenuItem?.click(); });
+    expect(onDeleteTask).toHaveBeenCalledWith('a');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps subtask delete button visible and invokes onDeleteSubtask', async () => {
+    const onDeleteSubtask = vi.fn();
+    const task = {
+      ...makeTask('a', '任务 A'),
+      subtasks: [
+        { id: 'sub-1', title: 'First step', completed: false },
+        { id: 'sub-2', title: 'Second step', completed: false },
+      ],
+    };
+    await act(async () => root.render(
+      <TaskWorkspaceLayout viewport="docked" selectedTaskId="a" detail={
+        <TaskDetailDrawer task={task} presentation="docked" onClose={onClose}
+          onUpdateTask={onUpdateTask} onDeleteTask={vi.fn()} onDeleteSubtask={onDeleteSubtask} />
+      }>
+        <div />
+      </TaskWorkspaceLayout>,
+    ));
+
+    const deleteButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-label="删除子任务"]'));
+    expect(deleteButtons).toHaveLength(2);
+    expect(deleteButtons[0]?.classList.contains('opacity-0')).toBe(false);
+
+    await act(async () => { deleteButtons[0]?.click(); });
+    expect(onDeleteSubtask).toHaveBeenCalledWith('a', 'sub-1');
+  });
+
+  it('requires inline two-step confirmation before permanently removing an attachment', async () => {
+    const onRemoveAttachment = vi.fn();
+    const task = {
+      ...makeTask('a', '任务 A'),
+      attachments: [
+        { id: 'att-1', name: 'spec.pdf', type: 'pdf' as const, size: '24 KB' },
+      ],
+    };
+    await act(async () => root.render(
+      <TaskWorkspaceLayout viewport="docked" selectedTaskId="a" detail={
+        <TaskDetailDrawer task={task} presentation="docked" onClose={onClose}
+          onUpdateTask={onUpdateTask} onDeleteTask={vi.fn()} onRemoveAttachment={onRemoveAttachment} />
+      }>
+        <div />
+      </TaskWorkspaceLayout>,
+    ));
+
+    const deleteFileBtn = container.querySelector<HTMLButtonElement>('button[aria-label="删除 spec.pdf"]');
+    expect(deleteFileBtn).not.toBeNull();
+    await act(async () => { deleteFileBtn?.click(); });
+    expect(onRemoveAttachment).not.toHaveBeenCalled();
+
+    const cancelBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '取消');
+    expect(cancelBtn).toBeTruthy();
+    await act(async () => { cancelBtn?.click(); });
+    expect(onRemoveAttachment).not.toHaveBeenCalled();
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="删除 spec.pdf"]')?.click();
+    });
+    const confirmBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '确认删除');
+    expect(confirmBtn).toBeTruthy();
+    await act(async () => { confirmBtn?.click(); });
+    expect(onRemoveAttachment).toHaveBeenCalledWith('a', 'att-1');
+  });
 });

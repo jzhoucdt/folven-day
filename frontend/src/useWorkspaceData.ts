@@ -48,6 +48,14 @@ export function useWorkspaceData(now: Date) {
   function deleteEntity<T extends SyncEntityType>(entityType: T, entityId: string) {
     return sync.enqueueMutation({ entityType, entityId, op: 'delete' });
   }
+  function restoreEntity<T extends SyncEntityType>(entityType: T, entityId: string, patch: Partial<SyncEntities[T]> = {}) {
+    return sync.enqueueMutation({
+      entityType,
+      entityId,
+      op: 'upsert',
+      payload: { ...patch, userId, restore: true } as Partial<SyncEntities[T]> & { restore?: true },
+    });
+  }
   const { entities: taskEntities, ready: tasksReady } = useTaskEntities();
   const projectEntities = useEntities('project');
   const tags = useEntities('tag');
@@ -201,6 +209,20 @@ export function useWorkspaceData(now: Date) {
         }
       }
     }
+  }
+
+  async function deleteSubtask(taskId: string, subtaskId: string): Promise<(() => Promise<void>) | null> {
+    const target = await database.subtasks.get(subtaskId);
+    if (!target || target.taskId !== taskId || target.userId !== userId || target.deletedAt) return null;
+    await deleteEntity('subtask', subtaskId);
+    return async () => {
+      await restoreEntity('subtask', subtaskId, {
+        taskId: target.taskId,
+        title: target.title,
+        isCompleted: target.isCompleted,
+        sortOrder: target.sortOrder,
+      });
+    };
   }
 
   async function rescheduleTasks(ids: string[]) {
@@ -374,6 +396,6 @@ export function useWorkspaceData(now: Date) {
 
   return {
     records, projects, tags, tasks, tasksReady, customLists, tagColors, filters, habits, allHabits, habitDays, checkins, notice, setNotice, report,
-    addTask, upsertTag, deleteTag, upsertProject, deleteProject, reorderProjects, toggleTask, abandonTask, reopenTask, updateTask, rescheduleTasks, uploadAttachments, openAttachment, toggleHabit, addHabit, toggleHabitDate, saveHabit, setHabitArchived, removeHabit,
+    addTask, upsertTag, deleteTag, upsertProject, deleteProject, reorderProjects, toggleTask, abandonTask, reopenTask, updateTask, deleteSubtask, rescheduleTasks, uploadAttachments, openAttachment, toggleHabit, addHabit, toggleHabitDate, saveHabit, setHabitArchived, removeHabit,
   };
 }
