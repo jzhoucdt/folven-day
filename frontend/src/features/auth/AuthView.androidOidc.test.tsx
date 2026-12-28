@@ -122,14 +122,17 @@ describe('Android OIDC sign-in', () => {
   });
 
   it('treats browser resume without a callback as cancellation after the grace period', async () => {
-    vi.useFakeTimers();
     render(<OidcSignIn server="https://daily.example.test" disabled={false} discoveredProvider={provider} />);
     fireEvent.click(screen.getByRole('button', { name: /Folven ID/ }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    await act(async () => { listeners.get('browserResumed')?.(); await vi.advanceTimersByTimeAsync(600); });
-    expect(localStorage.getItem(storageKey)).toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
-    vi.useRealTimers();
+    await vi.waitFor(() => expect(startAuth).toHaveBeenCalledOnce());
+    vi.useFakeTimers();
+    try {
+      await act(async () => { listeners.get('browserResumed')?.(); await vi.advanceTimersByTimeAsync(600); });
+      expect(localStorage.getItem(storageKey)).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('recovers a cold-start callback with the persisted PKCE verifier', async () => {
