@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Task } from '../types';
+import type { TaskAttachmentUpload } from '../storage/db';
 import { emptyTaskRange } from '../features/tasks/taskTiming';
 import { END_REMINDER, PERSISTENT_REMINDER } from '../features/tasks/reminderMeta';
 import type { DateTimeRangeValue } from './DateTimeRangeSheet';
@@ -255,5 +256,183 @@ describe('docked task detail panel', () => {
     const headings = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6'));
     expect(headings.map((el) => el.tagName)).toEqual(['H2', 'H3', 'H3', 'H3']);
     expect(headings[0]?.textContent).toBe('任务详情');
+  });
+
+  it('renders local-only attachments with preview, click-to-open, remove, and object URL cleanup', async () => {
+    useI18nStore.getState().setLanguage('en-US');
+    const createdUrls: string[] = [];
+    const revokedUrls: string[] = [];
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      const next = `blob:local-${createdUrls.length + 1}`;
+      createdUrls.push(next);
+      return next;
+    });
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url: string) => {
+      revokedUrls.push(url);
+    });
+    const onRemoveAttachmentUpload = vi.fn(async () => undefined);
+    const pdfUpload: TaskAttachmentUpload = {
+      id: 'local-pdf',
+      userId: 'local-user',
+      taskId: 'a',
+      file: new Blob(['pdf-content'], { type: 'application/pdf' }),
+      filename: 'Q4-architecture-review.pdf',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const imgUpload: TaskAttachmentUpload = {
+      id: 'local-img',
+      userId: 'local-user',
+      taskId: 'a',
+      file: new Blob(['png-bytes'], { type: 'image/png' }),
+      filename: 'diagram.png',
+      createdAt: '2026-01-01T00:00:01Z',
+    };
+
+    const renderWithUploads = async (uploads: TaskAttachmentUpload[]) => {
+      await act(async () => root.render(
+        <TaskWorkspaceLayout viewport="docked" selectedTaskId="a" detail={
+          <TaskDetailDrawer
+            task={makeTask('a', 'Task A')}
+            presentation="docked"
+            onClose={onClose}
+            onUpdateTask={onUpdateTask}
+            onDeleteTask={() => {}}
+            syncMode="local"
+            pendingUploads={uploads}
+            onRemoveAttachmentUpload={onRemoveAttachmentUpload}
+          />
+        }>
+          <div />
+        </TaskWorkspaceLayout>,
+      ));
+    };
+
+    await renderWithUploads([pdfUpload, imgUpload]);
+
+    expect(container.textContent).not.toContain('No images or documents attached');
+    expect(container.textContent).toContain('Q4-architecture-review.pdf');
+    expect(container.textContent).toContain('Saved on this device');
+    expect(container.querySelector('img[alt="diagram.png"]')?.getAttribute('src')).toBe('blob:local-1');
+
+    // Removing an image upload revokes its object URL immediately.
+    const removeImgBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Delete diagram.png"]');
+    expect(removeImgBtn).toBeTruthy();
+    await act(async () => { removeImgBtn!.click(); });
+    expect(onRemoveAttachmentUpload).toHaveBeenCalledWith('local-img');
+
+    await renderWithUploads([pdfUpload]);
+    expect(revokedUrls).toContain('blob:local-1');
+
+    // Clicking a local PDF creates a download URL, and unmounting revokes it.
+    const pdfBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Q4-architecture-review.pdf');
+    expect(pdfBtn).toBeTruthy();
+    await act(async () => { pdfBtn!.click(); });
+    expect(createSpy).toHaveBeenCalledTimes(2);
+
+    await act(async () => root.unmount());
+    expect(revokeSpy).toHaveBeenCalledWith('blob:local-2');
+    root = createRoot(container);
+  });
+
+  it('shows waiting, uploading, and failed attachment states with inline banner and Retry/Remove actions', async () => {
+    useI18nStore.getState().setLanguage('en-US');
+    const onRetryAttachmentUpload = vi.fn(async () => undefined);
+    const onRemoveAttachmentUpload = vi.fn(async () => undefined);
+    const uploads: TaskAttachmentUpload[] = [
+      {
+        id: 'u-wait',
+        userId: 'user-1',
+        taskId: 'a',
+        file: new Blob(['wait'], { type: 'application/pdf' }),
+        filename: 'brief.pdf',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+      {
+        id: 'u-active',
+        userId: 'user-1',
+        taskId: 'a',
+        file: new Blob(['uploading'], { type: 'application/octet-stream' }),
+        filename: 'slides.pptx',
+        createdAt: '2026-01-01T00:00:01Z',
+      },
+      {
+        id: 'u-failed',
+        userId: 'user-1',
+        taskId: 'a',
+        file: new Blob(['video'], { type: 'video/mp4' }),
+        filename: 'demo-walkthrough.mp4',
+        createdAt: '2026-01-01T00:00:02Z',
+        error: 'File exceeds the upload size limit',
+      },
+    ];
+
+    await act(async () => root.render(
+      <TaskWorkspaceLayout viewport="docked" selectedTaskId="a" detail={
+        <TaskDetailDrawer
+          task={makeTask('a', 'Task A')}
+          presentation="docked"
+          onClose={onClose}
+          onUpdateTask={onUpdateTask}
+          onDeleteTask={() => {}}
+          syncMode="cloud"
+          pendingUploads={uploads}
+          uploadingAttachmentIds={new Set(['u-active'])}
+          onRetryAttachmentUpload={onRetryAttachmentUpload}
+          onRemoveAttachmentUpload={onRemoveAttachmentUpload}
+        />
+      }>
+        <div />
+      </TaskWorkspaceLayout>,
+    ));
+
+    expect(container.textContent).toContain('Waiting to sync');
+    expect(container.textContent).toContain('Uploading');
+    expect(container.textContent).toContain('File exceeds the upload size limit');
+    expect(container.textContent).toContain('1 attachment couldn’t upload');
+
+    const retryBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Retry');
+    const removeBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Remove');
+    expect(retryBtn).toBeTruthy();
+    expect(removeBtn).toBeTruthy();
+
+    await act(async () => { retryBtn!.click(); });
+    expect(onRetryAttachmentUpload).toHaveBeenCalledWith('u-failed');
+
+    await act(async () => { removeBtn!.click(); });
+    expect(onRemoveAttachmentUpload).toHaveBeenCalledWith('u-failed');
+  });
+
+  it('displays inline quota error when adding an attachment fails due to storage quota', async () => {
+    useI18nStore.getState().setLanguage('en-US');
+    const onUploadAttachments = vi.fn(async () => {
+      throw new Error('Not enough local storage space to save this file.');
+    });
+
+    await act(async () => root.render(
+      <TaskWorkspaceLayout viewport="docked" selectedTaskId="a" detail={
+        <TaskDetailDrawer
+          task={makeTask('a', 'Task A')}
+          presentation="docked"
+          onClose={onClose}
+          onUpdateTask={onUpdateTask}
+          onDeleteTask={() => {}}
+          onUploadAttachments={onUploadAttachments}
+        />
+      }>
+        <div />
+      </TaskWorkspaceLayout>,
+    ));
+
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(input).toBeTruthy();
+    const file = new File(['huge'], 'huge.bin', { type: 'application/octet-stream' });
+    Object.defineProperty(input!, 'files', { value: [file], configurable: true });
+    await act(async () => {
+      input!.dispatchEvent(new Event('change', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect(onUploadAttachments).toHaveBeenCalledWith('a', [file]);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Not enough local storage space');
   });
 });

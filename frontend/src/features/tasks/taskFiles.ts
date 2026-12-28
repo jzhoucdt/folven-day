@@ -33,6 +33,61 @@ export interface AttachmentUploader {
   error?: string;
 }
 
+const activeUploadIds = new Set<string>();
+let activeUploadSnapshot: ReadonlySet<string> = new Set();
+const activeUploadListeners = new Set<() => void>();
+const uploadTriggers = new Set<() => void>();
+
+function notifyActiveUploads(): void {
+  activeUploadSnapshot = new Set(activeUploadIds);
+  for (const listener of activeUploadListeners) listener();
+}
+
+function setUploadActive(id: string, isActive: boolean): void {
+  const changed = isActive ? !activeUploadIds.has(id) : activeUploadIds.has(id);
+  if (!changed) return;
+  if (isActive) activeUploadIds.add(id);
+  else activeUploadIds.delete(id);
+  notifyActiveUploads();
+}
+
+export function subscribeActiveAttachmentUploads(listener: () => void): () => void {
+  activeUploadListeners.add(listener);
+  return () => { activeUploadListeners.delete(listener); };
+}
+
+export function getActiveAttachmentUploadIds(): ReadonlySet<string> {
+  return activeUploadSnapshot;
+}
+
+export function triggerTaskAttachmentUploads(): void {
+  for (const trigger of uploadTriggers) trigger();
+}
+
+export async function retryTaskAttachmentUpload(db: Pick<DailyOSDB, 'taskAttachmentUploads'>, uploadId: string): Promise<void> {
+  await db.taskAttachmentUploads.update(uploadId, { error: undefined });
+  triggerTaskAttachmentUploads();
+}
+
+export async function removeTaskAttachmentUpload(db: Pick<DailyOSDB, 'taskAttachmentUploads'>, uploadId: string): Promise<void> {
+  await db.taskAttachmentUploads.delete(uploadId);
+}
+
+export function formatAttachmentSize(sizeBytes: number): string {
+  if (sizeBytes < 1024) return `${sizeBytes} B`;
+  if (sizeBytes < 1024 * 1024) return `${Math.round(sizeBytes / 1024)} KB`;
+  const mb = sizeBytes / (1024 * 1024);
+  return `${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} MB`;
+}
+
+export function attachmentKind(filename: string, mimeType: string): 'image' | 'pdf' | 'doc' {
+  const mime = mimeType.toLowerCase();
+  const ext = filename.toLowerCase().split('.').pop() ?? '';
+  if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'].includes(ext)) return 'image';
+  if (mime === 'application/pdf' || ext === 'pdf') return 'pdf';
+  return 'doc';
+}
+
 async function computeSha256Hex(file: Blob): Promise<string | undefined> {
   if (typeof globalThis.crypto?.subtle?.digest !== 'function' || typeof file.arrayBuffer !== 'function') {
     return undefined;
@@ -118,20 +173,35 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
   if (typeof api.getAccessToken !== 'function' || !api.getAccessToken()) return () => {};
   const workspace = api.getWorkspaceKey();
   let active = false;
+  let pendingTrigger = false;
   let stopped = false;
+  const ownedActiveIds = new Set<string>();
+  const clearOwnedActive = () => {
+    for (const id of ownedActiveIds) setUploadActive(id, false);
+    ownedActiveIds.clear();
+  };
   const pump = async () => {
-    if (active || stopped || (!isDemoMode() && !navigator.onLine)) return;
+    if (stopped || (!isDemoMode() && !navigator.onLine)) return;
+    if (active) {
+      pendingTrigger = true;
+      return;
+    }
     active = true;
+    pendingTrigger = false;
     try {
       const entries = await db.taskAttachmentUploads.where('userId').equals(userId).sortBy('createdAt');
       for (const entry of entries) {
         if (stopped || (!isDemoMode() && !navigator.onLine)) break;
+        if (entry.error) continue;
         const task = await db.tasks.get(entry.taskId);
         if (!task || task.userId !== userId || task.deletedAt) {
           await db.taskAttachmentUploads.delete(entry.id);
           continue;
         }
-        if (!task.version || stopped || workspace !== api.getWorkspaceKey()) break;
+        if (stopped || workspace !== api.getWorkspaceKey()) break;
+        if (!task.version) continue;
+        ownedActiveIds.add(entry.id);
+        setUploadActive(entry.id, true);
         try {
           let uploaded = entry.uploaded;
           if (!uploaded) {
@@ -153,31 +223,46 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
             ? formatUserError(error.status, error.body)
             : error instanceof Error ? error.message : t('tasks.uploadFailed');
           await db.taskAttachmentUploads.update(entry.id, { error: message });
-          if (error instanceof ApiError && [402, 403, 413, 426].includes(error.status)) {
+          if (error instanceof ApiError && error.status === 413) {
+            continue;
+          }
+          if (error instanceof ApiError && [402, 403, 426].includes(error.status)) {
             stopped = true;
+            uploadTriggers.delete(retry);
             globalThis.removeEventListener('online', retry);
             globalThis.clearInterval(interval);
-            if ([402, 403, 426].includes(error.status) && !isExplicitRevocation(error.status, error.body) &&
+            if (!isExplicitRevocation(error.status, error.body) &&
               typeof sync.reportHttpRestriction === 'function') {
               sync.reportHttpRestriction(error);
             }
           }
           break;
+        } finally {
+          ownedActiveIds.delete(entry.id);
+          setUploadActive(entry.id, false);
         }
       }
     } catch {
       // A missing account database during sign-out is cleaned up on the next launch.
     } finally {
       active = false;
+      if (pendingTrigger && !stopped) {
+        pendingTrigger = false;
+        void pump();
+      }
     }
   };
   const retry = () => { void pump(); };
+  uploadTriggers.add(retry);
   globalThis.addEventListener('online', retry);
   const interval = globalThis.setInterval(retry, 15_000);
   retry();
   return () => {
     stopped = true;
+    pendingTrigger = false;
+    uploadTriggers.delete(retry);
     globalThis.removeEventListener('online', retry);
     globalThis.clearInterval(interval);
+    clearOwnedActive();
   };
 }
