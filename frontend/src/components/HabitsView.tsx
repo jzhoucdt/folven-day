@@ -4,6 +4,7 @@ import type { Habit } from '../types';
 import type { HabitCheckin } from '../types/domain';
 import { HalfSheet } from './HalfSheet';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
+import { subscribeMediaQuery } from '../lib/domCompat';
 import { HabitFormDialog, type HabitFormInput } from '../features/habits/HabitFormDialog';
 import { HabitListPane, type HabitTab } from '../features/habits/HabitListPane';
 import { HabitDetailPane } from '../features/habits/HabitDetailPane';
@@ -22,11 +23,7 @@ interface HabitsViewProps {
 }
 
 const desktopQuery = '(min-width: 1024px)';
-const subscribeDesktop = (listener: () => void) => {
-  const media = window.matchMedia?.(desktopQuery);
-  media?.addEventListener('change', listener);
-  return () => media?.removeEventListener('change', listener);
-};
+const subscribeDesktop = (listener: () => void) => subscribeMediaQuery(window.matchMedia?.(desktopQuery), listener);
 const getDesktop = () => window.matchMedia?.(desktopQuery).matches ?? false;
 
 type FormState = { habit?: Habit } | null;

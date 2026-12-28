@@ -410,7 +410,7 @@ describe('SyncEngine', () => {
     unsubscribe();
   });
 
-  it('resets the cursor and pulls after a failed initial push without navigator', async () => {
+  it('resumes from the saved cursor and pulls after a failed initial push without navigator', async () => {
     vi.stubGlobal('navigator', undefined);
     await db.syncMeta.put({ id: 'sync', lastSeq: 82 });
     const clientMutationId = 'login-mutation';
@@ -434,18 +434,18 @@ describe('SyncEngine', () => {
     engine.start();
     await pullStarted.promise;
     expect(fetcher).toHaveBeenCalledTimes(2);
-    pullResponse.resolve(Response.json({ lastSeq: 7, changes: [] }));
-    await vi.waitFor(async () => expect(await db.syncMeta.get('sync')).toEqual({ id: 'sync', lastSeq: 7 }));
+    pullResponse.resolve(Response.json({ lastSeq: 89, changes: [] }));
+    await vi.waitFor(async () => expect(await db.syncMeta.get('sync')).toEqual({ id: 'sync', lastSeq: 89 }));
     engine.stop();
 
     expect(fetcher.mock.calls.map(([input]) => String(input))).toEqual([
       `${baseUrl}/api/v1/sync/push`,
-      `${baseUrl}/api/v1/sync/pull?since_seq=0`,
+      `${baseUrl}/api/v1/sync/pull?since_seq=82`,
     ]);
     expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({
       mutations: [{ client_mutation_id: clientMutationId }],
     });
-    expect(await db.syncMeta.get('sync')).toEqual({ id: 'sync', lastSeq: 7 });
+    expect(await db.syncMeta.get('sync')).toEqual({ id: 'sync', lastSeq: 89 });
   });
 
   it('clears periodic and lifecycle sync work when stopped', () => {
@@ -606,6 +606,135 @@ describe('SyncEngine', () => {
       `${baseUrl}/api/v1/sync/pull?since_seq=100`,
       `${baseUrl}/api/v1/sync/snapshot`,
     ]);
+  });
+
+  it('batches pull commits with one bulkGet and one bulkPut per touched table and narrows the rw transaction', async () => {
+    const tags = Array.from({ length: 5 }, (_unused, index) => ({
+      ...tagRecord(`batch-tag-${index}`),
+      name: `Tag ${index}`,
+      version: index + 1,
+    }));
+    const tagGetSpy = vi.spyOn(db.tags, 'get');
+    const tagPutSpy = vi.spyOn(db.tags, 'put');
+    const tagBulkGetSpy = vi.spyOn(db.tags, 'bulkGet');
+    const tagBulkPutSpy = vi.spyOn(db.tags, 'bulkPut');
+    const taskBulkGetSpy = vi.spyOn(db.tasks, 'bulkGet');
+    const taskBulkPutSpy = vi.spyOn(db.tasks, 'bulkPut');
+    const transactionSpy = vi.spyOn(db, 'transaction');
+
+    fetcher.mockResolvedValueOnce(Response.json({
+      lastSeq: 25,
+      changes: tags.map((tag) => ({ entityType: 'tag', entityId: tag.id, op: 'upsert', payload: tag })),
+    }));
+
+    await engine.pullDelta();
+
+    expect(tagGetSpy).not.toHaveBeenCalled();
+    expect(tagPutSpy).not.toHaveBeenCalled();
+    expect(tagBulkGetSpy).toHaveBeenCalledTimes(1);
+    expect(tagBulkGetSpy).toHaveBeenCalledWith(tags.map((tag) => tag.id));
+    expect(tagBulkPutSpy).toHaveBeenCalledTimes(1);
+    expect(tagBulkPutSpy).toHaveBeenCalledWith(tags);
+    expect(taskBulkGetSpy).not.toHaveBeenCalled();
+    expect(taskBulkPutSpy).not.toHaveBeenCalled();
+    expect(transactionSpy).toHaveBeenCalledWith('rw', [db.syncMeta, db.outbox, db.tags], expect.any(Function));
+    expect(await db.tags.bulkGet(tags.map((tag) => tag.id))).toEqual(tags);
+    expect(await db.syncMeta.get('sync')).toEqual({ id: 'sync', lastSeq: 25 });
+  });
+
+  it('commits 410 resync_required snapshots via bulkGet and bulkPut with all entity tables locked', async () => {
+    await db.syncMeta.put({ id: 'sync', lastSeq: 50 });
+    const snapshotTags = [tagRecord('snap-1'), tagRecord('snap-2')];
+    const tagGetSpy = vi.spyOn(db.tags, 'get');
+    const tagPutSpy = vi.spyOn(db.tags, 'put');
+    const tagBulkGetSpy = vi.spyOn(db.tags, 'bulkGet');
+    const tagBulkPutSpy = vi.spyOn(db.tags, 'bulkPut');
+    const transactionSpy = vi.spyOn(db, 'transaction');
+
+    fetcher
+      .mockResolvedValueOnce(Response.json({ detail: { code: 'resync_required' } }, { status: 410 }))
+      .mockResolvedValueOnce(Response.json({ latest_seq: 90, entities: { tags: snapshotTags } }));
+
+    await engine.pullDelta();
+
+    expect(tagGetSpy).not.toHaveBeenCalled();
+    expect(tagPutSpy).not.toHaveBeenCalled();
+    expect(tagBulkGetSpy).toHaveBeenCalledTimes(1);
+    expect(tagBulkPutSpy).toHaveBeenCalledTimes(1);
+    expect(transactionSpy).toHaveBeenCalledWith(
+      'rw',
+      [db.syncMeta, db.outbox, ...Object.values(db.entityTables)],
+      expect.any(Function),
+    );
+    expect(await db.tags.bulkGet(['snap-1', 'snap-2'])).toEqual(snapshotTags);
+    expect(await db.syncMeta.get('sync')).toEqual({ id: 'sync', lastSeq: 90 });
+  });
+
+  it('coalesces multiple changes for the same entity in sequence order while preserving version and outbox guards', async () => {
+    await db.tags.put({ ...tagRecord('tag-local-zero'), version: 0, name: 'Local Only' });
+    await db.tags.put({ ...tagRecord('tag-newer-local'), version: 10, name: 'Newer Local' });
+    await db.tags.put({ ...tagRecord('tag-protected'), version: 2, name: 'Protected Local' });
+    await db.outbox.add({
+      clientMutationId: 'protected-mutation',
+      entityType: 'tag',
+      entityId: 'tag-protected',
+      op: 'upsert',
+      baseVersion: 2,
+      payload: { name: 'Protected Local' },
+      createdAt: '2026-11-29T12:00:00Z',
+      status: 'pending',
+      retryCount: 0,
+    });
+
+    const deletedAt = '2026-11-30T08:00:00Z';
+    const protectedV6 = {
+      entityType: 'tag' as const,
+      entityId: 'tag-protected',
+      op: 'upsert' as const,
+      payload: { ...tagRecord('tag-protected'), version: 6, name: 'Remote v6' },
+    };
+    fetcher.mockResolvedValueOnce(Response.json({
+      lastSeq: 40,
+      changes: [
+        // Two upserts with increasing versions -> v4 wins.
+        { entityType: 'tag', entityId: 'tag-multi-upsert', op: 'upsert', payload: { ...tagRecord('tag-multi-upsert'), version: 2, name: 'First' } },
+        { entityType: 'tag', entityId: 'tag-multi-upsert', op: 'upsert', payload: { ...tagRecord('tag-multi-upsert'), version: 4, name: 'Second' } },
+        // Upsert followed by delete for a new entity -> tombstone with fields from upsert.
+        { entityType: 'tag', entityId: 'tag-upsert-delete', op: 'upsert', payload: { ...tagRecord('tag-upsert-delete'), version: 2, name: 'Created Then Deleted' } },
+        { entityType: 'tag', entityId: 'tag-upsert-delete', op: 'delete', version: 3, deletedAt },
+        // Higher version followed by stale older version -> higher version preserved.
+        { entityType: 'tag', entityId: 'tag-out-of-order', op: 'upsert', payload: { ...tagRecord('tag-out-of-order'), version: 5, name: 'Newer' } },
+        { entityType: 'tag', entityId: 'tag-out-of-order', op: 'upsert', payload: { ...tagRecord('tag-out-of-order'), version: 3, name: 'Stale' } },
+        // Delete for missing entity -> ignored.
+        { entityType: 'tag', entityId: 'tag-missing', op: 'delete', version: 2, deletedAt },
+        // Local version 0 -> protected from remote upsert and delete.
+        { entityType: 'tag', entityId: 'tag-local-zero', op: 'upsert', payload: { ...tagRecord('tag-local-zero'), version: 5, name: 'Remote Override' } },
+        { entityType: 'tag', entityId: 'tag-local-zero', op: 'delete', version: 6, deletedAt },
+        // Existing higher local version -> protected from older remote upsert.
+        { entityType: 'tag', entityId: 'tag-newer-local', op: 'upsert', payload: { ...tagRecord('tag-newer-local'), version: 6, name: 'Older Remote' } },
+        // Protected outbox entity with two remote changes -> local untouched, latest remoteChange recorded.
+        { entityType: 'tag', entityId: 'tag-protected', op: 'upsert', payload: { ...tagRecord('tag-protected'), version: 4, name: 'Remote v4' } },
+        protectedV6,
+      ],
+    }));
+
+    const tagBulkGetSpy = vi.spyOn(db.tags, 'bulkGet');
+    const tagBulkPutSpy = vi.spyOn(db.tags, 'bulkPut');
+
+    await engine.pullDelta();
+
+    expect(tagBulkGetSpy).toHaveBeenCalledTimes(1);
+    expect(tagBulkPutSpy).toHaveBeenCalledTimes(1);
+    expect(await db.tags.get('tag-multi-upsert')).toMatchObject({ version: 4, name: 'Second', deletedAt: null });
+    expect(await db.tags.get('tag-upsert-delete')).toMatchObject({ version: 3, name: 'Created Then Deleted', deletedAt });
+    expect(await db.tags.get('tag-out-of-order')).toMatchObject({ version: 5, name: 'Newer' });
+    expect(await db.tags.get('tag-missing')).toBeUndefined();
+    expect(await db.tags.get('tag-local-zero')).toMatchObject({ version: 0, name: 'Local Only', deletedAt: null });
+    expect(await db.tags.get('tag-newer-local')).toMatchObject({ version: 10, name: 'Newer Local' });
+    expect(await db.tags.get('tag-protected')).toMatchObject({ version: 2, name: 'Protected Local' });
+    expect(await db.outbox.where('clientMutationId').equals('protected-mutation').first()).toMatchObject({
+      remoteChange: protectedV6,
+    });
   });
 });
 

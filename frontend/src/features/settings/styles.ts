@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { subscribeMediaQuery } from '../../lib/domCompat';
 
 /** Desktop icon scale. Mobile (<768px) uses useIconScale() so icons follow the ~85% Android scale. */
 export const UI_SCALE = 1.1;
@@ -7,10 +8,9 @@ export const MOBILE_ICON_SCALE = 0.85;
 const mobileQuery = '(max-width: 767px)';
 const isMobileViewport = () => window.matchMedia?.(mobileQuery).matches ?? window.innerWidth < 768;
 function subscribeMobileViewport(callback: () => void) {
-  const query = window.matchMedia?.(mobileQuery);
-  query?.addEventListener?.('change', callback);
+  const unsubscribe = subscribeMediaQuery(window.matchMedia?.(mobileQuery), callback);
   window.addEventListener('resize', callback);
-  return () => { query?.removeEventListener?.('change', callback); window.removeEventListener('resize', callback); };
+  return () => { unsubscribe(); window.removeEventListener('resize', callback); };
 }
 
 /** Reactive icon scale for Settings: 1.1 on desktop, 1.1 x 0.85 on mobile. */

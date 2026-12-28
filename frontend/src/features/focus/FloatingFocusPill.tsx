@@ -31,11 +31,15 @@ export function FloatingFocusPill({ session, onReturn }: { session: FocusSession
       y.set(positioned.current ? Math.min(y.get(), maxY) : maxY);
       positioned.current = true;
     };
-    const observer = new ResizeObserver(resize);
-    observer.observe(frame);
-    observer.observe(button);
     resize();
-    return () => { observer.disconnect(); snap.current?.stop(); };
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(resize);
+      observer.observe(frame);
+      observer.observe(button);
+      return () => { observer.disconnect(); snap.current?.stop(); };
+    }
+    window.addEventListener('resize', resize);
+    return () => { window.removeEventListener('resize', resize); snap.current?.stop(); };
   }, [frame, button, x, y]);
 
   function move(event: PointerEvent<HTMLButtonElement>) {

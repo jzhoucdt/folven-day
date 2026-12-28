@@ -96,6 +96,28 @@ dialog.auth-dialog[open] {
   background: rgba(10, 10, 10, 0.24);
 }
 
+.auth-dialog.compat-dialog-fallback {
+  z-index: 60;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  border-radius: 0;
+  background: rgba(10, 10, 10, 0.24);
+  box-shadow: none;
+}
+
+.auth-dialog.compat-dialog-fallback > .auth-card {
+  width: min(24rem, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  box-shadow: var(--fv-shadow-lg);
+}
+
 .auth-card {
   border: 1px solid #EAEAEA;
   border-radius: var(--fv-r-lg);

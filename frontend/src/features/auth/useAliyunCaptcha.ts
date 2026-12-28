@@ -1,3 +1,4 @@
+import { normalizeAliyunCaptchaResult } from '@folven/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLocale, useI18n } from '../../i18n';
 import { apiClient } from '../../runtime';
@@ -16,8 +17,6 @@ class CaptchaScriptError extends Error {}
 
 declare global {
   interface Window {
-    AliyunCaptchaConfig?: { region: string; prefix: string };
-    initAliyunCaptcha?: (options: Record<string, unknown>) => Promise<unknown> | void;
     destroyCaptcha?: () => void;
   }
 }
@@ -322,7 +321,7 @@ export function useAliyunCaptcha(
         slideStyle: { width: Math.max(220, Math.min(320, window.innerWidth - 48)), height: 40 },
         captchaVerifyCallback: async (captchaVerifyParam: unknown): Promise<CaptchaOutcome> => {
           if (settled || verifying) return failedOutcome;
-          if (typeof captchaVerifyParam !== 'string' || !captchaVerifyParam.trim()) {
+          if (typeof captchaVerifyParam !== 'string' || !normalizeAliyunCaptchaResult(captchaVerifyParam).success) {
             reportFailureOnce();
             return failedOutcome;
           }

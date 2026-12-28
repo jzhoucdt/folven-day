@@ -17,10 +17,10 @@ export const defaultColors: Record<ThemeMode, ThemeColors> = {
     surface: '#FFFFFF',
     text: '#0A0A0A',
     border: '#EAEAEA',
-    priorityHigh: '#E54D42',
-    priorityMedium: '#F59E0B',
-    priorityLow: '#5E8BC7',
-    priorityNone: '#A9ADB6',
+    priorityHigh: '#C83228',
+    priorityMedium: '#A15C07',
+    priorityLow: '#2D64A8',
+    priorityNone: '#6B6F78',
   },
   dark: {
     accent: '#ECEDEF',
@@ -31,8 +31,8 @@ export const defaultColors: Record<ThemeMode, ThemeColors> = {
     border: '#2E2F35',
     priorityHigh: '#F26B61',
     priorityMedium: '#FBBF24',
-    priorityLow: '#6F9BD8',
-    priorityNone: '#5D616C',
+    priorityLow: '#7AA6E3',
+    priorityNone: '#8E93A0',
   },
 };
 

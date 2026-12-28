@@ -1,5 +1,5 @@
 import { t, useI18nStore } from './i18n';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient, db, describeError, syncEngine, useEntities, useTaskEntities, useUserId } from './runtime';
 import { currentDate, logTaskStatusActivity, nextSortOrder, tagLabel, taskDraft } from './features/tasks/taskData';
 import { emptyTaskRange, rescheduleTaskDay, timingPatch } from './features/tasks/taskTiming';
@@ -10,6 +10,31 @@ import type { ProjectPlacement } from './components/ProjectFormDialog';
 import { isDemoMode } from './demo/demoMode';
 import type { Habit, Task } from './types';
 import type { SyncEntities, SyncEntityType, Task as TaskRecord } from './types/domain';
+
+interface SkippedRecord {
+  key: string;
+  kind: 'task' | 'habit';
+  id: string;
+  error: unknown;
+}
+
+function mapRecordsSafely<TInput extends { id?: unknown }, TOutput>(
+  items: TInput[],
+  kind: 'task' | 'habit',
+  transform: (item: TInput) => TOutput,
+  skipped: SkippedRecord[],
+): TOutput[] {
+  const result: TOutput[] = [];
+  for (const [index, item] of items.entries()) {
+    try {
+      result.push(transform(item));
+    } catch (error) {
+      const id = typeof item?.id === 'string' && item.id ? item.id : `index-${index}`;
+      skipped.push({ key: `${kind}:${id}`, kind, id, error });
+    }
+  }
+  return result;
+}
 
 export function useWorkspaceData(now: Date) {
   const userId = useUserId();
@@ -33,6 +58,7 @@ export function useWorkspaceData(now: Date) {
   const habitEntities = useEntities('habit');
   const checkins = useEntities('habitCheckin');
   const [notice, setNotice] = useState('');
+  const skippedRecords: SkippedRecord[] = [];
 
   const records = useMemo(() => [...taskEntities].sort((a, b) => a.sortOrder - b.sortOrder), [taskEntities]);
   const projects = useMemo(() => [...projectEntities].sort((a, b) => a.sortOrder - b.sortOrder), [projectEntities]);
@@ -45,15 +71,27 @@ export function useWorkspaceData(now: Date) {
 
   const allHabits = useMemo(() => {
     const index = createHabitViewIndex(checkins, habitDays);
-    return allHabitRecords.map((habit) => habitView(habit, checkins, habitDays, index));
+    return mapRecordsSafely(allHabitRecords, 'habit', (habit) => habitView(habit, checkins, habitDays, index), skippedRecords);
   }, [allHabitRecords, checkins, habitDays, locale]);
 
   const habits = useMemo(() => allHabits.filter((habit) => !habit.archived), [allHabits]);
 
   const tasks = useMemo(() => {
     const index = createTaskViewIndex(tags, subtasks, comments, attachments, dayAnchor);
-    return records.map((task) => toTaskView(task, tags, subtasks, comments, attachments, dayAnchor, index));
+    return mapRecordsSafely(records, 'task', (task) => toTaskView(task, tags, subtasks, comments, attachments, dayAnchor, index), skippedRecords);
   }, [records, tags, subtasks, comments, attachments, dayAnchor, locale]);
+
+  const warnedSkippedRef = useRef<Set<string>>(new Set());
+  const skippedCount = skippedRecords.length;
+  const skippedSignature = skippedRecords.map((item) => item.key).sort().join(',');
+  useEffect(() => {
+    for (const item of skippedRecords) {
+      if (warnedSkippedRef.current.has(item.key)) continue;
+      warnedSkippedRef.current.add(item.key);
+      console.warn(`DailyOS skipped malformed ${item.kind} record (${item.id}).`, item.error);
+    }
+    if (skippedCount > 0) setNotice(t('workspace.malformedRecordsSkipped', { count: skippedCount }));
+  }, [skippedCount, skippedSignature]);
 
   const customLists = useMemo(
     () => projects.map(({ id, name, colorHex }) => ({ id, name, color: colorHex ?? '#5E8BC7', description: '' })),
@@ -99,6 +137,7 @@ export function useWorkspaceData(now: Date) {
       ...taskDraft(userId, task.title.trim(), task.listId === 'inbox' ? null : task.listId,
         priorities.indexOf(task.priority) as TaskRecord['priority'], task.dueDate, tagIds, nextSortOrder(records)),
       content: task.description || null,
+      isPinned: task.isPinned ?? false,
       ...timingPatch(schedule ?? { ...emptyTaskRange, date: task.dueDate }, 'create'),
     });
     return id;
@@ -135,6 +174,7 @@ export function useWorkspaceData(now: Date) {
       ...(patch.description !== undefined && patch.description !== (current.content ?? '') ? { content: patch.description || null } : {}),
       ...(patch.priority === undefined ? {} : { priority: priorities.indexOf(patch.priority) as TaskRecord['priority'] }),
       ...(patch.listId === undefined ? {} : { projectId: patch.listId === 'inbox' ? null : patch.listId }),
+      ...(patch.isPinned === undefined ? {} : { isPinned: patch.isPinned }),
       ...(tagIds ? { tagIds } : {}),
       ...(schedule ? timingPatch(schedule, scheduleKind ?? 'due', current) : {}),
     };

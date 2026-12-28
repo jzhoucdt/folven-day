@@ -1,7 +1,8 @@
 import { t, useI18n } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Check, ChevronDown } from 'lucide-react';
-import { calendarDay, calendarOffset, type CalendarBlock } from './calendarData';
+import { calendarDay, calendarOffset, compareCalendarBlocks, type CalendarBlock } from './calendarData';
+import { TaskPinIndicator } from '../../components/TaskPin';
 import { clockTime } from './timeline';
 import { ghostChipText, layoutGhostDay } from './abandonedGhosts';
 import { getBlockTextColors } from '../../utils/colorUtils';
@@ -37,7 +38,7 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
       const rows: AgendaRow[] = [
         ...(byDay.get(day.dayIndex) ?? []).map((block) => ({ block, ghost: false })),
         ...ghosts.inPlace.map((block) => ({ block, ghost: true })),
-      ].sort((a, b) => Number(b.block.allDay) - Number(a.block.allDay) || a.block.range.start - b.block.range.start);
+      ].sort((a, b) => compareCalendarBlocks(a.block, b.block));
       if (rows.length || ghosts.chip.length || i === 0) out.push({ day, rows, chip: ghosts.chip, inPlaceCount: ghosts.inPlace.length });
     }
     return out;
@@ -60,6 +61,7 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
         style={{ borderLeftStyle: 'solid', borderLeftWidth: 3, borderLeftColor: getBlockTextColors(block.color, opacityFor(block.opacity), isDark).accent }}>
         <span className="shrink-0 whitespace-nowrap text-11-5 font-medium tabular-nums text-[#A8ADB5] dark:text-[color:var(--text-muted)]">{timeLabel(block)}</span>
         <Ban className="h-3 w-3 shrink-0 text-[#A8ADB5] dark:text-[color:var(--text-muted)]" aria-label={t('tasks.abandoned')} />
+        {block.task.isPinned && <TaskPinIndicator className="size-3" />}
         <span className="min-w-0 flex-1 truncate text-13-5 font-medium text-[color:var(--text-muted)] line-through dark:text-[#7A808A]">{block.task.title}</span>
       </button>
       <button type="button" onPointerDown={(event) => event.stopPropagation()}
@@ -101,7 +103,8 @@ export function AgendaView({ byDay, abandonedByDay, now, isDark, isMobile, opaci
                       {timeLabel(block)}
                     </span>
                     <span className="calendar-event-title flex-1">
-                      {completed && <Check className="mr-1 inline-block h-3 w-3" aria-label={t('tasks.completed')} />}{block.task.title}
+                      {completed && <Check className="mr-1 inline-block h-3 w-3" aria-label={t('tasks.completed')} />}
+                      {block.task.isPinned && <TaskPinIndicator className="mr-1 inline-block size-3" />}{block.task.title}
                     </span>
                     {!isMobile && block.tag && <span className="calendar-event-tag max-w-[25%]">{block.tag}</span>}
                   </button>

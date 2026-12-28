@@ -1,6 +1,7 @@
 import { useI18n } from '../../../i18n';
 import { UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { openCompatDialog } from '../../../lib/domCompat';
 import { apiClient } from '../../../runtime';
 import { dateLabel, messageFor, type SettingsResult } from '../common';
 import { InlineConfirm } from '../components/InlineConfirm';
@@ -29,8 +30,7 @@ export function UsersCard({ notify, currentUser }: { notify: SettingsResult; cur
   useEffect(() => {
     const dialog = resetDialog.current;
     if (!dialog || !resetUser) return;
-    if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
-    else dialog.setAttribute('open', '');
+    return openCompatDialog(dialog, { onEscape: () => setResetUser(null) });
   }, [resetUser]);
 
   async function apply(user: AdminUser, field: Field) {

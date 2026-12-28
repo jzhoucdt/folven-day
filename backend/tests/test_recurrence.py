@@ -45,10 +45,31 @@ def test_lunar_monthly_and_yearly(rule, start, expected):
     assert next_occurrence(rule, local_datetime(start)) == local_datetime(expected)
 
 
+@pytest.mark.parametrize(("rule", "start", "expected"), [
+    ({"freq": "monthly", "bymonthday": 31}, "2025-01-31", "2025-02-28"),
+    ({"freq": "monthly", "bymonthday": 31}, "2025-02-28", "2025-03-31"),
+    ({"freq": "monthly", "bymonthday": 31}, "2025-03-31", "2025-04-30"),
+    ({"freq": "monthly", "bymonthday": [1, 31]}, "2024-02-01", "2024-02-29"),
+    ({"freq": "monthly", "bymonth": [2, 4], "bymonthday": [31]}, "2025-02-28", "2025-04-30"),
+    ({"freq": "yearly", "bymonth": 12, "bymonthday": 1}, "2025-07-01", "2025-12-01"),
+    ({"freq": "yearly", "bymonth": 12, "bymonthday": 1}, "2025-12-01", "2026-12-01"),
+    ({"freq": "yearly", "bymonth": 2, "bymonthday": 29}, "2024-02-29", "2025-02-28"),
+    ({"freq": "yearly", "bymonth": 2, "bymonthday": 29}, "2027-02-28", "2028-02-29"),
+    ({"freq": "yearly", "bymonth": [13, 12, 4], "bymonthday": [31, 1, 32]}, "2025-04-01", "2025-04-30"),
+    ({"freq": "yearly", "bymonth": [12, 4], "bymonthday": [31, 1]}, "2025-12-31", "2026-04-01"),
+    ({"freq": "yearly", "bymonth": 12}, "2025-04-18", "2025-12-18"),
+    ({"freq": "yearly", "bymonthday": 1}, "2025-12-18", "2026-12-01"),
+    ({"freq": "yearly", "interval": 2}, "2025-12-18", "2027-12-18"),
+])
+def test_gregorian_monthly_and_yearly(rule, start, expected):
+    assert next_occurrence(rule, local_datetime(start)) == local_datetime(expected)
+
+
 @pytest.mark.parametrize(("rule", "start", "until"), [
     ({"freq": "ebbinghaus"}, "2025-01-01", "2025-01-01"),
     ({"freq": "holiday"}, "2025-09-27", "2025-09-30"),
     ({"freq": "yearly", "calendar": "lunar"}, "2025-01-29", "2026-02-16"),
+    ({"freq": "yearly", "bymonth": 2, "bymonthday": 29}, "2024-02-29", "2025-02-27"),
 ])
 def test_recurrence_respects_end_date(rule, start, until):
     assert next_occurrence({**rule, "until": until}, local_datetime(start)) is None

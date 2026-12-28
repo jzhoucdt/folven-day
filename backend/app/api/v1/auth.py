@@ -111,8 +111,13 @@ class ChangePasswordRequest(BaseModel):
     revoke_other_sessions: bool = False
 
 
+class OidcProviderConfig(BaseModel):
+    enabled: bool
+    display_name: str
+
+
 class AuthConfigResponse(BaseModel):
-    auth_mode: Literal["password", "sms"]
+    auth_mode: Literal["password", "sms", "oidc"]
     allow_signup: bool
     provider: Literal["none", "aliyun", "turnstile"]
     enabled: bool
@@ -126,6 +131,8 @@ class AuthConfigResponse(BaseModel):
     signup_mode: SignupMode
     announcements: list[AnnouncementResponse]
     needs_setup: bool
+    local_login_enabled: bool = True
+    oidc: OidcProviderConfig | None = None
 
 
 ThemeKey = Literal[
@@ -257,7 +264,9 @@ async def _needs_setup(session: AsyncSession) -> bool:
     return not await session.scalar(select(select(User.id).exists()))
 
 
-async def _require_initial_setup(session: AsyncSession = Depends(get_session)) -> None:
+async def _require_initial_setup(request: Request, session: AsyncSession = Depends(get_session)) -> None:
+    if request.app.state.settings.auth_mode == "oidc":
+        raise HTTPException(404, "Local setup is disabled")
     async with session.begin():
         if not await _needs_setup(session):
             raise HTTPException(403, "Initial setup already completed")
@@ -265,14 +274,16 @@ async def _require_initial_setup(session: AsyncSession = Depends(get_session)) -
 
 @router.get("/config", response_model=AuthConfigResponse)
 async def auth_config(request: Request, session: AsyncSession = Depends(get_session)) -> AuthConfigResponse:
+    config = await captcha_config(request)
+    if config["local_login_enabled"]:
+        config["needs_setup"] = await _needs_setup(session)
     return AuthConfigResponse(
-        **await captcha_config(request),
+        **config,
         version=APP_VERSION,
         server_version=APP_VERSION,
         api_version=API_VERSION,
         signup_mode=request.app.state.settings.signup_mode,
         announcements=await get_active_announcements(session),
-        needs_setup=await _needs_setup(session),
     )
 
 
@@ -319,16 +330,23 @@ async def change_password(
 @router.get("/captcha/config", include_in_schema=False)
 async def captcha_config(request: Request) -> dict:
     settings = request.app.state.settings
-    return {
+    local_login_enabled = settings.auth_mode != "oidc"
+    provider = settings.captcha_provider if local_login_enabled else "none"
+    config = {
         "auth_mode": settings.auth_mode,
         "allow_signup": settings.signup_mode == "open",
-        "provider": settings.captcha_provider,
-        "enabled": settings.captcha_provider != "none",
+        "provider": provider,
+        "enabled": provider != "none",
         "prefix": settings.aliyun_captcha_prefix,
         "scene_id": settings.aliyun_captcha_scene_id,
         "region": settings.aliyun_captcha_region,
         "site_key": settings.turnstile_site_key,
+        "local_login_enabled": local_login_enabled,
+        "oidc": {"enabled": settings.oidc_configured, "display_name": settings.oidc_display_name},
     }
+    if not local_login_enabled:
+        config["needs_setup"] = False
+    return config
 
 
 async def _check_captcha(request: Request, token: str | None) -> None:
@@ -561,6 +579,8 @@ async def signup(
     payload: SignupRequest, request: Request, session: AsyncSession = Depends(get_session),
 ) -> AuthUserResponse:
     settings = request.app.state.settings
+    if settings.auth_mode == "oidc":
+        raise HTTPException(404, "Account signup is disabled")
     if settings.auth_mode != "password" or settings.signup_mode == "closed":
         raise HTTPException(403, "Account signup is disabled")
     code = (payload.invite_code or "").strip().upper()

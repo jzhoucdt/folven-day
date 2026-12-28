@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { formatNetworkError } from './networkGuard';
 export const MAX_ERROR_LENGTH = 120;
 
 const htmlStart = /^\s*</;
@@ -41,4 +42,8 @@ export function formatUserError(status: number | undefined, rawText: unknown): s
   if (status === 429) return usable ?? t('error.rateLimit');
   if (usable) return usable;
   return status ? t('error.requestFailed') : t('error.network');
+}
+
+export function formatNetworkOrUserError(error: unknown): string | null {
+  return formatNetworkError(error);
 }

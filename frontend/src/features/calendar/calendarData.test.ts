@@ -121,6 +121,18 @@ describe('classifyCalendarBlocks', () => {
     expect(order(abandonedByDay)).toEqual(order(byDay));
   });
 
+  it('prioritizes open pins in each daily list and preserves start-time order inside each group', () => {
+    const { byDay } = classify([
+      task({ id: 'later-pin', isPinned: true, dueAt: at(12, 1, 16) }),
+      task({ id: 'all-day', isAllDay: true, dueAt: '2026-12-01' }),
+      task({ id: 'regular', dueAt: at(12, 1, 12) }),
+      task({ id: 'earlier-pin', isPinned: true, dueAt: at(12, 1, 10) }),
+      task({ id: 'closed-pin', status: 'completed', isPinned: true, dueAt: at(12, 1, 8) }),
+    ]);
+    expect(byDay.get(dayOf(12, 1))?.map((block) => block.task.id))
+      .toEqual(['earlier-pin', 'later-pin', 'all-day', 'regular', 'closed-pin']);
+  });
+
   it('produces the same block geometry for a task whether it is active or abandoned', () => {
     const base = { startAt: at(12, 1, 22), endAt: at(12, 2, 1, 30) };
     const strip = (groups: Map<number, CalendarBlock[]>) => [...groups.entries()].map(([day, blocks]) => [day, blocks.map(({ task: _task, ...rest }) => rest)]);

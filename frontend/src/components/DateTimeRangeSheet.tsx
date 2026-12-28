@@ -11,6 +11,7 @@ import { joinReminderOffsets, splitReminderOffsets } from '../features/tasks/rem
 import { useSheetFocus } from './sheetFocus';
 import { useBackdropDismiss } from '../lib/useBackdropDismiss';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
+import { useInertFallback } from '../lib/domCompat';
 
 const UI_SCALE = 1.1;
 
@@ -39,6 +40,7 @@ const repeats: { label: string; value: JsonObject | null; subtitle?: string }[] 
   { get label() { return t('repeat.daily'); }, value: { freq: 'daily', interval: 1 } },
   { get label() { return t('repeat.weekly'); }, value: { freq: 'weekly', interval: 1 } },
   { get label() { return t('repeat.monthly'); }, value: { freq: 'monthly', interval: 1 } },
+  { get label() { return t('repeat.yearly'); }, value: { freq: 'yearly', interval: 1 } },
   { get label() { return t('repeat.ebbinghaus'); }, value: { freq: 'ebbinghaus', ebbinghaus_step: 0 }, get subtitle() { return t('repeat.ebbinghausDescription'); } },
   { get label() { return t('repeat.workday'); }, value: { freq: 'workday' } },
   { get label() { return t('repeat.holiday'); }, value: { freq: 'holiday' } },
@@ -62,7 +64,10 @@ const pad = (value: number) => String(value).padStart(2, '0');
 const dateKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 const toTime = (minutes: number) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 const fromTime = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
-const matchingRepeat = (a: JsonObject | null, b: JsonObject | null) => JSON.stringify(a) === JSON.stringify(b);
+const matchingRepeat = (preset: JsonObject | null, rule: JsonObject | null) =>
+  preset && rule
+    ? Object.keys(preset).length === Object.keys(rule).length && Object.entries(preset).every(([key, value]) => rule[key] === value)
+    : preset === rule;
 
 const lunarDayNames = '初一 初二 初三 初四 初五 初六 初七 初八 初九 初十 十一 十二 十三 十四 十五 十六 十七 十八 十九 二十 廿一 廿二 廿三 廿四 廿五 廿六 廿七 廿八 廿九 三十'.split(' ');
 const lunarMonthNames: Record<string, string> = { '一月': '正月', '十一月': '冬月', '十二月': '腊月' };
@@ -91,6 +96,7 @@ function RangePanel({ value, onChange, onDismiss, title }: Omit<Props, 'open'>) 
   const reduced = useReducedMotion();
   const present = useIsPresent();
   const backdrop = useBackdropDismiss(present, onDismiss);
+  const container = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLElement>(null);
   const [draft, setDraft] = useState<DateTimeRangeValue>(() => (value.date ? value : { ...value, date: dateKey(new Date()) }));
   const [month, setMonth] = useState(() => {
@@ -101,6 +107,7 @@ function RangePanel({ value, onChange, onDismiss, title }: Omit<Props, 'open'>) 
   const [expanded, setExpanded] = useState<'reminder' | 'repeat'>();
   useSheetFocus(dialog, present, onDismiss);
   useCloseTopOverlay(present, onDismiss);
+  useInertFallback(container, !present);
 
   function commit(next: DateTimeRangeValue) {
     onChange(next);
@@ -129,7 +136,7 @@ function RangePanel({ value, onChange, onDismiss, title }: Omit<Props, 'open'>) 
 
   const desktop = window.matchMedia?.('(min-width: 768px)').matches ?? false;
   const hidden = desktop ? { opacity: 0, y: 12, scale: .97 } : { y: '100%' };
-  return <div className={`fixed inset-0 z-[60] pointer-events-none ${desktop ? 'flex items-center justify-center p-4' : ''}`} inert={!present}>
+  return <div ref={container} className={`fixed inset-0 z-[60] pointer-events-none ${desktop ? 'flex items-center justify-center p-4' : ''}`} inert={!present} aria-hidden={!present}>
     <motion.button type="button" tabIndex={-1} className="absolute inset-0 pointer-events-auto bg-[color:color-mix(in_srgb,var(--text-primary)_35%,transparent)] backdrop-blur-sm"
       aria-label={t('tasks.closeDatePicker')} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       transition={{ duration: reduced ? 0 : .18 }} {...backdrop} />
@@ -188,7 +195,7 @@ function RangePanel({ value, onChange, onDismiss, title }: Omit<Props, 'open'>) 
                       ...current, date: key, endDate: current.endDate && current.endDate > key ? current.endDate : undefined,
                     }))}>
                     <span className="text-13 font-medium leading-none tabular-nums">{date.getDate()}</span>
-                    <span className={`text-10 leading-none ${selected ? 'text-white/85' : 'text-[color:var(--text-secondary)]'}`}>{label}</span>
+                    <span className={`text-10 leading-none ${selected ? 'text-[color:var(--on-accent)]/85' : 'text-[color:var(--text-secondary)]'}`}>{label}</span>
                   </button>;
                 })}
               </div>

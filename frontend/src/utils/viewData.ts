@@ -154,6 +154,7 @@ export function toTaskView(
   return {
     id: task.id, title: task.title, description: task.content ?? '', completed: task.status === 'completed', status: task.status,
     priority: priorities[task.priority], listId: task.projectId ?? 'inbox', dueDate,
+    isPinned: task.isPinned ?? false,
     dueLabel,
     lunarTag, tags: labels,
     rrule: task.rrule, reminderOffsets: task.reminderOffsets,
