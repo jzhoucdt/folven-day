@@ -2,6 +2,7 @@ import { useI18n } from '../../../i18n';
 import { UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { openCompatDialog } from '../../../lib/domCompat';
+import { useNativeDialogTransition } from '../../../lib/useNativeDialogTransition';
 import { apiClient } from '../../../runtime';
 import { dateLabel, messageFor, type SettingsResult } from '../common';
 import { InlineConfirm } from '../components/InlineConfirm';
@@ -25,13 +26,17 @@ export function UsersCard({ notify, currentUser }: { notify: SettingsResult; cur
   const [confirmPassword, setConfirmPassword] = useState('');
   const [resetError, setResetError] = useState('');
   const resetDialog = useRef<HTMLDialogElement>(null);
+  const { requestClose: requestResetClose, dialogProps: resetDialogProps } = useNativeDialogTransition(resetDialog, {
+    active: Boolean(resetUser),
+    onClose: () => setResetUser(null),
+  });
   const activeAdminCount = items.filter((user) => user.is_admin && user.is_active).length;
 
   useEffect(() => {
     const dialog = resetDialog.current;
     if (!dialog || !resetUser) return;
-    return openCompatDialog(dialog, { onEscape: () => setResetUser(null) });
-  }, [resetUser]);
+    return openCompatDialog(dialog, { onEscape: () => requestResetClose() });
+  }, [resetUser, requestResetClose]);
 
   async function apply(user: AdminUser, field: Field) {
     setBusyKey(`${user.id}:${field}`);
@@ -64,9 +69,9 @@ export function UsersCard({ notify, currentUser }: { notify: SettingsResult; cur
         method: 'POST', json: { new_password: newPassword },
       });
       notify(t('settings.admin.users.passwordReset'));
-      setResetUser(null);
       setNewPassword('');
       setConfirmPassword('');
+      requestResetClose();
     } catch (reason) {
       setResetError(t('settings.admin.users.passwordResetError', { message: messageFor(reason) }));
     } finally {
@@ -139,7 +144,9 @@ export function UsersCard({ notify, currentUser }: { notify: SettingsResult; cur
           })}
         </ul>
       )}
-      {resetUser && <dialog ref={resetDialog} aria-modal='true' aria-labelledby='reset-password-heading' onCancel={() => setResetUser(null)}
+      {resetUser && <dialog ref={resetDialog} aria-modal='true' aria-labelledby='reset-password-heading'
+        {...resetDialogProps}
+        onCancel={(event) => { event.preventDefault(); requestResetClose(); }}
         style={{ position: 'fixed', top: '50%', left: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', margin: 0 }}
         className='z-50 w-[min(28rem,calc(100%-2rem))] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-5 text-[color:var(--text-primary)] shadow-xl backdrop:bg-black/40'>
         <h3 id='reset-password-heading' className='text-base font-semibold'>{t('settings.admin.users.resetPasswordTitle', { user: resetUser.username || resetUser.email || resetUser.id })}</h3>
@@ -149,7 +156,7 @@ export function UsersCard({ notify, currentUser }: { notify: SettingsResult; cur
           <label className={field}><span>{t('settings.admin.users.confirmPassword')}</span><input className={input} type='password' autoComplete='new-password' required minLength={8} maxLength={1024} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
           {resetError && <p role='alert' className='text-xs text-[color:var(--priority-high)]'>{resetError}</p>}
           <div className='flex justify-end gap-2'>
-            <button type='button' className={quietButton} disabled={Boolean(busyKey)} onClick={() => setResetUser(null)}>{t('app.cancel')}</button>
+            <button type='button' className={quietButton} disabled={Boolean(busyKey)} onClick={() => requestResetClose()}>{t('app.cancel')}</button>
             <button type='submit' className={primaryButton} disabled={Boolean(busyKey)}>{busyKey === `${resetUser.id}:password` ? t('settings.admin.users.working') : t('settings.admin.users.confirmReset')}</button>
           </div>
         </form>

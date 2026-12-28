@@ -131,7 +131,7 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
         onClose={() => setMenuCardKey(null)}
         triggerRef={snoozeTriggerRef}
         ariaLabel={t('views.reminder.snooze')}
-        className="absolute bottom-11 right-0 z-10 grid w-[calc(50%-4px)] gap-0.5 rounded-xl border border-slate-200 dark:border-slate-700/70 bg-white dark:bg-[#1E222B] p-1 shadow-lg animate-fade-in"
+        className="absolute bottom-11 right-0 z-10 grid w-[calc(50%-4px)] gap-0.5 rounded-xl border border-slate-200 dark:border-slate-700/70 bg-white dark:bg-[#1E222B] p-1 shadow-lg"
       >
         {snoozeChoices.map((minutes) => <button type="button" role="menuitem" key={minutes} onClick={() => { setMenuCardKey(null); onSnooze(minutes); }}
           className="rounded-lg px-2.5 py-1.5 text-left text-12-5 text-slate-700 dark:text-[color:var(--text-primary)] hover:bg-slate-50 dark:hover:bg-white/5">{minutes === 60 ? t('views.reminder.snoozeHour') : t('views.reminder.snoozeMinutes', { count: minutes })}</button>)}

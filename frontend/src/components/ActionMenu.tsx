@@ -7,6 +7,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
+import { useInertFallback } from '../lib/domCompat';
 import { useBackdropDismiss } from '../lib/useBackdropDismiss';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
 
@@ -15,6 +17,8 @@ const MENU_ITEM_SELECTOR = [
   '[role="menuitemradio"]:not([disabled]):not([aria-disabled="true"])',
   '[role="menuitemcheckbox"]:not([disabled]):not([aria-disabled="true"])',
 ].join(',');
+
+const MENU_EASE = [0.22, 1, 0.36, 1] as const;
 
 function menuItems(menu: HTMLElement) {
   return Array.from(menu.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR))
@@ -37,8 +41,15 @@ interface ActionMenuProps {
   children: ReactNode;
 }
 
-export function ActionMenu({
-  open,
+export function ActionMenu({ open, ...props }: ActionMenuProps) {
+  return (
+    <AnimatePresence>
+      {open && <ActionMenuOverlay key="action-menu" {...props} />}
+    </AnimatePresence>
+  );
+}
+
+function ActionMenuOverlay({
   onClose,
   ariaLabel,
   className = '',
@@ -46,17 +57,26 @@ export function ActionMenu({
   triggerRef,
   backdrop,
   children,
-}: ActionMenuProps) {
+}: Omit<ActionMenuProps, 'open'>) {
+  const present = useIsPresent();
+  const reduced = useReducedMotion();
   const menuRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const pendingRestore = useRef<(() => void) | null>(null);
   const hasBackdrop = Boolean(backdrop);
-  useCloseTopOverlay(open, onClose);
-  const backdropHandlers = useBackdropDismiss(open && hasBackdrop, onClose);
+  useCloseTopOverlay(present, onClose);
+  useInertFallback(menuRef, !present);
+  const backdropHandlers = useBackdropDismiss(present && hasBackdrop, onClose);
 
   useLayoutEffect(() => {
     const menu = menuRef.current;
-    if (!open || !menu) return;
+    if (!present || !menu) {
+      pendingRestore.current?.();
+      pendingRestore.current = null;
+      return;
+    }
+    pendingRestore.current = null;
 
     const previous = triggerRef?.current ?? document.activeElement;
     let outsidePointer: 'focusable' | 'surface' | undefined;
@@ -82,14 +102,17 @@ export function ActionMenu({
     if (!hasBackdrop) document.addEventListener('pointerdown', onPointerDown, true);
     return () => {
       if (!hasBackdrop) document.removeEventListener('pointerdown', onPointerDown, true);
-      if (!outsidePointer) restoreFocus();
+      if (!outsidePointer) {
+        pendingRestore.current = restoreFocus;
+        restoreFocus();
+      }
       // A nonfocusable pointer target can blur the menu during the browser's default action.
       else if (outsidePointer === 'surface') window.setTimeout(restoreFocus, 0);
     };
-  }, [open, triggerRef, hasBackdrop]);
+  }, [present, triggerRef, hasBackdrop]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (!present || event.defaultPrevented || event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -112,33 +135,42 @@ export function ActionMenu({
     items[next]?.focus();
   }
 
-  if (!open) return null;
-
   return (
-    <>
+    <div className="contents" aria-hidden={!present || undefined}>
       {backdrop && (
-        <div
-          className={backdrop.className}
+        <motion.div
+          className={`${backdrop.className}${present ? '' : ' pointer-events-none'}`}
           aria-hidden="true"
+          initial={reduced ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: reduced ? 0 : 0.14 }}
           {...backdropHandlers}
-          onContextMenu={backdrop.onContextMenu}
+          onContextMenu={present ? backdrop.onContextMenu : undefined}
         />
       )}
-      <div
+      <motion.div
         ref={menuRef}
         role="menu"
         aria-label={ariaLabel}
+        aria-hidden={!present || undefined}
+        inert={!present || undefined}
         tabIndex={-1}
-        className={className}
+        className={`${className}${present ? '' : ' pointer-events-none'}`}
         style={style}
+        initial={reduced ? false : { opacity: 0, scale: 0.96, y: -4 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
+        transition={{ duration: reduced ? 0 : 0.14, ease: MENU_EASE }}
         onKeyDown={onKeyDown}
         onBlur={(event) => {
+          if (!present) return;
           const next = event.relatedTarget;
           if (next && !event.currentTarget.contains(next) && !triggerRef?.current?.contains(next)) onClose();
         }}
       >
         {children}
-      </div>
-    </>
+      </motion.div>
+    </div>
   );
 }

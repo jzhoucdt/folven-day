@@ -21,7 +21,7 @@ export function FocusCompletionModal({ title, duration, onStartBreak, onSkipBrea
       onClose={onSkipBreak}
       label={t('views.focus.sessionComplete')}
       dismissOnBackdrop={false}
-      overlayClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/50 animate-fade-in"
+      overlayClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/50"
       panelClassName="relative w-full max-w-sm rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-6 space-y-5"
     >
 

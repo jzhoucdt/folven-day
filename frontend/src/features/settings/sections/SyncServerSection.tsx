@@ -1,6 +1,8 @@
 import { Check, Cloud, Laptop, Server } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
+import { openCompatDialog } from '../../../lib/domCompat';
+import { useNativeDialogTransition } from '../../../lib/useNativeDialogTransition';
 import { apiClient, getSyncEngine } from '../../../runtime';
 import { disconnectForServerSwitch, getPendingSyncCounts } from '../../../sessionLifecycle';
 import { exportWorkspaceBackup, importLocalWorkspaceBackup, importWorkspaceBackupForAccount, type BackupFormat } from '../../../storage/workspaceBackup';
@@ -189,18 +191,16 @@ function CrossServerSwitchDialog({ target, counts, onBackup, onContinue, onCance
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
+  const { requestClose, dialogProps } = useNativeDialogTransition(dialog, { onClose: onCancel });
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (typeof element.showModal === 'function') {
-      element.showModal();
-      return () => { if (element.open) element.close(); };
-    }
-    element.open = true;
-  }, []);
+    return openCompatDialog(element, { onEscape: () => requestClose(onCancel) });
+  }, [requestClose, onCancel]);
   return <dialog ref={dialog} className="cross-server-dialog" aria-modal="true" aria-labelledby="cross-server-title"
-    onCancel={(event) => { event.preventDefault(); onCancel(); }}
-    onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
+    {...dialogProps}
+    onCancel={(event) => { event.preventDefault(); requestClose(onCancel); }}
+    onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose(onCancel); }}>
     <section className="cross-server-modal">
       <h2 id="cross-server-title" className={heading}>{t('settings.sync.switchTitle')}</h2>
       <p className={caption}>{t('settings.sync.switchDescription')}</p>
@@ -209,9 +209,9 @@ function CrossServerSwitchDialog({ target, counts, onBackup, onContinue, onCance
         {counts === null ? t('settings.sync.switchChecking') : t('settings.sync.switchPending', counts)}
       </div>}
       <div className="cross-server-actions">
-        <button type="button" className={primaryButton} onClick={onBackup}>{t('settings.sync.switchBackup')}</button>
-        <button type="button" className={quietButton} onClick={onContinue}>{t('settings.sync.switchContinue')}</button>
-        <button type="button" className="inline-flex min-h-9 items-center justify-center rounded-xl bg-transparent px-3.5 py-2 text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]" onClick={onCancel}>{t('app.cancel')}</button>
+        <button type="button" className={primaryButton} onClick={() => requestClose(onBackup)}>{t('settings.sync.switchBackup')}</button>
+        <button type="button" className={quietButton} onClick={() => requestClose(onContinue)}>{t('settings.sync.switchContinue')}</button>
+        <button type="button" className="inline-flex min-h-9 items-center justify-center rounded-xl bg-transparent px-3.5 py-2 text-xs font-medium text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]" onClick={() => requestClose(onCancel)}>{t('app.cancel')}</button>
       </div>
     </section>
   </dialog>;

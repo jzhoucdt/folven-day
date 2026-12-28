@@ -48,6 +48,7 @@ export function MobileNavDrawer({ open, onClose, userName, avatarUrl, avatarCust
       open={open}
       onClose={onClose}
       as="aside"
+      animated={false}
       label={t('views.nav.menu')}
       overlayClassName={`fixed inset-0 z-[50] ${open ? '' : 'pointer-events-none'}`}
       backdropClassName={`absolute inset-0 bg-[color:color-mix(in_srgb,var(--text-primary)_40%,transparent)] backdrop-blur-[2px] transition-opacity duration-200 ${open ? 'opacity-100' : 'opacity-0'}`}

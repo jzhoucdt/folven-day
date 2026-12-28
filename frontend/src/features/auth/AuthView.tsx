@@ -6,6 +6,7 @@ import { ApiError } from '../../lib/apiClient';
 import { classifyNetworkError } from '../../lib/networkGuard';
 import { getAuthDevice, getClientId } from '../../lib/authDevice';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useNativeDialogTransition } from '../../lib/useNativeDialogTransition';
 import { apiClient } from '../../runtime';
 import { useAliyunCaptcha, type CaptchaConfig } from './useAliyunCaptcha';
 import { openExternalActionUrl } from '../../lib/safeExternalActionUrl';
@@ -227,6 +228,12 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const [captchaReset, setCaptchaReset] = useState(0);
   const [feedback, setFeedback] = useState<{ error: boolean; message: MessageKey }>();
   const dialog = useRef<HTMLDialogElement>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
+  const { requestClose, dialogProps, backdropProps } = useNativeDialogTransition(dialog, {
+    active: modal,
+    onClose,
+    backdropRef: backdrop,
+  });
   const configRequest = useRef<AbortController | undefined>(undefined);
   const formRequest = useRef<AbortController | undefined>(undefined);
   const sms = config?.auth_mode === 'sms';
@@ -251,14 +258,14 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.getElementById('aliyunCaptcha-window-popup')) return;
       event.preventDefault();
-      onClose?.();
+      requestClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       element.open = false;
     };
-  }, [modal, onClose]);
+  }, [modal, requestClose]);
 
   useEffect(() => {
     if (!seconds) return;
@@ -491,7 +498,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
             <img src={`${import.meta.env.BASE_URL}icons/folven-mark-glyph-dark.svg`} alt="" className="folven-mark-dark size-full" />
           </span>
           <h1 id="auth-title" className="min-w-0 flex-1 text-20 font-semibold">{t('suite.idName')}</h1>
-          {onClose ? <button type="button" aria-label={t('app.close')} onClick={onClose} className={iconButton}>
+          {onClose ? <button type="button" aria-label={t('app.close')} onClick={() => requestClose()} className={iconButton}>
             <X className="size-4" aria-hidden />
           </button> : <button type="button" aria-label={t('auth.switchLanguage')} title={t('auth.switchLanguage')}
             className={iconButton}
@@ -606,11 +613,12 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   );
 
   return onClose ? (
-    <div className="auth-backdrop" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
+    <div ref={backdrop} className="auth-backdrop" {...backdropProps} onMouseDown={(event) => {
+      if (event.target === event.currentTarget) requestClose();
     }}>
       <dialog ref={dialog} className="auth-dialog" aria-labelledby="auth-title" aria-modal="true"
-        onCancel={(event) => { event.preventDefault(); onClose(); }}>
+        {...dialogProps}
+        onCancel={(event) => { event.preventDefault(); requestClose(); }}>
         {card}
       </dialog>
     </div>

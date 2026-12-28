@@ -2,7 +2,7 @@ import { formatDate, formatMonthYear, formatWeekday, useI18n } from '../i18n';
 import { lunarDay } from '../utils/viewData';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 import {
   Ban,
   Calendar as CalendarIcon,
@@ -29,6 +29,7 @@ import { useShowChineseCalendar } from '../features/calendar/lunarPreference';
 import { CALENDAR_COLOR_THEMES, calendarEventStyle } from '../features/calendar/calendarPalettes';
 import { clockTime, foldBarHeight, layoutDenseBlocks, snapStep, ZERO_DURATION_MIN_HEIGHT } from '../features/calendar/timeline';
 import { checkButtonShape, createCompletionUndo, undoRemainingMs, type CompletionUndo } from '../features/calendar/completionToggle';
+import { useInertFallback } from '../lib/domCompat';
 import { haptics } from '../lib/haptics';
 import { createWheelPageState, wheelPageStep } from '../features/calendar/wheelPaging';
 import { getCalendarWheelDirection } from '../features/calendar/wheelDirection';
@@ -78,14 +79,22 @@ const SLIDE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 type CompletionUndoState = CompletionUndo & { undo: () => Promise<void> };
 
+const OVERLAY_EASE = [0.22, 1, 0.36, 1] as const;
+
 /** 完成后的 3 秒撤销条（与 TasksView 的 TaskUndoSnackbar 同款写法，本地复制以免改动列表页）。 */
 function CompletionUndoSnackbar({ notice, onUndo }: { notice: CompletionUndoState; onUndo: () => void }) {
   const { t } = useI18n();
+  const present = useIsPresent();
   const reducedMotion = useReducedMotion();
+  const snackbarRef = useRef<HTMLDivElement>(null);
+  useInertFallback(snackbarRef, !present);
   const remaining = undoRemainingMs(notice, Date.now());
-  return <motion.div role="status"
-    className="relative pointer-events-auto overflow-hidden rounded-xl px-4 py-2.5 flex items-center gap-2 bg-[color:var(--text-primary)] text-[color:var(--canvas)] shadow-[var(--card-shadow)] text-xs"
-    initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+  return <motion.div ref={snackbarRef} role="status"
+    inert={!present || undefined}
+    aria-hidden={!present || undefined}
+    className={`relative overflow-hidden rounded-xl px-4 py-2.5 flex items-center gap-2 bg-[color:var(--text-primary)] text-[color:var(--canvas)] shadow-[var(--card-shadow)] text-xs ${present ? 'pointer-events-auto' : 'pointer-events-none'}`}
+    initial={reducedMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+    transition={{ duration: reducedMotion ? 0 : 0.16, ease: OVERLAY_EASE }}>
     <span>{t('tasks.completed')}</span>
     <span aria-hidden="true">·</span>
     <button type="button" onClick={onUndo} aria-label={t('calendar.undoCompletion')} className="font-medium underline underline-offset-2 focus-visible:outline-[color:var(--canvas)]">{t('tasks.undo')}</button>
@@ -94,6 +103,46 @@ function CompletionUndoSnackbar({ notice, onUndo }: { notice: CompletionUndoStat
       initial={{ scaleX: notice.duration ? remaining / notice.duration : 0 }} animate={{ scaleX: 0 }}
       transition={{ duration: remaining / 1000, ease: 'linear' }} />
   </motion.div>;
+}
+
+function SwipeToastPill({ label }: { label: string }) {
+  const present = useIsPresent();
+  const reducedMotion = useReducedMotion();
+  return (
+    <motion.div
+      aria-hidden={!present || undefined}
+      initial={reducedMotion ? false : { opacity: 0, y: 6, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.96 }}
+      transition={{ duration: reducedMotion ? 0 : 0.16, ease: OVERLAY_EASE }}
+      className="pointer-events-none px-3.5 py-1.5 rounded-full bg-[color:var(--text-primary)] text-[color:var(--canvas)] text-xs font-medium shadow-[var(--fv-shadow-md)] whitespace-nowrap"
+    >
+      {label}
+    </motion.div>
+  );
+}
+
+function CalendarNoticeBanner({ message, dismissLabel, onDismiss }: { message: string; dismissLabel: string; onDismiss: () => void }) {
+  const present = useIsPresent();
+  const reducedMotion = useReducedMotion();
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useInertFallback(noticeRef, !present);
+  return (
+    <motion.div
+      ref={noticeRef}
+      role="alert"
+      inert={!present || undefined}
+      aria-hidden={!present || undefined}
+      initial={reducedMotion ? false : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+      transition={{ duration: reducedMotion ? 0 : 0.16, ease: OVERLAY_EASE }}
+      className={`absolute left-4 right-4 bottom-20 z-30 flex items-center justify-between gap-3 rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3.5 py-2 text-xs text-[color:var(--priority-high)] shadow-[var(--fv-shadow-md)]${present ? '' : ' pointer-events-none'}`}
+    >
+      {message}
+      <button type="button" onClick={onDismiss} aria-label={dismissLabel}><X className="h-4 w-4" /></button>
+    </motion.div>
+  );
 }
 
 /** 已放弃幽灵块的静态斜纹：纯 background-image，不用 filter/backdrop-filter（Android WebView 掉帧）。 */
@@ -589,7 +638,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
       onClose={() => setViewMenuOpen(false)}
       triggerRef={viewMenuTriggerRef}
       ariaLabel={t('calendar.switchView')}
-      className="absolute right-0 top-10 z-50 w-56 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-1.5 space-y-0.5 animate-fade-in"
+      className="absolute right-0 top-10 z-50 w-56 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-1.5 space-y-0.5"
     >
       <div className="px-2.5 py-1 text-10-5 font-medium text-[color:var(--text-muted)]">
         {t('calendar.switchView')}
@@ -1784,27 +1833,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
           </div>
 
           {/* Subtle Swipe Pagination Feedback Toast */}
-          {swipeToast && (
-            <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-[color:var(--text-primary)] text-[color:var(--canvas)] text-xs font-medium shadow-[var(--fv-shadow-md)] whitespace-nowrap animate-fade-in">
-              {swipeToast}
-            </div>
-          )}
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-4">
+            <AnimatePresence>
+              {swipeToast && <SwipeToastPill key="swipe-toast" label={swipeToast} />}
+            </AnimatePresence>
+          </div>
         </div>
       )}
 
       {renderDragOverlay()}
-      {completionUndo && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-20 z-30 flex justify-center px-4">
-          <CompletionUndoSnackbar notice={completionUndo} onUndo={() => void undoCompletion()} />
-        </div>
-      )}
+      <div className="pointer-events-none absolute inset-x-0 bottom-20 z-30 flex justify-center px-4">
+        <AnimatePresence>
+          {completionUndo && (
+            <CompletionUndoSnackbar key={completionUndo.expiresAt} notice={completionUndo} onUndo={() => void undoCompletion()} />
+          )}
+        </AnimatePresence>
+      </div>
       <CalendarQuickCreate value={quickCreate} customLists={customLists} availableTags={availableTags} onUpsertTag={onUpsertTag} onAddTask={onAddTask ?? (() => undefined)} onClose={() => setQuickCreate(null)} />
-      {notice && (
-        <div role="alert" className="absolute left-4 right-4 bottom-20 z-30 flex items-center justify-between gap-3 rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3.5 py-2 text-xs text-[color:var(--priority-high)] shadow-[var(--fv-shadow-md)]">
-          {notice}
-          <button type="button" onClick={() => setNotice('')} aria-label={t('calendar.dismissNotice')}><X className="h-4 w-4" /></button>
-        </div>
-      )}
+      <AnimatePresence>
+        {notice && (
+          <CalendarNoticeBanner key="calendar-notice" message={notice} dismissLabel={t('calendar.dismissNotice')} onDismiss={() => setNotice('')} />
+        )}
+      </AnimatePresence>
     </div>
   );
 };

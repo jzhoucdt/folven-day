@@ -1,8 +1,9 @@
 import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
 import { ArrowDown, ArrowUp, Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
-import { AnimatePresence } from 'motion/react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent, type ReactNode } from 'react';
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
+import { useInertFallback } from './lib/domCompat';
 import { ActionMenu } from './components/ActionMenu';
 import { AddTagDialog } from './components/AddTagDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -728,10 +729,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   />
                 </button>
 
-                {profileMenuOpen && (
-                  <>
-                    <div className="fixed inset-0 z-40" {...profileBackdrop} />
-                    <div className="absolute bottom-0 left-[52px] z-50 w-64 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-4 space-y-3.5 animate-fade-in">
+                <AnimatePresence>
+                  {profileMenuOpen && (
+                    <ProfilePopoverOverlay key="profile-popover" backdropProps={profileBackdrop}>
                       <div className="flex items-center gap-3">
                         <div className="relative w-12 h-12 rounded-full overflow-hidden ring-1 ring-[color:var(--border-hairline)] shrink-0">
                           <img
@@ -803,9 +803,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                         setProfileMenuOpen(false);
                         setAuthServer('');
                       }}>{t('auth.signIn')}</button>}
-                    </div>
-                  </>
-                )}
+                    </ProfilePopoverOverlay>
+                  )}
+                </AnimatePresence>
               </div>
               {isTaskWorkspace && (<button
                 type="button"
@@ -824,8 +824,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           </aside>
 
           {/* 2. Collapsible Lists / Filters Sidebar */}
-          {sidebarOpen && isTaskWorkspace && (
-            <aside aria-label={t('app.nav.taskLists')} className="w-[264px] max-lg:w-[204px] shrink-0 bg-[color:var(--sidebar)] border-r border-[color:var(--border-hairline)] flex flex-col justify-between py-4 px-3.5 select-none overflow-y-auto overflow-x-hidden overscroll-y-contain">
+          <AnimatePresence initial={false}>
+            {sidebarOpen && isTaskWorkspace && (
+              <DesktopTaskListsSidebar key="desktop-task-lists-sidebar" ariaLabel={t('app.nav.taskLists')}>
               <div className="space-y-6">
                 {/* Sidebar Header with Time-Aware Greeting, Light/Dark Toggle & Sleep Mode Pill Button */}
                 <div className="space-y-3 px-1">
@@ -1046,8 +1047,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   {!connected && <span>{t('sidebar.sync.localAction')}</span>}
                 </button>}
               </div>
-            </aside>
-          )}
+              </DesktopTaskListsSidebar>
+            )}
+          </AnimatePresence>
 
           <main id="workspace" tabIndex={-1} className="window-titlebar-workspace flex-1 flex min-w-0 min-h-0 h-full overflow-hidden">
             {workspaceView}
@@ -1190,26 +1192,58 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           </div>
         </div>}
       </HalfSheet>
-      {data.notice && <div role="alert" className="fixed z-[75] top-3 right-4 max-w-[calc(100%-2rem)] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3 py-2 text-xs text-[color:var(--priority-high)] shadow-sm flex items-center gap-2">
-        <span className="min-w-0 break-words line-clamp-2">{data.notice}</span><button type="button" aria-label={t('app.notice.dismiss')} className="shrink-0" onClick={() => data.setNotice('')}><X className="w-4 h-4" /></button>
-      </div>}
-      {updateToast && <div role="status" className={`fixed z-[75] right-4 max-w-[calc(100%-2rem)] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3.5 py-2 text-xs text-[color:var(--text-primary)] shadow-[var(--card-shadow)] animate-fade-in ${isMobile ? 'bottom-52' : 'bottom-44'}`}>{updateToast}</div>}
+      <AnimatePresence>
+        {data.notice && (
+          <ShellToastSurface
+            key="app-notice"
+            role="alert"
+            offsetY={-6}
+            className="fixed z-[75] top-3 right-4 max-w-[calc(100%-2rem)] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3 py-2 text-xs text-[color:var(--priority-high)] shadow-sm flex items-center gap-2"
+          >
+            <span className="min-w-0 break-words line-clamp-2">{data.notice}</span>
+            <button type="button" aria-label={t('app.notice.dismiss')} className="shrink-0" onClick={() => data.setNotice('')}><X className="w-4 h-4" /></button>
+          </ShellToastSurface>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {updateToast && (
+          <ShellToastSurface
+            key="update-toast"
+            role="status"
+            offsetY={6}
+            className={`fixed z-[75] right-4 max-w-[calc(100%-2rem)] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3.5 py-2 text-xs text-[color:var(--text-primary)] shadow-[var(--card-shadow)] ${isMobile ? 'bottom-52' : 'bottom-44'}`}
+          >
+            {updateToast}
+          </ShellToastSurface>
+        )}
+      </AnimatePresence>
       {isTauri() && <DesktopUpdatePill syncMode={syncMode} />}
-      {update && <div role="dialog" aria-label={t('app.update.available')} className={`fixed z-[70] right-4 w-[min(22rem,calc(100%-2rem))] rounded-2xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-4 shadow-[var(--card-shadow)] animate-fade-in ${isMobile ? 'bottom-20' : 'bottom-5'}`}>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-[color:var(--text-primary)]">{t('app.update.availableVersion', { version: update.version.replace(/^v/i, '') })}</div>
-            {update.notes && <p className="mt-1 text-xs leading-relaxed text-[color:var(--text-secondary)] whitespace-pre-line line-clamp-4">{update.notes}</p>}
-          </div>
-          {!update.force && <button type="button" aria-label={t('app.close')} className="shrink-0 p-0.5 rounded-md text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] transition-colors" onClick={() => { dismissUpdate(update.version); setUpdate(null); }}><X className="w-4 h-4" /></button>}
-        </div>
-        {update.force && <p className="mt-2 text-xs leading-relaxed text-[color:var(--text-secondary)]">{t('app.update.forceNote')}</p>}
-        <div className="mt-3 flex items-center gap-2">
-          <button type="button" className="px-3.5 py-1.5 rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed" disabled={updateBusy} onClick={() => void installUpdate()}>{updateBusy ? t('app.update.installing') : t('app.update.download')}</button>
-          {update.force ? <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]" onClick={openSyncSettings}>{t('app.update.offlineOptions')}</button>
-            : <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] active:scale-[0.97] transition-all" onClick={() => { dismissUpdate(update.version); setUpdate(null); }}>{t('app.update.later')}</button>}
-        </div>
-      </div>}
+      <AnimatePresence>
+        {update && (
+          <ShellToastSurface
+            key="update-dialog"
+            role="dialog"
+            ariaLabel={t('app.update.available')}
+            offsetY={8}
+            scale={0.97}
+            className={`fixed z-[70] right-4 w-[min(22rem,calc(100%-2rem))] rounded-2xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-4 shadow-[var(--card-shadow)] ${isMobile ? 'bottom-20' : 'bottom-5'}`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-[color:var(--text-primary)]">{t('app.update.availableVersion', { version: update.version.replace(/^v/i, '') })}</div>
+                {update.notes && <p className="mt-1 text-xs leading-relaxed text-[color:var(--text-secondary)] whitespace-pre-line line-clamp-4">{update.notes}</p>}
+              </div>
+              {!update.force && <button type="button" aria-label={t('app.close')} className="shrink-0 p-0.5 rounded-md text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)] transition-colors" onClick={() => { dismissUpdate(update.version); setUpdate(null); }}><X className="w-4 h-4" /></button>}
+            </div>
+            {update.force && <p className="mt-2 text-xs leading-relaxed text-[color:var(--text-secondary)]">{t('app.update.forceNote')}</p>}
+            <div className="mt-3 flex items-center gap-2">
+              <button type="button" className="px-3.5 py-1.5 rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed" disabled={updateBusy} onClick={() => void installUpdate()}>{updateBusy ? t('app.update.installing') : t('app.update.download')}</button>
+              {update.force ? <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]" onClick={openSyncSettings}>{t('app.update.offlineOptions')}</button>
+                : <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] active:scale-[0.97] transition-all" onClick={() => { dismissUpdate(update.version); setUpdate(null); }}>{t('app.update.later')}</button>}
+            </div>
+          </ShellToastSurface>
+        )}
+      </AnimatePresence>
       <VersionHintBanner bottomClass={isMobile ? 'bottom-20' : 'bottom-5'} />
       <AnimatePresence>{focus.active && (activeTab !== 'focus' || mobileMoreOpen) && <FloatingFocusPill key={focus.active.id} session={focus.active} onReturn={() => setActiveTab('focus')} />}</AnimatePresence>
       {!isTauri() && <ReminderLayer onFocus={(taskId) => {
@@ -1217,6 +1251,108 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         if (!focus.active) focus.start('pomodoro', preferences.defaultPomodoroMin, taskId);
       }} />}
     </div>
+  );
+}
+
+const SHELL_OVERLAY_EASE = [0.22, 1, 0.36, 1] as const;
+
+function ProfilePopoverOverlay({
+  backdropProps,
+  children,
+}: {
+  backdropProps: ReturnType<typeof useBackdropDismiss>;
+  children: ReactNode;
+}) {
+  const present = useIsPresent();
+  const reduced = useReducedMotion();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useInertFallback(panelRef, !present);
+
+  return (
+    <div className="contents" aria-hidden={!present || undefined}>
+      <motion.div
+        className={`fixed inset-0 z-40${present ? '' : ' pointer-events-none'}`}
+        aria-hidden="true"
+        initial={reduced ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: reduced ? 0 : 0.14 }}
+        {...(present ? backdropProps : {})}
+      />
+      <motion.div
+        ref={panelRef}
+        inert={!present || undefined}
+        aria-hidden={!present || undefined}
+        initial={reduced ? false : { opacity: 0, scale: 0.96, x: -6 }}
+        animate={{ opacity: 1, scale: 1, x: 0 }}
+        exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, x: -6 }}
+        transition={{ duration: reduced ? 0 : 0.16, ease: SHELL_OVERLAY_EASE }}
+        className={`absolute bottom-0 left-[52px] z-50 w-64 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-4 space-y-3.5${present ? '' : ' pointer-events-none'}`}
+      >
+        {children}
+      </motion.div>
+    </div>
+  );
+}
+
+function DesktopTaskListsSidebar({ ariaLabel, children }: { ariaLabel: string; children: ReactNode }) {
+  const present = useIsPresent();
+  const reduced = useReducedMotion();
+  const sidebarRef = useRef<HTMLElement>(null);
+  useInertFallback(sidebarRef, !present);
+
+  return (
+    <motion.aside
+      ref={sidebarRef}
+      aria-label={ariaLabel}
+      inert={!present || undefined}
+      aria-hidden={!present || undefined}
+      initial={reduced ? false : { opacity: 0, x: -16 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={reduced ? { opacity: 0 } : { opacity: 0, x: -16 }}
+      transition={{ duration: reduced ? 0 : 0.18, ease: SHELL_OVERLAY_EASE }}
+      className={`w-[264px] max-lg:w-[204px] shrink-0 bg-[color:var(--sidebar)] border-r border-[color:var(--border-hairline)] flex flex-col justify-between py-4 px-3.5 select-none overflow-y-auto overflow-x-hidden overscroll-y-contain${present ? '' : ' pointer-events-none'}`}
+    >
+      {children}
+    </motion.aside>
+  );
+}
+
+function ShellToastSurface({
+  role,
+  ariaLabel,
+  className,
+  offsetY,
+  scale = 1,
+  children,
+}: {
+  role: 'alert' | 'status' | 'dialog';
+  ariaLabel?: string;
+  className: string;
+  offsetY: number;
+  scale?: number;
+  children: ReactNode;
+}) {
+  const present = useIsPresent();
+  const reduced = useReducedMotion();
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  useInertFallback(surfaceRef, !present);
+
+  return (
+    <motion.div
+      ref={surfaceRef}
+      role={role}
+      aria-label={ariaLabel}
+      inert={!present || undefined}
+      aria-hidden={!present || undefined}
+      initial={reduced ? false : { opacity: 0, y: offsetY, scale }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={reduced ? { opacity: 0 } : { opacity: 0, y: offsetY, scale }}
+      transition={{ duration: reduced ? 0 : 0.16, ease: SHELL_OVERLAY_EASE }}
+      className={`${className}${present ? '' : ' pointer-events-none'}`}
+    >
+      {children}
+    </motion.div>
   );
 }
 

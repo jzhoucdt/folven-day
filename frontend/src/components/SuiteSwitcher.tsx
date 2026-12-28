@@ -1,8 +1,34 @@
 import { Check, ChevronDown } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useI18n, type ResolvedLocale } from '../i18n';
+import { useInertFallback } from '../lib/domCompat';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
 import './suite-switcher.css';
+
+const POPOVER_EASE = [0.22, 1, 0.36, 1] as const;
+
+function SuiteSwitcherPopover({ className, children }: { className: string; children: ReactNode }) {
+  const present = useIsPresent();
+  const reduced = useReducedMotion();
+  const popoverRef = useRef<HTMLDivElement>(null);
+  useInertFallback(popoverRef, !present);
+
+  return (
+    <motion.div
+      ref={popoverRef}
+      className={`${className}${present ? '' : ' pointer-events-none'}`}
+      inert={!present || undefined}
+      aria-hidden={!present || undefined}
+      initial={reduced ? false : { opacity: 0, scale: 0.96, y: -4 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
+      transition={{ duration: reduced ? 0 : 0.14, ease: POPOVER_EASE }}
+    >
+      {children}
+    </motion.div>
+  );
+}
 
 function externalUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return;
@@ -170,9 +196,16 @@ export function SuiteSwitcher({ connected, onOpenSync, variant = 'default', onNa
         <img src={iconPair('day').dark} alt="" width={variant === 'rail' ? '30' : '28'} height={variant === 'rail' ? '30' : '28'} className="folven-mark-dark" />
         {variant !== 'rail' && <><span className="suite-switcher-trigger-name">{t('suite.dayName')}</span><ChevronDown size={12} aria-hidden="true" /></>}
       </button>
-      {open && <div className={`suite-switcher-popover${variant === 'rail' ? ' suite-switcher-popover-rail' : ''}${columns === 2 ? ' suite-switcher-popover-grid' : ''}`}>
-        {menuContent}
-      </div>}
+      <AnimatePresence>
+        {open && (
+          <SuiteSwitcherPopover
+            key="suite-switcher-popover"
+            className={`suite-switcher-popover${variant === 'rail' ? ' suite-switcher-popover-rail' : ''}${columns === 2 ? ' suite-switcher-popover-grid' : ''}`}
+          >
+            {menuContent}
+          </SuiteSwitcherPopover>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

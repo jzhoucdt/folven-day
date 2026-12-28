@@ -42,7 +42,7 @@ export function FocusRecordModal({ session, target, tasks, habits, busy, onClose
       onClose={() => { void closeRef.current?.(); }}
       label={t('views.focus.history')}
       overlayClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/50"
-      panelClassName="relative w-full max-w-md rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 animate-fade-in"
+      panelClassName="relative w-full max-w-md rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5"
     >
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">{t('views.focus.history')}</h2>

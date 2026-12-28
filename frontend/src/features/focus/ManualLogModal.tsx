@@ -69,7 +69,7 @@ export function ManualLogModal({ tasks, habits, initialTarget, busy, onClose, on
       onClose={onClose}
       label={t('views.focus.logSession')}
       overlayClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/50"
-      panelClassName="relative w-full max-w-sm rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 space-y-3.5 animate-fade-in"
+      panelClassName="relative w-full max-w-sm rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 space-y-3.5"
     >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">{t('views.focus.logSession')}</h2>

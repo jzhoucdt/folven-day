@@ -1,5 +1,6 @@
 import { useI18n } from '../i18n';
 import { useEffect, useState, useRef } from 'react';
+import { AnimatePresence } from 'motion/react';
 import type { Habit, Task } from '../types';
 import type { FocusSession } from '../types/domain';
 import { deleteEntity, describeError, upsertEntity } from '../runtime';
@@ -208,21 +209,28 @@ export function ProductionFocusView({ controller, tasks, habits, initialTaskId, 
         </div>
       </div>
 
-      {open && <FocusRecordModal key={open.id} session={open} target={targetOf(open)} tasks={tasks} habits={habits} busy={isBusy}
-        onClose={() => setOpenId(null)} onSaveNote={(note) => controller.updateNote(open.id, note)}
-        onRelink={(target) => void relink(open.id, target, isBusy)} onDelete={removeOpen} />}
-      {manual && <ManualLogModal tasks={tasks} habits={habits} initialTarget={pending} busy={isBusy} onClose={() => setManual(false)} onSubmit={logManual} />}
-      {completionState && resolvedCompletionTitle && (
-        <FocusCompletionModal
-          title={resolvedCompletionTitle}
-          duration={completionState.duration}
-          onStartBreak={(minutes) => {
-            controller.dismissCompletion();
-            controller.startBreak(minutes);
-          }}
-          onSkipBreak={controller.dismissCompletion}
-        />
-      )}
+      <AnimatePresence>
+        {open && <FocusRecordModal key={open.id} session={open} target={targetOf(open)} tasks={tasks} habits={habits} busy={isBusy}
+          onClose={() => setOpenId(null)} onSaveNote={(note) => controller.updateNote(open.id, note)}
+          onRelink={(target) => void relink(open.id, target, isBusy)} onDelete={removeOpen} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {manual && <ManualLogModal key="manual-log" tasks={tasks} habits={habits} initialTarget={pending} busy={isBusy} onClose={() => setManual(false)} onSubmit={logManual} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {completionState && resolvedCompletionTitle && (
+          <FocusCompletionModal
+            key="focus-completion"
+            title={resolvedCompletionTitle}
+            duration={completionState.duration}
+            onStartBreak={(minutes) => {
+              controller.dismissCompletion();
+              controller.startBreak(minutes);
+            }}
+            onSkipBreak={controller.dismissCompletion}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

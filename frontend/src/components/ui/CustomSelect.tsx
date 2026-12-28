@@ -1,5 +1,50 @@
 import { Check, ChevronDown } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useInertFallback } from '../../lib/domCompat';
+
+const SELECT_EASE = [0.22, 1, 0.36, 1] as const;
+
+function SelectListbox({
+  listRef,
+  id,
+  ariaLabel,
+  up,
+  maxHeight,
+  children,
+}: {
+  listRef: RefObject<HTMLUListElement | null>;
+  id: string;
+  ariaLabel?: string;
+  up: boolean;
+  maxHeight: number;
+  children: ReactNode;
+}) {
+  const present = useIsPresent();
+  const reduced = useReducedMotion();
+  useInertFallback(listRef, !present);
+  const offsetY = up ? 4 : -4;
+
+  return (
+    <motion.ul
+      ref={listRef}
+      id={id}
+      role='listbox'
+      aria-label={ariaLabel}
+      aria-hidden={!present || undefined}
+      inert={!present || undefined}
+      tabIndex={-1}
+      style={{ maxHeight }}
+      initial={reduced ? false : { opacity: 0, scale: 0.97, y: offsetY }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: offsetY }}
+      transition={{ duration: reduced ? 0 : 0.14, ease: SELECT_EASE }}
+      className={`absolute left-0 right-0 z-50 overflow-y-auto overscroll-contain rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-[var(--card-shadow)] ${up ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}${present ? '' : ' pointer-events-none'}`}
+    >
+      {children}
+    </motion.ul>
+  );
+}
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -111,26 +156,33 @@ export function CustomSelect<T extends string = string>({ value, options, onChan
         <span className='min-w-0 flex-1 truncate'>{selected?.label ?? ''}</span>
         <ChevronDown size={16} aria-hidden className={`shrink-0 text-[color:var(--text-muted)] transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open && (
-        <ul ref={listRef} id={listId} role='listbox' aria-label={ariaLabel} tabIndex={-1}
-          style={{ maxHeight: placement.maxHeight }}
-          className={`absolute left-0 right-0 z-50 overflow-y-auto overscroll-contain rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-[var(--card-shadow)] animate-fade-in ${placement.up ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`}>
-          {options.map((option, index) => {
-            const isSelected = option.value === value;
-            const isActive = index === active;
-            return (
-              <li key={option.value} id={`${uid}-opt-${index}`} role='option' aria-selected={isSelected} aria-disabled={option.disabled || undefined}
-                onMouseDown={(event) => event.preventDefault()}
-                onMouseEnter={() => !option.disabled && setActive(index)}
-                onClick={() => choose(index)}
-                className={`flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-13 transition-colors ${option.disabled ? 'cursor-not-allowed opacity-40' : ''} ${isSelected ? 'bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_15%,transparent)] font-medium text-[color:var(--accent)]' : isActive ? 'bg-[color:var(--surface-hover)] text-[color:var(--text-primary)]' : 'text-[color:var(--text-primary)]'}`}>
-                <span className='min-w-0 flex-1 truncate'>{option.label}</span>
-                {isSelected && <Check size={15} aria-hidden className='shrink-0' />}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <AnimatePresence>
+        {open && (
+          <SelectListbox
+            key='custom-select-listbox'
+            listRef={listRef}
+            id={listId}
+            ariaLabel={ariaLabel}
+            up={placement.up}
+            maxHeight={placement.maxHeight}
+          >
+            {options.map((option, index) => {
+              const isSelected = option.value === value;
+              const isActive = index === active;
+              return (
+                <li key={option.value} id={`${uid}-opt-${index}`} role='option' aria-selected={isSelected} aria-disabled={option.disabled || undefined}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => !option.disabled && setActive(index)}
+                  onClick={() => choose(index)}
+                  className={`flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-13 transition-colors ${option.disabled ? 'cursor-not-allowed opacity-40' : ''} ${isSelected ? 'bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_15%,transparent)] font-medium text-[color:var(--accent)]' : isActive ? 'bg-[color:var(--surface-hover)] text-[color:var(--text-primary)]' : 'text-[color:var(--text-primary)]'}`}>
+                  <span className='min-w-0 flex-1 truncate'>{option.label}</span>
+                  {isSelected && <Check size={15} aria-hidden className='shrink-0' />}
+                </li>
+              );
+            })}
+          </SelectListbox>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
