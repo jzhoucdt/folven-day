@@ -1,5 +1,3 @@
-import type { MainWindowState } from './tauriBridge';
-
 /** User preference for desktop reminder presentation. */
 export type ReminderStyle = 'card' | 'toast';
 
@@ -18,7 +16,6 @@ export type ReminderChannel = 'app-card' | 'desktop-card' | 'system-toast' | 'we
 export function decideReminderChannel(options: {
   desktop: boolean;
   style: ReminderStyle;
-  state?: MainWindowState;
   documentVisible?: boolean;
 }): ReminderChannel {
   if (!options.desktop) return options.documentVisible ? 'app-card' : 'web';

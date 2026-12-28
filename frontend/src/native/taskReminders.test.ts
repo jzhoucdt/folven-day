@@ -171,19 +171,6 @@ describe('reminder delivery channel', () => {
     expect(getReminderDiagnostic()).toBeNull();
   });
 
-  it('opens the self-drawn desktop card when the window is minimized', async () => {
-    invoke.mockImplementation(async (command: string) => {
-      if (command === 'get_main_window_state') return { minimized: true, focused: false, visible: true };
-      if (command === 'show_desktop_reminder_card') return { fallback: false };
-      return undefined;
-    });
-    await deliverReminder(reminder, true, 'card');
-    expect(invoke).toHaveBeenCalledWith('show_desktop_reminder_card',
-      expect.objectContaining({ payload: expect.objectContaining({ taskId: 'task', title: 'Submit' }) }));
-    expect(invoke).not.toHaveBeenCalledWith('show_task_reminder', expect.anything());
-    expect(getReminderCards()).toEqual([]);
-  });
-
   it('records a diagnostic and lets the native retry show one formatted fallback toast', async () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === 'show_desktop_reminder_card') return { fallback: true, reason: 'no webview' };
@@ -197,11 +184,12 @@ describe('reminder delivery channel', () => {
     expect(getReminderDiagnostic()?.reason).toContain('no webview');
   });
 
-  it('goes straight to the OS toast for the toast preference without querying window state', async () => {
+  it('goes straight to the OS toast for the toast preference', async () => {
     invoke.mockResolvedValue(undefined);
     await deliverReminder(reminder, true, 'toast');
-    expect(invoke.mock.calls.map((call) => call[0])).not.toContain('get_main_window_state');
-    expect(invoke).toHaveBeenCalledWith('show_task_reminder', { taskId: 'task', title: 'Submit', body: '今天, 21:15 - 22:05\nDo it' });
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('show_task_reminder', {
+      taskId: 'task', title: 'Submit', body: '今天, 21:15 - 22:05\nDo it',
+    });
   });
 
   it('keeps the in-app card on web while the page is visible', async () => {

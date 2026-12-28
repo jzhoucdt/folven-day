@@ -140,8 +140,6 @@ export interface ReminderCardPayload {
   timing?: ReminderTiming | null;
 }
 
-export interface MainWindowState { minimized: boolean; focused: boolean; visible: boolean }
-
 export interface ReminderCardGeometry {
   x: number; y: number; width: number; height: number;
   scaleFactor: number; cardWidth: number; margin: number;
@@ -151,17 +149,11 @@ export interface ShowReminderCardResult { fallback: boolean; reason?: string }
 
 export type ReminderCardAction = 'complete' | 'snooze' | 'open';
 
-export const getMainWindowState = (): Promise<MainWindowState | undefined> =>
-  invoke<MainWindowState>('get_main_window_state');
-
 export const showDesktopReminderCard = (payload: ReminderCardPayload, fallbackBody?: string): Promise<ShowReminderCardResult | undefined> =>
   invoke<ShowReminderCardResult>('show_desktop_reminder_card', { payload, fallbackBody });
 
 export const dismissDesktopReminderCard = (id: string): Promise<void | undefined> =>
   invoke<void>('dismiss_desktop_reminder_card', { id });
-
-export const getReminderCardGeometry = (): Promise<ReminderCardGeometry | undefined> =>
-  invoke<ReminderCardGeometry>('get_reminder_card_geometry');
 
 /** Resize the self-drawn reminder window to the measured CSS-px content height and re-anchor bottom-right. */
 export const setReminderWindowHeight = (heightCss: number, cardCount: number): Promise<ReminderCardGeometry | null | undefined> =>

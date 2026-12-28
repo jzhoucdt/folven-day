@@ -1,34 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { decideReminderChannel, MAX_DESKTOP_REMINDER_CARDS, splitVisibleCards } from './reminderChannel';
 
-const open = { minimized: false, focused: true, visible: true };
-
 describe('decideReminderChannel', () => {
   it('keeps non-desktop on the in-app card while visible, web notification when hidden', () => {
-    expect(decideReminderChannel({ desktop: false, style: 'card', state: open, documentVisible: true })).toBe('app-card');
+    expect(decideReminderChannel({ desktop: false, style: 'card', documentVisible: true })).toBe('app-card');
     expect(decideReminderChannel({ desktop: false, style: 'card', documentVisible: false })).toBe('web');
     // Web ignores the desktop-only toast preference.
     expect(decideReminderChannel({ desktop: false, style: 'toast', documentVisible: true })).toBe('app-card');
   });
 
   it('routes straight to the OS toast when the user picks system notifications', () => {
-    expect(decideReminderChannel({ desktop: true, style: 'toast', state: open })).toBe('system-toast');
+    expect(decideReminderChannel({ desktop: true, style: 'toast' })).toBe('system-toast');
+    expect(decideReminderChannel({ desktop: true, style: 'toast', documentVisible: true })).toBe('system-toast');
   });
 
-  it.each([
-    ['minimized', { ...open, minimized: true }],
-    ['unfocused', { ...open, focused: false }],
-    ['hidden', { ...open, visible: false }],
-  ] as const)('uses the desktop card when the main window is %s', (_label, state) => {
-    expect(decideReminderChannel({ desktop: true, style: 'card', state })).toBe('desktop-card');
-  });
-
-  it('uses the self-drawn desktop card even when the main window is focused', () => {
-    expect(decideReminderChannel({ desktop: true, style: 'card', state: open })).toBe('desktop-card');
-  });
-
-  it('falls back to the desktop card when the window state command is unavailable', () => {
-    expect(decideReminderChannel({ desktop: true, style: 'card', state: undefined })).toBe('desktop-card');
+  it('always uses the self-drawn desktop card for card style on desktop', () => {
+    expect(decideReminderChannel({ desktop: true, style: 'card' })).toBe('desktop-card');
+    expect(decideReminderChannel({ desktop: true, style: 'card', documentVisible: true })).toBe('desktop-card');
+    expect(decideReminderChannel({ desktop: true, style: 'card', documentVisible: false })).toBe('desktop-card');
   });
 });
 

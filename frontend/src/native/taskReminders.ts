@@ -79,7 +79,7 @@ export async function deliverReminder(reminder: Reminder, desktop: boolean, styl
   const { id, taskId, title, body, at, persistent, timing } = reminder;
   const key = `${id}:${at}`;
   const documentVisible = typeof document !== 'undefined' && document.visibilityState === 'visible';
-  const channel = decideReminderChannel({ desktop, style, state: undefined, documentVisible });
+  const channel = decideReminderChannel({ desktop, style, documentVisible });
 
   if (channel === 'web') {
     await deliverWebTaskReminder(key, title, reminderNotificationBody(timing, body));

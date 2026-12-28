@@ -107,14 +107,6 @@ struct ReminderTiming {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct MainWindowState {
-    minimized: bool,
-    focused: bool,
-    visible: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 struct ReminderCardGeometry {
     x: i32,
     y: i32,
@@ -524,24 +516,6 @@ fn remove_reminder_card(
     Ok(true)
 }
 
-#[tauri::command]
-fn get_main_window_state(app: AppHandle) -> Result<MainWindowState, String> {
-    let window = app
-        .get_webview_window(MAIN_LABEL)
-        .ok_or_else(|| "行板 · Folven Day 主窗口不可用".to_string())?;
-    Ok(MainWindowState {
-        minimized: window
-            .is_minimized()
-            .map_err(|error| format!("无法读取主窗口最小化状态：{error}"))?,
-        focused: window
-            .is_focused()
-            .map_err(|error| format!("无法读取主窗口焦点状态：{error}"))?,
-        visible: window
-            .is_visible()
-            .map_err(|error| format!("无法读取主窗口可见状态：{error}"))?,
-    })
-}
-
 // Run card commands off the UI thread so WebView2 can create the window while cards are locked.
 #[tauri::command(async)]
 fn show_desktop_reminder_card(
@@ -590,26 +564,6 @@ fn show_desktop_reminder_card(
 fn dismiss_desktop_reminder_card(app: AppHandle, id: String) -> Result<(), String> {
     remove_reminder_card(&app, &id, None)?;
     Ok(())
-}
-
-#[tauri::command]
-fn get_reminder_card_geometry(app: AppHandle) -> Result<ReminderCardGeometry, String> {
-    let monitor = reminder_monitor(&app).ok_or_else(|| "找不到提醒窗口的显示器".to_string())?;
-    let (position, size) = reminder_rect(
-        &reminder_work_area(&monitor),
-        monitor.scale_factor(),
-        REMINDER_CARD_WIDTH,
-        reminder_expected_height_css(1),
-    );
-    Ok(ReminderCardGeometry {
-        x: position.x,
-        y: position.y,
-        width: size.width,
-        height: size.height,
-        scale_factor: monitor.scale_factor(),
-        card_width: REMINDER_CARD_WIDTH,
-        margin: REMINDER_MARGIN,
-    })
 }
 
 /// Resize the reminder window to the frontend-measured CSS-px height and re-anchor it bottom-right.
@@ -1351,10 +1305,8 @@ pub fn run() {
             set_desktop_locale,
             show_native_notification,
             show_task_reminder,
-            get_main_window_state,
             show_desktop_reminder_card,
             dismiss_desktop_reminder_card,
-            get_reminder_card_geometry,
             set_reminder_window_height,
             list_desktop_reminder_cards,
             reminder_card_action,
