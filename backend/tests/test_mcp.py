@@ -147,7 +147,7 @@ async def test_pat_middleware_rejects_missing_pat(database):
 
 
 @pytest.mark.asyncio
-async def test_mounted_mcp_asgi_authenticates_and_serves_initialize(database):
+async def test_mounted_mcp_asgi_serves_initialize_and_tool_annotations(database):
     factory, user_id = database
     token = token_value("mounted", "secret")
     async with factory() as session:
@@ -155,14 +155,40 @@ async def test_mounted_mcp_asgi_authenticates_and_serves_initialize(database):
         await session.commit()
         await authenticate_token(session, f"Bearer {token}")
     app = FastAPI()
-    app.mount("/mcp", create_mcp_asgi_app(factory, Settings(database_url="sqlite+aiosqlite:///:memory:", jwt_secret="test")))
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost:8080") as client:
+    mcp_asgi = create_mcp_asgi_app(
+        factory, Settings(database_url="sqlite+aiosqlite:///:memory:", jwt_secret="test"),
+    )
+    app.mount("/mcp", mcp_asgi)
+    async with mcp_asgi.lifespan(), httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://localhost:8080",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"},
+    ) as client:
         response = await client.post(
-                "/mcp/",
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"},
-            json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}},
+            "/mcp/",
+            json={
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}},
+            },
+        )
+        assert response.status_code == 200, response.text
+        response = await client.post(
+            "/mcp/",
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
         )
     assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["jsonrpc"] == "2.0"
+    assert payload["id"] == 2
+    assert "result" in payload, payload
+    tools = payload["result"]["tools"]
+    assert len(tools) == len({tool["name"] for tool in tools}) == 42
+    for tool in tools:
+        name = tool["name"]
+        annotations = tool.get("annotations")
+        assert isinstance(annotations, dict), name
+        for field in ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"):
+            assert type(annotations.get(field)) is bool, (name, field, annotations)
 
 
 @pytest.mark.asyncio

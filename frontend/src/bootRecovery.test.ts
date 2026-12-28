@@ -11,12 +11,18 @@ function extractPreBootScript(): string {
   return readFileSync(resolve(frontendRoot, 'public/boot-error.js'), 'utf8');
 }
 
+function runPreBootScript(): void {
+  // biome-ignore lint/security/noGlobalEval: test evaluates public/boot-error.js inside jsdom
+  window.eval(extractPreBootScript());
+}
+
 afterEach(() => {
   cleanup();
   delete window.__DAILYOS_BOOT_SUCCEEDED__;
   delete window.__DAILYOS_SHOW_BOOT_ERROR__;
   document.body.innerHTML = '';
   vi.restoreAllMocks();
+  vi.doUnmock('./i18n');
   vi.resetModules();
 });
 
@@ -26,7 +32,7 @@ describe('pre-boot recovery and boot hook', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36',
     );
-    window.eval(extractPreBootScript());
+    runPreBootScript();
 
     window.__DAILYOS_SHOW_BOOT_ERROR__?.(new Error('Chunk load failed'));
 
@@ -42,7 +48,7 @@ describe('pre-boot recovery and boot hook', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (Linux; Android 13; Pixel 7 Build/TQ3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/114.0.0.0 Mobile Safari/537.36',
     );
-    window.eval(extractPreBootScript());
+    runPreBootScript();
 
     window.__DAILYOS_SHOW_BOOT_ERROR__?.(new Error('SyntaxError: Unexpected token'));
 
@@ -53,7 +59,7 @@ describe('pre-boot recovery and boot hook', () => {
 
   it('suppresses the pre-boot error card after window.__DAILYOS_BOOT_SUCCEEDED__ is called', () => {
     document.body.innerHTML = '<div id="root"></div>';
-    window.eval(extractPreBootScript());
+    runPreBootScript();
 
     window.__DAILYOS_BOOT_SUCCEEDED__?.();
     window.__DAILYOS_SHOW_BOOT_ERROR__?.(new Error('Post-boot crash'));
@@ -62,12 +68,18 @@ describe('pre-boot recovery and boot hook', () => {
     expect(document.getElementById('root')?.childNodes.length).toBe(0);
   });
 
-  it('invokes window.__DAILYOS_BOOT_SUCCEEDED__ when main.tsx mounts', async () => {
+  it('waits for the locale before mounting and invokes the boot success hook', async () => {
     document.body.innerHTML = '<div id="root"></div>';
     const bootSucceeded = vi.fn();
     window.__DAILYOS_BOOT_SUCCEEDED__ = bootSucceeded;
 
     const renderMock = vi.fn();
+    let finishLocaleLoad = () => {};
+    const localeReady = new Promise<void>((resolve) => { finishLocaleLoad = resolve; });
+    vi.doMock('./i18n', async (importOriginal) => ({
+      ...await importOriginal<typeof import('./i18n')>(),
+      ensureLocaleLoaded: () => localeReady,
+    }));
     vi.doMock('react-dom/client', () => ({
       createRoot: () => ({ render: renderMock }),
     }));
@@ -81,6 +93,7 @@ describe('pre-boot recovery and boot hook', () => {
         getUserId: () => undefined,
         resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
       },
+      ensureApiClientReady: async () => undefined,
     }));
     vi.doMock('./sessionLifecycle', () => ({
       ensureCacheOwner: async () => undefined,
@@ -94,8 +107,11 @@ describe('pre-boot recovery and boot hook', () => {
     }));
 
     const { ErrorBoundary } = await import('./components/ErrorBoundary');
-    await import('./main');
-
+    const { appReady } = await import('./main');
+    expect(renderMock).not.toHaveBeenCalled();
+    expect(bootSucceeded).not.toHaveBeenCalled();
+    finishLocaleLoad();
+    await appReady;
     expect(renderMock).toHaveBeenCalledTimes(1);
     const renderedTree = renderMock.mock.calls[0]?.[0] as { props?: { children?: { type?: unknown; props?: { scope?: string } } } };
     expect(renderedTree?.props?.children?.type).toBe(ErrorBoundary);

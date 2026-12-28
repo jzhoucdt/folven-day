@@ -1,4 +1,5 @@
-import { compareSemver } from './appUpdater';
+import { evaluateSelfHostedUpdateGate as evaluateSharedUpdateGate } from '@folven/desktop-updater';
+import { compareSemver, parseUpdateVersionCore } from './appUpdater';
 import { checkDesktopUpdate, installPredownloadedUpdate, predownloadDesktopUpdate, type DesktopUpdateReady } from '../native/tauriBridge';
 import type { SyncMode } from './apiClient';
 import { fetchServerInfo } from './versionStatus';
@@ -16,10 +17,20 @@ export function evaluateSelfHostedUpdateGate(input: {
   const min = input.minServerVersion?.trim();
   if (input.syncMode !== 'self-hosted' || !min) return { allowed: true };
   const server = input.serverVersion?.trim() || null;
-  if (input.serverLegacy || !server || compareSemver(server, min) < 0) {
-    return { allowed: false, reason: 'server-too-old', minServerVersion: min, serverVersion: server };
-  }
-  return { allowed: true };
+  const minCore = parseUpdateVersionCore(min);
+  const serverCore = parseUpdateVersionCore(server);
+  const gate = evaluateSharedUpdateGate({
+    ...input,
+    minServerVersion: minCore ?? min,
+    serverVersion: serverCore ?? server,
+  });
+  // Repeat the comparison with the historical rules for versions outside the shared format.
+  const allowed = server && !input.serverLegacy && (!minCore || !serverCore)
+    ? compareSemver(server, min) >= 0
+    : gate.allowed;
+  return allowed
+    ? { allowed: true }
+    : { allowed: false, reason: 'server-too-old', minServerVersion: min, serverVersion: server };
 }
 
 export async function stageDesktopUpdate(syncMode: SyncMode, request: (path: string) => Promise<unknown>): Promise<{

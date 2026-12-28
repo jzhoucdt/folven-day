@@ -94,6 +94,8 @@ async def import_ics(
             if task is None:
                 task = native_by_id.get(_native_task_id(item.ical_uid))
             values = asdict(item)
+            if item.is_pinned is None:
+                del values["is_pinned"]
             if task is None:
                 task = Task(user_id=user.id, **values)
                 db.add(task)
