@@ -194,6 +194,33 @@ describe('SettingsView', () => {
     expect(connected?.textContent).not.toContain('服务器地址');
   });
 
+  it('keeps MCP access tokens visible with a sign-in hint and preview when signed out', async () => {
+    useI18nStore.getState().setLanguage('en-US');
+    const onSignIn = vi.fn();
+    await act(async () => root.render(
+      <SettingsView avatarUrl='/a.png' avatarCustom={false} onChangeAvatar={async () => undefined} connected={false} onSignIn={onSignIn} />,
+    ));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    const tokensEntry = entry('tokens');
+    expect(tokensEntry).not.toBeNull();
+    expect(tokensEntry?.textContent).toContain('MCP access tokens');
+    expect(tokensEntry?.textContent).toContain('Sign in');
+
+    await click(tokensEntry);
+    expect(container.textContent).toContain('AI & MCP Access');
+    expect(container.textContent).toContain('Personal Access Token');
+    await click(button('Sign in with Folven ID'));
+    expect(onSignIn).toHaveBeenCalledWith('');
+
+    onSignIn.mockClear();
+    await click(entry('syncServer'));
+    expect(container.textContent).toContain('Stored in browser storage');
+    expect(container.textContent).toContain('First sign-in creates a safety backup and merges your local tasks');
+    await click(button('Sign in to create MCP token'));
+    expect(onSignIn).toHaveBeenCalledWith('');
+  });
+
   describe('entries match getVisibleSections (T1, T9)', () => {
     it.each(Object.keys(envCases) as (keyof typeof envCases)[])('wide menu and narrow list on %s', async (name) => {
       const expected = getVisibleSections(setEnv(name)).map((section) => section.id);

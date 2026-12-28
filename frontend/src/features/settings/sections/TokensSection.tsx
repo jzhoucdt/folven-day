@@ -21,7 +21,12 @@ function Skeleton() {
 }
 
 /** The plaintext token lives only in this component's state: leaving the page unmounts it and clears the value. */
-export function TokensSection({ data, notify }: { data: SecurityData; notify: SettingsResult }) {
+export function TokensSection({ data, notify, connected = true, onSignIn }: {
+  data: SecurityData;
+  notify: SettingsResult;
+  connected?: boolean;
+  onSignIn?: (server: string) => void;
+}) {
   const { t } = useI18n();
   const { tokens, tokensStatus, setTokens, retryTokens } = data;
   const iconScale = useIconScale();
@@ -38,6 +43,27 @@ export function TokensSection({ data, notify }: { data: SecurityData; notify: Se
     const timer = window.setTimeout(() => setCopyState('idle'), 2000);
     return () => window.clearTimeout(timer);
   }, [copyState]);
+
+  if (!connected) {
+    return (
+      <SettingsCard id='pat-signed-out'>
+        <div className='flex flex-wrap items-center gap-2.5'>
+          <span className={subtleIcon}><KeyRound size={17 * iconScale} aria-hidden /></span>
+          <h3 id='pat-signed-out-heading' className={heading}>{t('settings.sync.mcpPreviewTitle')}</h3>
+          <span className='inline-flex items-center rounded-full border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] px-2.5 py-0.5 text-11 font-medium text-[color:var(--text-secondary)]'>
+            {t('settings.sync.mcpPreviewBadge')}
+          </span>
+        </div>
+        <p className={caption}>{t('settings.tokens.signedOutDescription')}</p>
+        <p className={caption}>{t('settings.tokens.signedOutMergeNote')}</p>
+        <div>
+          <button type='button' className={primaryButton} onClick={() => onSignIn?.('')}>
+            {t('settings.sync.signInWithFolvenId')}
+          </button>
+        </div>
+      </SettingsCard>
+    );
+  }
 
   async function createToken(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
