@@ -92,7 +92,7 @@ def print_result(value: object, *, json_output: bool, table: str | None = None) 
         stdout = sys.stdout
         if getattr(stdout, "buffer", None) is not None and stdout.encoding != "utf-8":
             stdout.flush()
-            stdout.buffer.write(output.encode("utf-8"))
+            stdout.buffer.write(output.encode())
         else:
             stdout.write(output)
     else:

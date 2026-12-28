@@ -5,9 +5,9 @@ import hmac
 import re
 import secrets
 import asyncio
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import AsyncIterator
 from uuid import UUID
 from weakref import WeakKeyDictionary
 

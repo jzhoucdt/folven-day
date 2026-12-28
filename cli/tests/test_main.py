@@ -363,7 +363,7 @@ def test_json_is_utf8_on_a_legacy_encoded_pipe(monkeypatch):
         with monkeypatch.context() as patch:
             patch.setattr(cli.sys, "stdout", stdout)
             print_result(TASK_DATA, json_output=True)
-        assert "写报告".encode("utf-8") in buffer.getvalue()
+        assert "写报告".encode() in buffer.getvalue()
         assert json.loads(buffer.getvalue()) == TASK_DATA
 
 

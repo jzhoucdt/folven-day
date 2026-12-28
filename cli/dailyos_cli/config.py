@@ -95,7 +95,7 @@ def mask_token(token: str) -> str:
 
 def focus_path(config: Config, path: Path) -> Path:
     endpoint = config.url.rstrip("/").removesuffix("/mcp")
-    profile = hashlib.sha256(f"{path.name}\0{endpoint}\0{config.token}".encode("utf-8")).hexdigest()[:24]
+    profile = hashlib.sha256(f"{path.name}\0{endpoint}\0{config.token}".encode()).hexdigest()[:24]
     return path.with_name(f".focus-{profile}.json")
 
 

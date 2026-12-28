@@ -3,14 +3,12 @@ from dataclasses import dataclass, field
 from math import ceil
 from time import monotonic
 from collections.abc import Awaitable, Callable
-from typing import TypeVar
 
 from fastapi import HTTPException, Request
 
 ACCOUNT_FAILURE_LIMIT = 5
 IP_FAILURE_LIMIT = 25
 FAILURE_WINDOW_SECONDS = 15 * 60
-T = TypeVar("T")
 
 
 @dataclass
@@ -28,7 +26,7 @@ class PasswordLoginLimiter:
         self._attempts: dict[tuple[str, str], Attempts] = {}
         self._next_cleanup = 0.0
 
-    async def verify(self, ip: str, account: str, verifier: Callable[[], Awaitable[T]]) -> T | None:
+    async def verify[T](self, ip: str, account: str, verifier: Callable[[], Awaitable[T]]) -> T | None:
         now = monotonic()
         if now >= self._next_cleanup:
             for key, attempts in list(self._attempts.items()):
@@ -63,7 +61,7 @@ class PasswordLoginLimiter:
                 bucket.in_progress -= 1
 
 
-async def verify_login_password(request: Request, account: str, verifier: Callable[[], Awaitable[T]]) -> T | None:
+async def verify_login_password[T](request: Request, account: str, verifier: Callable[[], Awaitable[T]]) -> T | None:
     ip = request.client.host if request.client else ""
     limiter = getattr(request.app.state, "password_login_limiter", None)
     if limiter is None:

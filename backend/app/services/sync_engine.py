@@ -284,7 +284,7 @@ def _parse_value(column: Any, value: Any) -> Any:
     if python_type is UUID and not isinstance(value, UUID):
         return UUID(str(value))
     if python_type is datetime and isinstance(value, str):
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return datetime.fromisoformat(value)
     if python_type is date and isinstance(value, str):
         return date.fromisoformat(value)
     if python_type is time and isinstance(value, str):

@@ -52,7 +52,7 @@ async def authenticate_token(
     prefix = match.group(1)
     result = await session.execute(select(McpToken).where(McpToken.key_prefix == prefix))
     candidates = result.scalars().all()
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
     now = datetime.now(UTC)
     found = next(
         (
