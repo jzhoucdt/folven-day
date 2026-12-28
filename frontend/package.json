@@ -1,6 +1,6 @@
 {
   "name": "dailyos-frontend",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "lint": "tsc --noEmit && npm run check:focus-outlines",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build",
     "check:focus-outlines": "node scripts/check-focus-outlines.mjs",

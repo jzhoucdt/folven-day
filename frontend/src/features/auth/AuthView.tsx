@@ -40,7 +40,9 @@ function readInviteParam(): string {
 }
 
 interface AuthConfig {
-  auth_mode: 'password' | 'sms';
+  auth_mode: 'password' | 'sms' | 'oidc';
+  local_login_enabled?: boolean;
+  oidc?: { enabled: boolean; display_name: string };
   folvenId?: boolean;
   allow_signup: boolean;
   signup_mode?: 'closed' | 'invite' | 'open';
@@ -73,7 +75,7 @@ async function loadAuthConfig(signal: AbortSignal): Promise<AuthConfig> {
   if (!isJsonObject(next) || (next.auth_mode !== undefined && typeof next.auth_mode !== 'string')) {
     throw new AuthInputError('auth.serverUnavailable');
   }
-  if (next.auth_mode === 'password' || next.auth_mode === 'sms') return next as unknown as AuthConfig;
+  if (next.auth_mode === 'password' || next.auth_mode === 'sms' || next.auth_mode === 'oidc') return next as unknown as AuthConfig;
 
   signal.throwIfAborted();
   let idConfig: unknown;
@@ -219,6 +221,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [inviteCode, setInviteCode] = useState(readInviteParam);
   const [busy, setBusy] = useState(false);
+  const [desktopOidcPending, setDesktopOidcPending] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [captchaToken, setCaptchaToken] = useState('');
   const [captchaReset, setCaptchaReset] = useState(0);
@@ -229,10 +232,12 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   const sms = config?.auth_mode === 'sms';
   const folvenId = sms && config?.folvenId === true;
   const setup = config?.needs_setup === true && !isDemoMode();
+  const oidcOnly = !setup && (config?.auth_mode === 'oidc' || config?.local_login_enabled === false);
+  const oidcBusy = oidcPending || desktopOidcPending;
   const signupMode = config?.signup_mode ?? (config?.allow_signup ? 'open' : 'closed');
   const signupAllowed = signupMode !== 'closed';
   const inviteRequired = signupMode === 'invite';
-  const captchaAction = !setup && (sms || signup);
+  const captchaAction = !setup && !oidcOnly && (sms || signup);
   const aliyun = useAliyunCaptcha(captchaAction && config?.provider === 'aliyun', async (token, meta) => {
     const { ok, errorKey } = await authenticate(sms ? 'send' : 'signup', token, meta);
     return { captchaResult: errorKey !== 'auth.captchaRequired' && errorKey !== 'auth.captchaFailed', bizResult: ok };
@@ -420,7 +425,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (oidcPending) return;
+    if (oidcOnly || oidcBusy) return;
     if (!config) {
       setBusy(true);
       setFeedback(undefined);
@@ -471,6 +476,13 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     }
   }
 
+  const inviteCodeInput = <input className={input} name="invite_code" autoComplete="off" spellCheck={false} autoCapitalize="characters" required
+    placeholder="DAILY-XXXX-XXXX" value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} />;
+  const oidcSignIn = config && !setup && <OidcSignIn variant={oidcOnly ? 'primary' : 'secondary'} server={server} inviteCode={inviteCode}
+    discoveredProvider={config.oidc} disabled={busy || oidcBusy || (!oidcOnly && aliyun.opening)}
+    onAuthenticated={onAuthenticated} onError={(key) => setFeedback({ error: true, message: key })}
+    onPendingChange={setDesktopOidcPending} />;
+
   const card = (
       <section className="auth-card w-full max-w-sm p-5 sm:p-7">
         <header className="flex items-center gap-3 mb-6">
@@ -494,12 +506,15 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
         </div>}
         <form className="grid gap-3.5" onSubmit={(event) => void submit(event)}>
           <OidcCallbackFeedback error={oidcError} pending={oidcPending} />
-          {native && useSelfHosted && <label className={field}>
+          {native && useSelfHosted && !oidcOnly && <label className={field}>
             <span>{t('auth.serverAddress')}</span>
             <input className={input} inputMode="url" autoComplete="url" spellCheck={false} autoCapitalize="none" required
               placeholder="https://day.example.com" value={server} disabled={busy || aliyun.opening} onChange={(event) => updateServer(event.target.value)} />
           </label>}
-          {!config ? null : setup ? <>
+          {!config ? null : oidcOnly ? inviteRequired && <label className={field}>
+            <span>{t('auth.inviteCode')}</span>
+            {inviteCodeInput}
+          </label> : setup ? <>
             <label className={field}><span>{t('auth.username')}</span>
               <input className={input} name="username" autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} />
             </label>
@@ -514,8 +529,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
             </label>
           </> : sms ? <>
             {signup && inviteRequired && <label className={field}><span>{t('auth.inviteCode')}</span>
-              <input className={input} name="invite_code" autoComplete="off" spellCheck={false} autoCapitalize="characters" required placeholder="DAILY-XXXX-XXXX"
-                value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} />
+              {inviteCodeInput}
               {inviteRegistrationUrl && <a href={inviteRegistrationUrl} target="_blank" rel="noopener noreferrer"
                 className="justify-self-start text-xs text-[color:var(--fv-ink-secondary)] underline-offset-4 hover:underline"
                 onClick={(event) => {
@@ -532,7 +546,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
                 <input className={input} autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required
                   value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
               </label>
-              <button type="button" className={button} disabled={busy || seconds > 0 || aliyun.opening} onClick={() => void sendCode()}>
+              <button type="button" className={button} disabled={busy || oidcBusy || seconds > 0 || aliyun.opening} onClick={() => void sendCode()}>
                 {seconds > 0 ? t('auth.resendCountdown', { count: seconds }) : t('auth.getCode')}
               </button>
             </div>
@@ -549,8 +563,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
                 <input className={input} type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
               </label>
               {inviteRequired && <label className={field}><span>{t('auth.inviteCode')}</span>
-                <input className={input} name="invite_code" autoComplete="off" spellCheck={false} autoCapitalize="characters" required placeholder="DAILY-XXXX-XXXX"
-                  value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} />
+                {inviteCodeInput}
               </label>}
             </> :<label className={field}><span>{t('auth.usernameOrEmail')}</span>
               <input className={input} autoComplete="username" required value={identifier} onChange={(event) => setIdentifier(event.target.value)} />
@@ -567,27 +580,27 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
           {captchaAction && config?.provider === 'turnstile' && <Turnstile key={captchaReset} siteKey={config.site_key} onToken={setCaptchaToken} />}
           {feedback && <p className={'text-xs ' + (feedback.error ? 'text-[color:var(--priority-high)]' : 'text-[color:var(--text-secondary)]')}
             role={feedback.error ? 'alert' : 'status'}>{t(feedback.message)}</p>}
-          <button className={button} type="submit" disabled={busy || aliyun.opening || oidcPending}>
+          {oidcOnly ? oidcSignIn : <button className={button} type="submit" disabled={busy || aliyun.opening || oidcBusy}>
             {busy ? t('auth.working') : useSelfHosted && !config ? t('auth.applyServer') : setup ? t('auth.setupSubmit') : signup ? t('auth.signUp') : t('auth.signIn')}
-          </button>
+          </button>}
           {native && <button type="button" className="justify-self-start text-xs text-[color:var(--fv-ink-tertiary)] hover:text-[color:var(--fv-ink-secondary)]"
             aria-expanded={useSelfHosted} disabled={busy || aliyun.opening} onClick={toggleSelfHosted}>
             {t(useSelfHosted ? 'auth.useOfficialServer' : 'auth.useSelfHosted')}
           </button>}
-          {!setup && folvenId && signup && <button type="button" className="justify-self-start text-xs text-[color:var(--text-secondary)]"
-            disabled={busy || aliyun.opening} onClick={() => { setSignup(false); setCode(''); setCaptchaToken(''); setFeedback(undefined); setAcceptedTerms(false); }}>
+          {!oidcOnly && !setup && folvenId && signup && <button type="button" className="justify-self-start text-xs text-[color:var(--text-secondary)]"
+            disabled={busy || aliyun.opening || oidcBusy} onClick={() => { setSignup(false); setCode(''); setCaptchaToken(''); setFeedback(undefined); setAcceptedTerms(false); }}>
             {t('auth.backToSignIn')}
           </button>}
-          {!setup && folvenId && !signup && signupAllowed && <button type="button" className="justify-self-start text-xs text-[color:var(--text-secondary)]"
-            disabled={busy || aliyun.opening} onClick={() => { setSignup(true); setCode(''); setCaptchaToken(''); setFeedback(undefined); }}>
+          {!oidcOnly && !setup && folvenId && !signup && signupAllowed && <button type="button" className="justify-self-start text-xs text-[color:var(--text-secondary)]"
+            disabled={busy || aliyun.opening || oidcBusy} onClick={() => { setSignup(true); setCode(''); setCaptchaToken(''); setFeedback(undefined); }}>
             {t('auth.createAccount')}
           </button>}
-          {!setup && folvenId && !signup && !signupAllowed && <p className="text-xs text-[color:var(--text-tertiary)]">{t('auth.signupDisabled')}</p>}
-          {!setup && !sms && signupAllowed && <button type="button" className="text-xs text-[color:var(--text-secondary)]"
-            disabled={busy || aliyun.opening} onClick={() => { setSignup(!signup); setCaptchaToken(''); setFeedback(undefined); }}>
+          {!oidcOnly && !setup && folvenId && !signup && !signupAllowed && <p className="text-xs text-[color:var(--text-tertiary)]">{t('auth.signupDisabled')}</p>}
+          {!oidcOnly && !setup && !sms && signupAllowed && <button type="button" className="text-xs text-[color:var(--text-secondary)]"
+            disabled={busy || aliyun.opening || oidcBusy} onClick={() => { setSignup(!signup); setCaptchaToken(''); setFeedback(undefined); }}>
             {signup ? t('auth.backToSignIn') : t('auth.createAccount')}
           </button>}
-          {config && !setup && <OidcSignIn server={server} inviteCode={inviteCode} disabled={busy || aliyun.opening || oidcPending} />}
+          {!oidcOnly && oidcSignIn}
         </form>
       </section>
   );
