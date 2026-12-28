@@ -189,7 +189,7 @@ describe('SettingsView', () => {
     const connected = container.querySelector('.sync-server-details');
     expect(connected).toBeTruthy();
     expect(connected?.querySelector('input[autocomplete=url]')).toBeNull();
-    expect(connected?.querySelectorAll('dt')).toHaveLength(1);
+    expect(connected?.querySelectorAll('dt')).toHaveLength(4);
     expect(connected?.querySelector('dd')?.textContent).toBe('user-1');
     expect(connected?.textContent).not.toContain('服务器地址');
   });

@@ -50,7 +50,7 @@ import { DesktopUpdatePill } from './components/DesktopUpdatePill';
 import { LiveAnnouncer, announce } from './components/LiveAnnouncer';
 import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useFlipList } from './lib/useFlipList';
-import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
+import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId, type SyncHealth } from './runtime';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
@@ -89,9 +89,30 @@ const backInHistory = () => window.history.back();
 const subscribeSession = (callback: () => void) => apiClient.subscribeSession(callback);
 const getAuthenticated = () => apiClient.getWorkspaceKey() || 'local';
 
+const FALLBACK_SYNC_HEALTH: SyncHealth = {
+  socketConnected: true,
+  socketState: 'connected',
+  syncing: false,
+  lastSyncedAt: null,
+  retryAt: null,
+  retryCount: 0,
+  lastError: null,
+  lastErrorAt: null,
+};
+const noopSubscribe = () => () => undefined;
+const getFallbackSyncHealth = () => FALLBACK_SYNC_HEALTH;
+const RECONNECT_ANNOUNCE_DEBOUNCE_MS = 2000;
+
 function useSyncStatus(userId: string, connected: boolean) {
   const [counts, setCounts] = useState({ pending: 0, conflicts: 0 });
   const [online, setOnline] = useState(() => navigator.onLine);
+  const engine = getSyncEngine();
+  const hasHealthStore = typeof engine?.subscribeSyncHealth === 'function' && typeof engine?.getSyncHealth === 'function';
+  const health = useSyncExternalStore(
+    hasHealthStore ? engine.subscribeSyncHealth : noopSubscribe,
+    hasHealthStore ? engine.getSyncHealth : getFallbackSyncHealth,
+    getFallbackSyncHealth,
+  );
   useEffect(() => {
     const database = getDb();
     const subscription = liveQuery(() => database.outbox.toArray()).subscribe({ next: (entries) => setCounts({
@@ -106,11 +127,17 @@ function useSyncStatus(userId: string, connected: boolean) {
     window.addEventListener('offline', update);
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, []);
+  const demo = isDemoMode();
+  const hasError = connected && !demo && health.lastError !== null;
+  const socketDegraded = connected && !demo && !health.socketConnected;
   const label = !connected ? t('settings.sync.local')
+    : !online ? (counts.pending ? t('app.sync.offlinePending', { count: counts.pending }) : t('app.sync.offline'))
     : counts.conflicts ? t('app.sync.conflicts', { count: counts.conflicts })
-    : !online || counts.pending ? t('app.sync.pending', { count: counts.pending })
-    : t(isDemoMode() ? 'app.sync.local' : 'app.sync.online');
-  return { label, online, ...counts };
+    : hasError ? t('app.sync.error')
+    : health.syncing || counts.pending ? (counts.pending ? t('app.sync.pending', { count: counts.pending }) : t('app.sync.syncing'))
+    : socketDegraded ? t(health.socketState === 'reconnecting' || health.socketState === 'connecting' ? 'app.sync.reconnecting' : 'app.sync.livePaused')
+    : t(demo ? 'app.sync.local' : 'app.sync.online');
+  return { label, online, health, hasError, socketDegraded, ...counts };
 }
 
 function getGreeting(hour: number, name: string) {
@@ -173,23 +200,38 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const focus = useFocusSession();
   const isFocusRunning = focus.active?.status === 'running';
   const syncStatus = useSyncStatus(userId, connected);
+  const syncPhase = !connected ? 'local'
+    : !syncStatus.online ? `offline:${syncStatus.pending}`
+    : syncStatus.conflicts ? `conflicts:${syncStatus.conflicts}`
+    : syncStatus.hasError ? 'error'
+    : syncStatus.health.syncing || syncStatus.pending || !data.tasksReady ? 'syncing'
+    : syncStatus.socketDegraded ? (syncStatus.health.socketState === 'reconnecting' || syncStatus.health.socketState === 'connecting' ? 'reconnecting' : 'paused')
+    : 'synced';
   const sidebarStatus = syncMode === 'local' ? t('sidebar.sync.local')
-    : !syncStatus.online || syncStatus.conflicts ? syncStatus.label
-    : syncStatus.pending || !data.tasksReady ? t(syncMode === 'cloud' ? 'sidebar.sync.cloudSyncing' : 'sidebar.sync.selfHostedSyncing')
+    : !syncStatus.online || syncStatus.conflicts || syncStatus.hasError ? syncStatus.label
+    : syncStatus.health.syncing || syncStatus.pending || !data.tasksReady ? t(syncMode === 'cloud' ? 'sidebar.sync.cloudSyncing' : 'sidebar.sync.selfHostedSyncing')
+    : syncStatus.socketDegraded ? syncStatus.label
     : t(syncMode === 'cloud' ? 'sidebar.sync.cloud' : 'sidebar.sync.selfHosted');
   const railSyncStatus = connected ? sidebarStatus : t('sidebar.sync.localRail');
-  const SyncIcon = connected ? Cloud : CloudOff;
-  const syncPhase = !connected ? 'local'
-    : syncStatus.conflicts ? `conflicts:${syncStatus.conflicts}`
-    : !syncStatus.online ? `offline:${syncStatus.pending}`
-    : syncStatus.pending || !data.tasksReady ? 'syncing' : 'synced';
+  const SyncIcon = connected && syncStatus.online && !syncStatus.hasError && !syncStatus.socketDegraded ? Cloud : CloudOff;
   const syncStateKey = `${syncMode}:${syncPhase}`;
-  const previousSyncState = useRef(syncStateKey);
+  const lastAnnouncedSyncState = useRef(syncStateKey);
   useEffect(() => {
-    if (previousSyncState.current === syncStateKey) return;
-    previousSyncState.current = syncStateKey;
-    if (connected && !inDemoShell) announce(sidebarStatus);
-  }, [syncStateKey, sidebarStatus, connected, inDemoShell]);
+    if (lastAnnouncedSyncState.current === syncStateKey) return;
+    if (!connected || inDemoShell) {
+      lastAnnouncedSyncState.current = syncStateKey;
+      return;
+    }
+    if (syncPhase === 'reconnecting' || syncPhase === 'paused') {
+      const timer = window.setTimeout(() => {
+        lastAnnouncedSyncState.current = syncStateKey;
+        announce(sidebarStatus);
+      }, RECONNECT_ANNOUNCE_DEBOUNCE_MS);
+      return () => window.clearTimeout(timer);
+    }
+    lastAnnouncedSyncState.current = syncStateKey;
+    announce(sidebarStatus);
+  }, [syncStateKey, syncPhase, sidebarStatus, connected, inDemoShell]);
   const announcements = useActiveAnnouncements();
   const [syncRestriction, setSyncRestriction] = useState<CloudSyncRestriction | null>(null);
   const [dismissedRestrictionAt, setDismissedRestrictionAt] = useState<string | null>(null);
@@ -1041,7 +1083,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   </div>
                   {showChineseCalendar && <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>}
                 </div>
-                {!inDemoShell && <button type="button" className="sidebar-sync-card" onClick={openSyncSettings}>
+                {!inDemoShell && <button type="button" className="sidebar-sync-card" data-sync-state={syncPhase} onClick={openSyncSettings}>
                   <strong>{sidebarStatus}</strong>
                   {!connected && <span>{t('sidebar.sync.localAction')}</span>}
                 </button>}
