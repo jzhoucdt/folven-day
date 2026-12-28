@@ -31,20 +31,20 @@ vi.mock('./runtime', () => ({
     resolveUrl: (path: string) => new URL(path, 'https://dailyos.test'),
     subscribeSession: () => () => undefined,
   },
-  db: {
+  getDb: () => ({
     outbox: { toArray: async () => [] },
     taskAttachmentUploads: { where: () => ({ equals: () => ({ sortBy: async () => [] }) }) },
-  },
+  }),
   deleteEntity: async () => undefined,
   describeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   refreshPreferences: async () => undefined,
   refreshProfile: async () => undefined,
   saveProfile: async () => undefined,
   startNativeWorkspace: () => () => undefined,
-  syncEngine: {
+  getSyncEngine: () => ({
     enqueueMutation: async () => undefined,
     subscribeEvents: () => () => undefined,
-  },
+  }),
   syncPendingPreferences: async () => undefined,
   updatePreferences: async () => undefined,
   useEntities: () => [],

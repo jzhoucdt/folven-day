@@ -7,7 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ensureLocaleLoaded, initializeI18n, useI18nStore } from './i18n';
 import { startLanguageSync } from './i18n/languageSync';
 import { apiClient, ensureApiClientReady } from './lib/apiClient';
-import { syncEngine } from './storage/syncEngine';
+import { getSyncEngine } from './storage/syncEngine';
 import { startCustomThemeSync } from './theme/customThemeSync';
 import { ensureCacheOwner } from './sessionLifecycle';
 
@@ -43,7 +43,7 @@ export const appReady = Promise.all([ensureLocaleLoaded(), ensureApiClientReady(
   unsubscribe = apiClient.subscribeSession((authenticated) => {
     stopThemeSync();
     stopLanguageSync();
-    syncEngine.stop();
+    getSyncEngine().stop();
     if (authenticated) {
       const userId = apiClient.getUserId();
       void (async () => {
@@ -54,11 +54,12 @@ export const appReady = Promise.all([ensureLocaleLoaded(), ensureApiClientReady(
           stopThemeSync = startCustomThemeSync(apiClient, scope);
           stopLanguageSync = startLanguageSync(apiClient, scope);
         }
-        syncEngine.start();
-        void syncEngine.syncNativeOutbox();
+        const engine = getSyncEngine();
+        engine.start();
+        void engine.syncNativeOutbox();
       })();
     } else useI18nStore.getState().selectScope(null);
-    if (!authenticated) void syncEngine.syncNativeOutbox();
+    if (!authenticated) void getSyncEngine().syncNativeOutbox();
   });
 });
 
@@ -71,7 +72,7 @@ if (import.meta.hot) {
     stopThemeSync();
     stopLanguageSync();
     stopI18n();
-    syncEngine.stop();
+    getSyncEngine().stop();
   });
 }
 

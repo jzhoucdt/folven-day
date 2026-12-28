@@ -99,11 +99,11 @@ describe('pre-boot recovery and boot hook', () => {
       ensureCacheOwner: async () => undefined,
     }));
     vi.doMock('./storage/syncEngine', () => ({
-      syncEngine: {
+      getSyncEngine: () => ({
         start: () => undefined,
         stop: () => undefined,
         syncNativeOutbox: async () => undefined,
-      },
+      }),
     }));
 
     const { ErrorBoundary } = await import('./components/ErrorBoundary');
