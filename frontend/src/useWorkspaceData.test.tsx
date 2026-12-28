@@ -282,7 +282,7 @@ describe('Workspace UI memoization and sidebar counts', () => {
     const sidebar = within(screen.getByRole('complementary', { name: 'Task list navigation' }));
     // Verify single-pass sidebar counts match seeded tasks (excluding abandoned from open counts)
     expect(sidebar.getByRole('button', { name: /Inbox/ }).textContent).toContain('1');
-    expect(sidebar.getByRole('button', { name: /Filters/ }).textContent).toContain('1');
+    expect(sidebar.queryByRole('button', { name: /Filters/ })).toBeNull();
     expect(sidebar.getByRole('button', { name: /Abandoned/ }).textContent).toContain('1');
     expect(sidebar.getByRole('button', { name: /^Alpha/ }).textContent).toContain('1');
     expect(sidebar.getByRole('button', { name: /^Beta/ }).textContent).toContain('0');

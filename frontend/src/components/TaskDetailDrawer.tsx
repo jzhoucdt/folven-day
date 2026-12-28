@@ -63,10 +63,10 @@ function ScheduleRow({ icon: Icon, label, value, subtitle, onClick }: {
 }) {
   return (
     <button type="button" onClick={onClick}
-      className="w-full flex items-start gap-2.5 text-left py-1 rounded-lg hover:bg-[color:var(--surface-hover)] px-2 -mx-2 transition-colors">
+      className="w-full flex items-start gap-2.5 text-left py-1 rounded-lg hover:bg-[color:var(--surface-hover)] fv-focus-ring px-2 -mx-2 transition-colors">
       <Icon className="w-4 h-4 mt-0.5 shrink-0 text-[color:var(--accent)]" />
-      <span className="w-12 shrink-0 whitespace-nowrap text-sm font-medium text-[color:var(--text-secondary)]">{label}</span>
-      <span className="min-w-0 flex-1 text-sm font-medium text-[color:var(--text-primary)] tabular-nums">
+      <span className="w-[5.5rem] shrink-0 text-13 font-medium leading-snug text-[color:var(--text-secondary)]">{label}</span>
+      <span className="min-w-0 flex-1 text-13 font-medium text-[color:var(--text-primary)] tabular-nums">
         {value}
         {subtitle && <span className="block mt-0.5 text-xs font-normal text-[color:var(--text-secondary)]">{subtitle}</span>}
       </span>
@@ -469,9 +469,10 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
 
           {/* Schedule, Lunar Tag, List & Priority Metadata Rows */}
           <div className="border-y border-[color:var(--border-hairline)] py-3.5 space-y-3">
-            <ScheduleRow icon={Calendar} label={t('tasks.date')} value={dateLabel} subtitle={task.lunarTag}
+            <ScheduleRow icon={Calendar} label={t('tasks.dueDate')} value={dateLabel} subtitle={task.lunarTag}
               onClick={() => openSchedule('due')} />
-            <ScheduleRow icon={CalendarClock} label={t('tasks.time')} value={timeLabel}
+            <ScheduleRow icon={CalendarClock} label={t('tasks.timeBlockCalendar')} value={timeLabel}
+              subtitle={t('tasks.timeBlockCalendarHint')}
               onClick={() => openSchedule('block')} />
             <ScheduleRow icon={Bell} label={t('tasks.drawerReminder')}
               value={reminderSummary((blockSchedule ?? schedule).reminderOffsets)}

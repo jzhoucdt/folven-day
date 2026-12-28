@@ -19,6 +19,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Tag,
   Trash2,
   X,
@@ -68,11 +69,13 @@ interface TasksViewProps {
   activeTagLabel?: string;
   tagItems?: { id: string; label: string; color: string | null; count: number }[];
   onAddTag?: () => void;
+  onUpsertTag?: (name: string, colorHex: string | null) => Promise<string>;
   onEditTag?: (tagId: string) => void;
   onDeleteTag?: (tagId: string) => void;
   /** Active habits scheduled for today (already filtered by schedule and showInToday). */
   todayHabits?: Habit[];
   onToggleHabit?: (id: string) => void;
+  onOpenHabits?: () => void;
   /** Opens the mobile slide-out navigation drawer. */
   onOpenMenu?: () => void;
   syncMode?: SyncMode;
@@ -134,10 +137,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
   isMobile = false,
   activeTagLabel,
   tagItems = [],
+  onUpsertTag,
   onEditTag,
   onDeleteTag,
   todayHabits = [],
   onToggleHabit,
+  onOpenHabits,
   onOpenMenu,
   syncMode = 'local',
   isSyncHydrating = false,
@@ -157,6 +162,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [quickNote, setQuickNote] = useState('');
   const [showNote, setShowNote] = useState(false);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const [quickNewTag, setQuickNewTag] = useState('');
+  const [creatingQuickTag, setCreatingQuickTag] = useState(false);
   const tagPickerRef = useRef<HTMLDivElement>(null);
   const activeTagItem = activeTagLabel ? tagItems.find((tag) => tag.label === activeTagLabel) : undefined;
   const [showCompleted, setShowCompleted] = useState(true);
@@ -565,6 +572,24 @@ export const TasksView: React.FC<TasksViewProps> = ({
       <button type="button" aria-label={t('tasks.ignoreRecognition')} onClick={() => setIgnoredParse(activeParse.label)} className="grid shrink-0 place-items-center rounded-full hover:opacity-70"><X className="h-3 w-3" /></button>
     </span>
   ) : null;
+  const handleQuickCreateTag = async () => {
+    const clean = quickNewTag.trim().replace(/^#+/, '');
+    if (!clean || creatingQuickTag) return;
+    setCreatingQuickTag(true);
+    setError('');
+    try {
+      if (onUpsertTag && !tagItems.some((tag) => tag.label.replace(/^#+/, '').toLowerCase() === clean.toLowerCase())) {
+        await onUpsertTag(clean, null);
+      }
+      setPickedTags((current) => mergeTagNames(current, [`#${clean}`]));
+      setQuickNewTag('');
+    } catch {
+      setError(t('tasks.createTagFailed'));
+    } finally {
+      setCreatingQuickTag(false);
+    }
+  };
+
   const currentListId: Task['listId'] = quickList ?? (customLists.some((list) => list.id === activeList) ? activeList : 'inbox');
   const renderMobileQuickAdd = () => (
     <form onSubmit={(event) => void handleQuickAdd(event)} className='flex flex-col gap-3'>
@@ -610,8 +635,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
           <button type='button' aria-label={t('tasks.selectTags')} aria-haspopup='listbox' aria-expanded={tagPickerOpen} onClick={() => setTagPickerOpen((open) => !open)}
             className={`grid size-10 place-items-center rounded-xl active:bg-[color:var(--surface-hover)] ${pickedTags.length > 0 ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}><Tag className='w-[calc(18*var(--u))] h-[calc(18*var(--u))]' /></button>
           {tagPickerOpen && (
-            <div role='listbox' aria-multiselectable='true' aria-label={t('tasks.selectTags')} className='absolute left-0 bottom-full z-30 mb-1.5 max-h-52 w-52 overflow-y-auto rounded-xl border border-[#E6E7EB] bg-[#FFFFFF] p-1 shadow-lg dark:border-[#2E3036] dark:bg-[#1D1E22]'>
-              {tagItems.length === 0 && <div className='px-2.5 py-2 text-xs text-[color:var(--text-muted)]'>{t('tasks.noTagsQuickCreate')}</div>}
+            <div role='listbox' aria-multiselectable='true' aria-label={t('tasks.selectTags')} className='absolute left-0 bottom-full z-30 mb-1.5 max-h-60 w-56 overflow-y-auto rounded-xl border border-[#E6E7EB] bg-[#FFFFFF] p-1.5 shadow-lg dark:border-[#2E3036] dark:bg-[#1D1E22]'>
+              {tagItems.length === 0 && <div className='px-2 py-1.5 text-xs text-[color:var(--text-muted)]'>{t('tasks.noTagsYet')}</div>}
               {tagItems.map((tag) => {
                 const on = isPicked(tag.label);
                 return (
@@ -623,6 +648,32 @@ export const TasksView: React.FC<TasksViewProps> = ({
                   </button>
                 );
               })}
+              <div className='mt-1 flex items-center gap-1 border-t border-[color:var(--border-hairline)] pt-1.5'>
+                <input
+                  type='text'
+                  value={quickNewTag}
+                  onChange={(event) => setQuickNewTag(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      void handleQuickCreateTag();
+                    }
+                  }}
+                  placeholder={t('tasks.newTagPlaceholder')}
+                  aria-label={t('tasks.newTag')}
+                  className='min-w-0 flex-1 rounded-lg bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-2 py-1.5 text-xs text-[color:var(--text-primary)] placeholder:text-[color:var(--text-muted)] fv-focus-ring'
+                />
+                <button
+                  type='button'
+                  disabled={!quickNewTag.trim() || creatingQuickTag}
+                  onClick={() => void handleQuickCreateTag()}
+                  aria-label={t('tasks.addTag')}
+                  className='grid size-7 shrink-0 place-items-center rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] disabled:opacity-40 fv-focus-ring transition-opacity'
+                >
+                  <Plus className='h-3.5 w-3.5' />
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -864,7 +915,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
       {/* Composable filters (date / priority / tag / list / status) */}
       {activeList === 'filter' && !activeFilterId && (
-        <TaskFilterBar filter={filterState} onChange={setFilterState} tagLabels={tagLabels} tagColors={tagColors} lists={customLists} matchCount={filteredTasks.length} />
+        <TaskFilterBar filter={filterState} onChange={setFilterState} tagLabels={tagLabels} tagColors={tagColors} lists={customLists} matchCount={filteredTasks.length} defaultCollapsed={false} />
       )}
 
       <HalfSheet open={showQuickAdd && isMobile} onDismiss={() => setShowQuickAdd(false)} title={t('tasks.newTask')} placement="bottom" initialFocus={false}>
@@ -941,8 +992,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
           </div>
         ) : currentTasks.length ? renderCurrentTaskList(currentTasks) : null}
 
-        {/* Today habits: one-tap check-in */}
-        {activeList === 'today' && !activeFilterId && !activeTagLabel && todayHabits.length > 0 && (
+        {/* Today habits: one-tap check-in or lightweight bridge when empty */}
+        {activeList === 'today' && !activeFilterId && !activeTagLabel && (todayHabits.length > 0 ? (
           <section className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] overflow-hidden">
             <header className="flex items-center justify-between gap-2 px-4 py-2.5">
               <button type="button" aria-expanded={showHabits} onClick={() => setShowHabits((open) => !open)}
@@ -968,7 +1019,21 @@ export const TasksView: React.FC<TasksViewProps> = ({
               </div>
             )}
           </section>
-        )}
+        ) : onOpenHabits ? (
+          <section aria-label={t('tasks.todayHabits')} className="rounded-lg bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Sparkles className="w-4 h-4 shrink-0 text-[color:var(--accent)]" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-[color:var(--text-primary)]">{t('tasks.todayHabits')}</div>
+                <div className="text-11 text-[color:var(--text-muted)] truncate">{t('tasks.todayHabitsEmpty')}</div>
+              </div>
+            </div>
+            <button type="button" onClick={onOpenHabits}
+              className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] fv-focus-ring active:scale-[0.97] transition-all whitespace-nowrap">
+              {t('tasks.openHabits')}
+            </button>
+          </section>
+        ) : null)}
 
         {/* Completed Section */}
         {completedTasks.length > 0 && (
