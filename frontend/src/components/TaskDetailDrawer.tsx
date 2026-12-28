@@ -574,7 +574,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                       type="button"
                       onClick={() => toggleTag(label)}
                       aria-label={t('tasks.removeTag', { name: label })}
-                      className="p-0.5 rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] active:scale-[0.97] transition-colors"
+                      className="fv-target-24 relative p-0.5 rounded-full text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] active:[&>svg]:scale-[0.97] transition-colors"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -736,7 +736,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
               {onUploadAttachments && <button
                 type="button"
                 onClick={() => fileInput.current?.click()}
-                className="text-xs text-[color:var(--accent)] hover:underline"
+                className="fv-target-24 relative text-xs text-[color:var(--accent)] hover:underline"
               >
                 {t('tasks.addFile')}
               </button>}
