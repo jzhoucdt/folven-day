@@ -7,7 +7,12 @@ import { DailyOSDB } from '../../storage/db';
 import * as safetyBackup from '../../storage/safetyBackup';
 import { SyncEngine } from '../../storage/syncEngine';
 import type { Attachment, Task } from '../../types/domain';
-import { startTaskAttachmentUploads, uploadTaskAttachment } from './taskFiles';
+import {
+  retryTaskAttachmentUpload,
+  startTaskAttachmentUploads,
+  triggerTaskAttachmentUploads,
+  uploadTaskAttachment,
+} from './taskFiles';
 
 async function flushMicrotasks(rounds = 12) {
   for (let i = 0; i < rounds; i += 1) {
@@ -21,7 +26,7 @@ describe('startTaskAttachmentUploads', () => {
     vi.restoreAllMocks();
   });
 
-  it.each([402, 403, 413, 426])('stops retries after upload HTTP %i and stores a formatted detail', async (status) => {
+  it.each([402, 403, 426])('stops retries after upload HTTP %i and reports restriction', async (status) => {
     vi.useFakeTimers();
     const entry = { id: 'upload-1', userId: 'user-1', taskId: 'task-1', file: new Blob(['x']), filename: 'x.txt', createdAt: '2026-01-01' };
     const update = vi.fn(async () => 1);
@@ -48,7 +53,133 @@ describe('startTaskAttachmentUploads', () => {
 
     expect(request.mock.calls.map(([path]) => path)).toEqual(['/files/presign', '/files/upload']);
     expect(update).toHaveBeenCalledWith('upload-1', { error: formatUserError(status, { detail: 'Server upload detail.' }) });
-    expect(reportHttpRestriction).toHaveBeenCalledTimes([402, 403, 426].includes(status) ? 1 : 0);
+    expect(reportHttpRestriction).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('isolates HTTP 413 to the oversized file, continues uploading queued files, skips failed entries on auto-poll, and retries on demand', async () => {
+    vi.useFakeTimers();
+    const rows: Array<{
+      id: string;
+      userId: string;
+      taskId: string;
+      file: Blob;
+      filename: string;
+      createdAt: string;
+      uploaded?: { id: string; filename: string; mimeType: string; sizeBytes: number; sha256: string };
+      error?: string;
+    }> = [
+      { id: 'upload-big', userId: 'user-1', taskId: 'task-1', file: new Blob(['big']), filename: 'demo.mp4', createdAt: '2026-01-01T00:00:01Z' },
+      { id: 'upload-small', userId: 'user-1', taskId: 'task-1', file: new Blob(['pdf']), filename: 'notes.pdf', createdAt: '2026-01-01T00:00:02Z' },
+    ];
+    const attachments = new Map<string, { id: string }>();
+    let allowBigUpload = false;
+    const request = vi.fn(async (path: string, options?: { json?: { filename?: string } }) => {
+      if (path === '/files/presign') {
+        if (options?.json?.filename === 'demo.mp4' && !allowBigUpload) {
+          throw new ApiError(413, { detail: 'File exceeds the upload size limit' });
+        }
+        throw new ApiError(501, { detail: 'Not configured' });
+      }
+      if (path === '/files/upload') {
+        const id = allowBigUpload ? 'att-big' : 'att-small';
+        attachments.set(id, { id });
+        return {
+          id,
+          filename: allowBigUpload ? 'demo.mp4' : 'notes.pdf',
+          mime_type: allowBigUpload ? 'video/mp4' : 'application/pdf',
+          size_bytes: 3,
+          sha256: 'abc',
+        };
+      }
+      throw new Error(`Unexpected path: ${path}`);
+    });
+    const reportHttpRestriction = vi.fn();
+    const pullDelta = vi.fn(async () => undefined);
+    const db = {
+      taskAttachmentUploads: {
+        where: () => ({ equals: () => ({ sortBy: async () => rows.map((row) => ({ ...row })) }) }),
+        update: vi.fn(async (id: string, patch: Record<string, unknown>) => {
+          const target = rows.find((row) => row.id === id);
+          if (target) Object.assign(target, patch);
+          return 1;
+        }),
+        delete: vi.fn(async (id: string) => {
+          const index = rows.findIndex((row) => row.id === id);
+          if (index >= 0) rows.splice(index, 1);
+        }),
+      },
+      attachments: { get: async (id: string) => attachments.get(id) },
+      tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
+    } as unknown as DailyOSDB;
+    const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
+    const sync = { reportHttpRestriction, pullDelta } as unknown as SyncEngine;
+
+    const stop = startTaskAttachmentUploads(db, api, sync, 'user-1');
+    await vi.advanceTimersByTimeAsync(10);
+
+    // Oversized file gets error, smaller file succeeds and is deleted from queue.
+    expect(reportHttpRestriction).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).toBe('upload-big');
+    expect(rows[0]?.error).toBe(formatUserError(413, { detail: 'File exceeds the upload size limit' }));
+    expect(pullDelta).toHaveBeenCalledTimes(1);
+
+    // Auto-polling skips the failed entry without retrying.
+    const callsAfterInitialPass = request.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(request.mock.calls.length).toBe(callsAfterInitialPass);
+
+    // Retrying clears the error and immediately uploads without waiting 15s.
+    allowBigUpload = true;
+    await retryTaskAttachmentUpload(db, 'upload-big');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(rows).toHaveLength(0);
+    expect(pullDelta).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('uploads newly added files immediately when triggerTaskAttachmentUploads is called', async () => {
+    vi.useFakeTimers();
+    const rows: Array<{
+      id: string;
+      userId: string;
+      taskId: string;
+      file: Blob;
+      filename: string;
+      createdAt: string;
+    }> = [];
+    const attachments = new Map<string, { id: string }>();
+    const request = vi.fn(async (path: string) => {
+      if (path === '/files/presign') throw new ApiError(501, { detail: 'Not configured' });
+      attachments.set('att-new', { id: 'att-new' });
+      return { id: 'att-new', filename: 'fresh.pdf', mime_type: 'application/pdf', size_bytes: 5, sha256: 'def' };
+    });
+    const db = {
+      taskAttachmentUploads: {
+        where: () => ({ equals: () => ({ sortBy: async () => rows.map((row) => ({ ...row })) }) }),
+        update: vi.fn(async () => 1),
+        delete: vi.fn(async (id: string) => {
+          const index = rows.findIndex((row) => row.id === id);
+          if (index >= 0) rows.splice(index, 1);
+        }),
+      },
+      attachments: { get: async (id: string) => attachments.get(id) },
+      tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
+    } as unknown as DailyOSDB;
+    const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
+    const sync = { pullDelta: vi.fn(async () => undefined) } as unknown as SyncEngine;
+
+    const stop = startTaskAttachmentUploads(db, api, sync, 'user-1');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(request).not.toHaveBeenCalled();
+
+    rows.push({ id: 'upload-new', userId: 'user-1', taskId: 'task-1', file: new Blob(['hello']), filename: 'fresh.pdf', createdAt: '2026-01-01T00:00:03Z' });
+    triggerTaskAttachmentUploads();
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(request.mock.calls.map(([path]) => path)).toEqual(['/files/presign', '/files/upload']);
+    expect(rows).toHaveLength(0);
     stop();
   });
 
@@ -169,7 +300,8 @@ describe('startTaskAttachmentUploads', () => {
     stop();
   });
 
-  it.each([413, 403])('reconciles files 1 and 2 via one pullDelta when file 3 of 5 fails with HTTP %i', async (status) => {
+  it('reconciles files 1 and 2 via one pullDelta when file 3 of 5 fails with HTTP 403', async () => {
+    const status = 403;
     vi.useFakeTimers();
     const entries = Array.from({ length: 5 }, (_, index) => ({
       id: `upload-${index + 1}`,
