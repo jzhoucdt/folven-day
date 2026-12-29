@@ -1,6 +1,7 @@
 import { Copy, Download, Link2, RefreshCw, Server, Trash2, Upload } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
+import { downloadBlob } from '../../../lib/downloadBlob';
 import { apiClient } from '../../../runtime';
 import { dateLabel, messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
@@ -68,12 +69,7 @@ export function CalendarSyncSection({ notify }: { notify: SettingsResult }) {
     setExporting(true);
     try {
       const blob = await apiClient.requestBlob('/api/v1/calendar/export.ics');
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'folven-day.ics';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      await downloadBlob(blob, 'folven-day.ics', 'text/calendar');
     } catch (error) {
       notify(t('settings.calendarSync.exportFailed', { message: messageFor(error) }));
     } finally {
