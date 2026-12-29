@@ -362,3 +362,264 @@ def test_feed_lifecycle_scopes_data_and_stores_only_hashes(tmp_path, caplog):
         assert client.get(second["feed_path"]).status_code == 404
         assert client.get(token_url, headers=headers).json() == {"active": False, "created_at": None}
         assert client.portal.call(_tokens, session_factory) == {first_hash: True, second_hash: True}
+
+
+async def _set_task_timestamps(session_factory, task_id, *, updated_at=None, deleted_at=None):
+    from uuid import UUID
+
+    from app.db.models import Task
+
+    async with session_factory.begin() as session:
+        task = await session.get(Task, UUID(task_id))
+        assert task is not None
+        if updated_at is not None:
+            task.updated_at = updated_at
+        if deleted_at is not None:
+            task.deleted_at = deleted_at
+
+
+def test_feed_and_export_conditional_etag_and_last_modified(tmp_path):
+    from email.utils import format_datetime, parsedate_to_datetime
+
+    with _client(tmp_path) as client:
+        headers = _auth(client)
+        session_factory = client.app.state.session_factory
+
+        created = client.post(TASKS_URL, json={"title": "Initial task"}, headers=headers)
+        assert created.status_code == 201
+        task_id = created.json()["id"]
+        t1 = datetime(2026, 6, 1, 10, 0, 0, tzinfo=UTC)
+        client.portal.call(
+            lambda: _set_task_timestamps(session_factory, created.json()["id"], updated_at=t1),
+        )
+
+        token_resp = client.post(f"{CALENDAR_URL}/feed-token", headers=headers)
+        assert token_resp.status_code == 200
+        feed_path = token_resp.json()["feed_path"]
+
+        first = client.get(feed_path)
+        assert first.status_code == 200
+        etag = first.headers["etag"]
+        last_modified = first.headers["last-modified"]
+        assert etag.startswith('W/"') and etag.endswith('"')
+        assert parsedate_to_datetime(last_modified) == t1
+        assert first.headers["cache-control"] == "no-cache"
+        assert "accept-encoding" in first.headers["vary"].lower()
+
+        strong_etag = etag.removeprefix("W/")
+        raw_hex = strong_etag.strip('"')
+        for inm in (
+            etag,
+            strong_etag,
+            f'"other", {etag}',
+            "*",
+            f'"{raw_hex}-gzip"',
+            f'W/"{raw_hex}-gzip"',
+            f'"{raw_hex}--gzip"',
+        ):
+            cached = client.get(feed_path, headers={"If-None-Match": inm})
+            assert cached.status_code == 304, inm
+            assert cached.content == b""
+            assert cached.headers["etag"] == etag
+            assert cached.headers["last-modified"] == last_modified
+            assert cached.headers["cache-control"] == "no-cache"
+
+        ims_match = client.get(feed_path, headers={"If-Modified-Since": last_modified})
+        assert ims_match.status_code == 304
+        assert ims_match.content == b""
+
+        older_ims = format_datetime(t1 - timedelta(seconds=10), usegmt=True)
+        assert client.get(feed_path, headers={"If-Modified-Since": older_ims}).status_code == 200
+        assert client.get(feed_path, headers={"If-Modified-Since": "not-a-date"}).status_code == 200
+        # RFC 9110: If-None-Match takes precedence over If-Modified-Since.
+        assert client.get(
+            feed_path,
+            headers={"If-None-Match": '"stale"', "If-Modified-Since": last_modified},
+        ).status_code == 200
+
+        # Updating a task produces a new ETag and updated Last-Modified.
+        t2 = t1 + timedelta(microseconds=1)
+        assert client.patch(f"{TASKS_URL}/{task_id}", json={"title": "Updated task"}, headers=headers).status_code == 200
+        client.portal.call(lambda: _set_task_timestamps(session_factory, task_id, updated_at=t2))
+        after_update = client.get(feed_path, headers={"If-None-Match": etag})
+        assert after_update.status_code == 200
+        etag2 = after_update.headers["etag"]
+        lm2 = after_update.headers["last-modified"]
+        assert etag2 != etag
+        assert parsedate_to_datetime(lm2) == t1
+        assert client.get(feed_path, headers={"If-Modified-Since": last_modified}).status_code == 200
+
+        # Deleting a task produces a new ETag and updated Last-Modified.
+        t3 = datetime(2026, 6, 1, 10, 10, 0, tzinfo=UTC)
+        assert client.delete(f"{TASKS_URL}/{task_id}", headers=headers).status_code == 204
+        client.portal.call(lambda: _set_task_timestamps(session_factory, task_id, updated_at=t3, deleted_at=t3))
+        after_delete = client.get(feed_path, headers={"If-None-Match": etag2})
+        assert after_delete.status_code == 200
+        assert after_delete.headers["etag"] != etag2
+        assert parsedate_to_datetime(after_delete.headers["last-modified"]) == t3
+
+        # Export endpoint supports the same conditional revalidation while preserving Cache-Control: no-store.
+        export_resp = client.get(f"{CALENDAR_URL}/export.ics", headers=headers)
+        assert export_resp.status_code == 200
+        export_etag = export_resp.headers["etag"]
+        export_lm = export_resp.headers["last-modified"]
+        assert export_resp.headers["cache-control"] == "no-store"
+        assert "accept-encoding" in export_resp.headers["vary"].lower()
+
+        export_304 = client.get(
+            f"{CALENDAR_URL}/export.ics",
+            headers={**headers, "If-None-Match": f'{export_etag[:-1]}-gzip"'},
+        )
+        assert export_304.status_code == 304
+        assert export_304.content == b""
+        assert export_304.headers["etag"] == export_etag
+        assert export_304.headers["cache-control"] == "no-store"
+
+        export_ims_304 = client.get(
+            f"{CALENDAR_URL}/export.ics",
+            headers={**headers, "If-Modified-Since": export_lm},
+        )
+        assert export_ims_304.status_code == 304
+        assert export_ims_304.content == b""
+
+
+def test_feed_and_export_gzip_negotiation_and_feed_token_uncompressed(tmp_path):
+    with _client(tmp_path) as client:
+        headers = _auth(client)
+        assert _upload(client, headers, GOOGLE_ICS).status_code == 200
+        assert _upload(client, headers, APPLE_ICS).status_code == 200
+
+        token_post = client.post(
+            f"{CALENDAR_URL}/feed-token",
+            headers={**headers, "Accept-Encoding": "gzip"},
+        )
+        assert token_post.status_code == 200
+        assert "content-encoding" not in token_post.headers
+        assert token_post.headers["cache-control"] == "no-store"
+        feed_path = token_post.json()["feed_path"]
+
+        token_get = client.get(
+            f"{CALENDAR_URL}/feed-token",
+            headers={**headers, "Accept-Encoding": "gzip"},
+        )
+        assert token_get.status_code == 200
+        assert "content-encoding" not in token_get.headers
+        assert token_get.headers["cache-control"] == "no-store"
+
+        feed_gz = client.get(feed_path, headers={"Accept-Encoding": "gzip"})
+        assert feed_gz.status_code == 200
+        assert feed_gz.headers["content-encoding"] == "gzip"
+        assert "accept-encoding" in feed_gz.headers["vary"].lower()
+        assert feed_gz.headers["cache-control"] == "no-cache"
+        assert feed_gz.headers["content-type"] == "text/calendar; charset=utf-8"
+        assert int(feed_gz.headers["content-length"]) < len(feed_gz.content)
+        assert len(_components(feed_gz.content)) == 7
+
+        feed_plain = client.get(feed_path, headers={"Accept-Encoding": "identity"})
+        assert feed_plain.status_code == 200
+        assert "content-encoding" not in feed_plain.headers
+        assert "accept-encoding" in feed_plain.headers["vary"].lower()
+        assert feed_plain.headers["etag"] == feed_gz.headers["etag"]
+        assert feed_plain.content == feed_gz.content
+
+        export_gz = client.get(
+            f"{CALENDAR_URL}/export.ics",
+            headers={**headers, "Accept-Encoding": "gzip"},
+        )
+        assert export_gz.status_code == 200
+        assert export_gz.headers["content-encoding"] == "gzip"
+        assert export_gz.headers["cache-control"] == "no-store"
+        assert "accept-encoding" in export_gz.headers["vary"].lower()
+        assert int(export_gz.headers["content-length"]) < len(export_gz.content)
+        assert len(_components(export_gz.content)) == 7
+
+
+def test_revoked_feed_token_returns_404_even_with_if_none_match(tmp_path):
+    with _client(tmp_path) as client:
+        headers = _auth(client)
+        assert _upload(client, headers, GOOGLE_ICS).status_code == 200
+        token_resp = client.post(f"{CALENDAR_URL}/feed-token", headers=headers)
+        feed_path = token_resp.json()["feed_path"]
+
+        first = client.get(feed_path)
+        assert first.status_code == 200
+        etag = first.headers["etag"]
+        last_modified = first.headers["last-modified"]
+
+        assert client.delete(f"{CALENDAR_URL}/feed-token", headers=headers).status_code == 204
+        revoked = client.get(
+            feed_path,
+            headers={"If-None-Match": etag, "If-Modified-Since": last_modified},
+        )
+        assert revoked.status_code == 404
+
+
+def test_feed_rate_limit_per_token_and_invalid_ip(tmp_path):
+    from app.api.v1.calendar_sync import CalendarFeedRateLimiter
+
+    with _client(tmp_path) as client:
+        limiter = CalendarFeedRateLimiter(token_limit=3, invalid_ip_limit=2, window_seconds=60)
+        client.app.state.calendar_feed_limiter = limiter
+
+        headers = _auth(client)
+        session_factory = client.app.state.session_factory
+        second_user, second_session = client.portal.call(_create_second_owner, session_factory)
+        second_access = create_access_token(
+            Request({"type": "http", "app": client.app}), second_user, second_session,
+        )
+        second_headers = {"Authorization": f"Bearer {second_access}"}
+
+        first_token_data = client.post(f"{CALENDAR_URL}/feed-token", headers=headers).json()
+        second_token_data = client.post(f"{CALENDAR_URL}/feed-token", headers=second_headers).json()
+
+        for _ in range(3):
+            assert client.get(first_token_data["feed_path"]).status_code == 200
+
+        limited = client.get(first_token_data["feed_path"])
+        assert limited.status_code == 429
+        assert int(limited.headers["retry-after"]) >= 1
+        assert first_token_data["token"] not in limited.text
+        assert first_token_data["token"] not in limiter._tokens
+
+        # Other users' tokens remain unaffected.
+        assert client.get(second_token_data["feed_path"]).status_code == 200
+
+        assert client.delete(f"{CALENDAR_URL}/feed-token", headers=headers).status_code == 204
+        assert client.get(first_token_data["feed_path"], headers={"If-None-Match": "*"}).status_code == 404
+
+        # Invalid tokens are rate-limited by client IP.
+        assert client.get(f"{CALENDAR_URL}/feed/invalid.ics").status_code == 404
+        invalid_limited = client.get(f"{CALENDAR_URL}/feed/invalid.ics")
+        assert invalid_limited.status_code == 429
+        assert int(invalid_limited.headers["retry-after"]) >= 1
+
+
+def test_feed_rate_limiter_caps_each_pool_and_expires_buckets(monkeypatch):
+    from fastapi import HTTPException
+
+    from app.api.v1 import calendar_sync
+
+    now = 100.0
+    monkeypatch.setattr(calendar_sync, "monotonic", lambda: now)
+    limiter = calendar_sync.CalendarFeedRateLimiter(token_limit=1, window_seconds=10, max_buckets=2)
+    limiter.consume_token("first")
+    limiter.consume_invalid_ip("address-1")
+    now += 1
+    limiter.consume_token("second")
+    limiter.consume_invalid_ip("address-2")
+
+    with pytest.raises(HTTPException) as limited:
+        limiter.consume_invalid_ip("address-3")
+    assert limited.value.status_code == 429
+    assert limited.value.headers is not None
+    assert limited.value.headers["Retry-After"] == "9"
+    with pytest.raises(HTTPException):
+        limiter.consume_token("third")
+    assert list(limiter._tokens) == ["first", "second"]
+    assert list(limiter._invalid_ips) == ["address-1", "address-2"]
+
+    now += 9
+    limiter.consume_token("third")
+    limiter.consume_invalid_ip("address-3")
+    assert list(limiter._tokens) == ["second", "third"]
+    assert list(limiter._invalid_ips) == ["address-2", "address-3"]

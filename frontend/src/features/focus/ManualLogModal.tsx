@@ -69,7 +69,7 @@ export function ManualLogModal({ tasks, habits, initialTarget, busy, onClose, on
       onClose={onClose}
       label={t('views.focus.logSession')}
       overlayClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/50"
-      panelClassName="relative w-full max-w-sm rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 space-y-3.5 animate-fade-in"
+      panelClassName="relative w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 space-y-3.5 animate-fade-in"
     >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">{t('views.focus.logSession')}</h2>
@@ -81,11 +81,12 @@ export function ManualLogModal({ tasks, habits, initialTarget, busy, onClose, on
           <input type="time" aria-label={t('views.focus.endTime')} value={end} onChange={(event) => setEnd(event.target.value)} className={field} />
         </div>
         <p className="text-xs tabular-nums text-[color:var(--text-secondary)]">{t('views.focus.duration', { duration: seconds >= 60 ? formatDuration(seconds) : '—' })}</p>
-        <div className="relative">
-          <button ref={pickerTrigger} type="button" onClick={() => setPicking((open) => !open)} className={`${field} flex items-center justify-between text-left`}>
+        <div>
+          <button ref={pickerTrigger} type="button" onClick={() => setPicking((open) => !open)} aria-haspopup="dialog" aria-expanded={picking}
+            className={`${field} flex items-center justify-between text-left`}>
             <span className="truncate">{label ?? t('views.focus.optionalLink')}</span><Link2 className="w-3.5 h-3.5 shrink-0 text-[color:var(--text-muted)]" />
           </button>
-          {picking && <FocusTargetPicker className="absolute left-0 top-full mt-1" tasks={tasks} habits={habits} target={target} onPick={setTarget} onClose={() => setPicking(false)} triggerRef={pickerTrigger} />}
+          {picking && <FocusTargetPicker className="mt-1 max-w-full" tasks={tasks} habits={habits} target={target} onPick={setTarget} onClose={() => setPicking(false)} triggerRef={pickerTrigger} />}
         </div>
         <textarea aria-label={t('views.focus.note')} value={note} onChange={(event) => setNote(event.target.value)} rows={3} placeholder={t('views.focus.notePlaceholder')} className={`${field} resize-none`} />
         {error && <p role="alert" className="text-xs text-[color:var(--priority-high)]">{error}</p>}
