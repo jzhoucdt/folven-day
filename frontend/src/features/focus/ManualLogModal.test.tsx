@@ -109,4 +109,38 @@ describe('ManualLogModal default times', () => {
 
     vi.useRealTimers();
   });
+
+  it('should clamp dialog height with internal vertical scrolling and keep target picker usable', async () => {
+    await act(async () => {
+      root.render(
+        <ManualLogModal
+          tasks={[]}
+          habits={[]}
+          initialTarget={null}
+          onClose={() => {}}
+          onSubmit={async () => true}
+        />
+      );
+    });
+
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]');
+    expect(dialog).toBeTruthy();
+    expect(dialog?.getAttribute('aria-modal')).toBe('true');
+    expect(dialog?.className).toContain('max-h-[calc(100dvh-2rem)]');
+    expect(dialog?.className).toContain('overflow-y-auto');
+
+    const pickerTrigger = Array.from(container.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('关联任务') || btn.textContent?.includes('Link')
+    );
+    expect(pickerTrigger).toBeTruthy();
+
+    await act(async () => {
+      pickerTrigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    const nestedDialogs = container.querySelectorAll<HTMLElement>('[role="dialog"]');
+    expect(nestedDialogs.length).toBe(2);
+    expect(dialog?.contains(nestedDialogs[1] ?? null)).toBe(true);
+    expect(nestedDialogs[1]?.className).toContain('max-w-full');
+  });
 });
