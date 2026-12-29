@@ -256,4 +256,11 @@ describe('docked task detail panel', () => {
     expect(headings.map((el) => el.tagName)).toEqual(['H2', 'H3', 'H3', 'H3']);
     expect(headings[0]?.textContent).toBe('任务详情');
   });
+
+  it('uses the workspace titlebar clearance for the docked panel', async () => {
+    await render(makeTask('a', '任务 A'));
+    const panel = aside();
+    expect(panel).toBeTruthy();
+    expect(panel?.querySelector('.window-titlebar-safe-header')).toBeNull();
+  });
 });
