@@ -2,6 +2,7 @@ import { liveQuery } from 'dexie';
 import { Check, Cloud, Laptop, Server } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
+import { downloadBlob } from '../../../lib/downloadBlob';
 import { apiClient, getDb, getSyncEngine, type SyncHealth } from '../../../runtime';
 import { disconnectForServerSwitch, getPendingSyncCounts } from '../../../sessionLifecycle';
 import { exportWorkspaceBackup, importLocalWorkspaceBackup, importWorkspaceBackupForAccount, type BackupFormat } from '../../../storage/workspaceBackup';
@@ -143,13 +144,9 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
       } catch { notify(t('settings.sync.exportMayBeStale')); }
     }
     const content = await exportWorkspaceBackup(format);
-    const blob = new Blob([format === 'csv' ? '\uFEFF' : '', content], { type: format === 'json' ? 'application/json' : 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `folven-day-${new Date().toISOString().slice(0, 10)}.${format}`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const mimeType = format === 'json' ? 'application/json' : 'text/csv;charset=utf-8';
+    const blob = new Blob([format === 'csv' ? '\uFEFF' : '', content], { type: mimeType });
+    await downloadBlob(blob, `folven-day-${new Date().toISOString().slice(0, 10)}.${format}`, mimeType);
   }
 
   async function importFile(file: File) {
