@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
+from starlette.websockets import WebSocketState
 
 from app.core.config import Settings
 from app.core.security import decode_access_token
@@ -53,7 +54,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str):
                 except (TypeError, ValueError):
                     message = None
                 is_ping = isinstance(message, dict) and message.get("type") == "ping"
-            if is_ping and websocket.application_state.value == "connected":
+            if is_ping and websocket.application_state == WebSocketState.CONNECTED:
                 await ws_hub.send_text(user_id, websocket, "pong")
     except WebSocketDisconnect:
         pass

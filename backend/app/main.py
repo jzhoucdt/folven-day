@@ -96,6 +96,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.settings = settings if settings is not None else Settings()
+        application.state.sync_compaction_floor = application.state.settings.sync_compaction_floor
         application.state.password_login_limiter = PasswordLoginLimiter()
         application.state.calendar_feed_limiter = CalendarFeedRateLimiter()
         engine = create_db_engine(application.state.settings.database_url)

@@ -14,6 +14,7 @@ from app.schemas.sync import SyncPullResponse, SyncPushResponse, SyncSnapshotRes
 from app.services.sync_engine import (
     ENTITY_MODELS,
     apply_sync_batch,
+    get_sync_compaction_floor,
     serialize_change,
     serialize_entity,
 )
@@ -60,6 +61,11 @@ async def push_changes(
     return {"results": batch_result.results}
 
 
+async def _sync_compaction_floor(request: Request, session: AsyncSession) -> int:
+    configured_floor = int(getattr(request.app.state, "sync_compaction_floor", 0))
+    return max(configured_floor, await get_sync_compaction_floor(session))
+
+
 @router.get("/pull", response_model=SyncPullResponse, response_model_exclude_unset=True)
 async def pull_changes(
     request: Request,
@@ -68,9 +74,6 @@ async def pull_changes(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    floor = int(getattr(request.app.state, "sync_compaction_floor", 0))
-    if since_seq < floor:
-        return JSONResponse(status_code=410, content={"detail": "resync_required", "compaction_floor": floor})
     changes = list(
         (
             await session.scalars(
@@ -81,6 +84,10 @@ async def pull_changes(
             )
         ).all()
     )
+    # Check after reading the batch so a concurrent prune cannot hide missing changes.
+    floor = await _sync_compaction_floor(request, session)
+    if since_seq < floor:
+        return JSONResponse(status_code=410, content={"detail": "resync_required", "compaction_floor": floor})
     has_more = len(changes) > limit
     changes = changes[:limit]
     latest_seq = changes[-1].seq if changes else since_seq
@@ -101,6 +108,7 @@ async def get_snapshot(
     latest_seq = await session.scalar(
         select(func.max(SyncChangelog.seq)).where(SyncChangelog.user_id == user.id)
     )
+    floor = await _sync_compaction_floor(request, session)
     avatar_url = await resolve_avatar_url(session, user, getattr(request.app.state, "settings", None))
     entities = {"user_profile": [profile_payload(user, avatar_url)]}
     for name, model in ENTITY_MODELS.items():
@@ -110,4 +118,4 @@ async def get_snapshot(
             select(model).where(model.user_id == user.id, model.deleted_at.is_(None))
         )
         entities[name] = [serialize_entity(row) for row in rows.all()]
-    return {"entities": entities, "latest_seq": latest_seq or 0}
+    return {"entities": entities, "latest_seq": max(latest_seq or 0, floor)}

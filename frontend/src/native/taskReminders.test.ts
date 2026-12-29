@@ -136,6 +136,40 @@ describe('Android reminder reconciliation', () => {
     await reconcileAndroidReminders([]);
     expect(cancel).toHaveBeenCalledExactlyOnceWith({ id: 'task:0' });
   });
+
+  it('falls back to an empty ledger when localStorage.getItem throws SecurityError', async () => {
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Access denied', 'SecurityError');
+    });
+    try {
+      await expect(reconcileAndroidReminders(taskReminders([range], -Infinity))).resolves.toBeUndefined();
+      expect(schedule).toHaveBeenCalledTimes(2);
+      expect(cancel).not.toHaveBeenCalled();
+    } finally {
+      getItemSpy.mockRestore();
+    }
+  });
+
+  it('falls back to an empty ledger when stored reminder JSON is corrupt or not a plain object', async () => {
+    for (const raw of ['{corrupt-json', 'null', '["not-a-map"]', '"scalar"']) {
+      schedule.mockClear();
+      localStorage.setItem(ledgerKey, raw);
+      await expect(reconcileAndroidReminders(taskReminders([range], -Infinity))).resolves.toBeUndefined();
+      expect(schedule).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it('completes scheduling even when localStorage.setItem throws QuotaExceededError', async () => {
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+    try {
+      await expect(reconcileAndroidReminders(taskReminders([range], -Infinity))).resolves.toBeUndefined();
+      expect(schedule).toHaveBeenCalledTimes(2);
+    } finally {
+      setItemSpy.mockRestore();
+    }
+  });
 });
 
 describe('reminder delivery channel', () => {
