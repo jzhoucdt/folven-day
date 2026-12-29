@@ -305,6 +305,70 @@ describe('Today task groups', () => {
     }
     expect(selected).toEqual(['Overdue task', 'Active task', 'Done task', 'Abandoned task']);
   });
+
+  it('renders Today Habits rows with HabitCheckCircle motion indicator and no nested buttons', async () => {
+    const toggled: string[] = [];
+    const habits = [
+      {
+        id: 'habit-1',
+        name: 'Drink water',
+        category: 'health' as const,
+        targetLabel: 'Daily',
+        color: '#2DBE60',
+        streak: 2,
+        bestStreak: 4,
+        completedToday: false,
+        weekHistory: [false, false, false, false, false, true, false],
+        archived: false,
+        note: '',
+      },
+      {
+        id: 'habit-2',
+        name: 'Read book',
+        category: 'other' as const,
+        targetLabel: 'Daily',
+        color: '#5A4FD8',
+        streak: 5,
+        bestStreak: 5,
+        completedToday: true,
+        weekHistory: [false, false, false, false, false, true, true],
+        archived: false,
+        note: '',
+      },
+    ];
+
+    await act(async () => root.render(
+      <TasksView
+        tasks={[]}
+        activeList="today"
+        selectedTaskId={null}
+        onSelectTask={() => {}}
+        onAddTask={() => {}}
+        onToggleTask={() => {}}
+        onRescheduleTask={async () => ({ count: 0, undo: async () => {} })}
+        todayHabits={habits}
+        onToggleHabit={(id) => toggled.push(id)}
+      />,
+    ));
+
+    const habitButtons = [...container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].filter((el) =>
+      el.textContent?.includes('Drink water') || el.textContent?.includes('Read book'));
+    expect(habitButtons).toHaveLength(2);
+    for (const row of habitButtons) {
+      expect(row.querySelector('button, [role="button"], a[href], input, select, textarea')).toBeNull();
+    }
+
+    const uncheckedRow = habitButtons[0];
+    const checkedRow = habitButtons[1];
+    expect(uncheckedRow?.getAttribute('aria-pressed')).toBe('false');
+    expect(uncheckedRow?.querySelector('svg')).toBeNull();
+    expect(checkedRow?.getAttribute('aria-pressed')).toBe('true');
+    expect(checkedRow?.querySelector('svg path')).not.toBeNull();
+    expect(checkedRow?.querySelector('span')?.style.backgroundColor).toBe('rgb(90, 79, 216)');
+
+    if (uncheckedRow) await click(uncheckedRow);
+    expect(toggled).toEqual(['habit-1']);
+  });
 });
 
 describe('quick-add reminder defaults', () => {
