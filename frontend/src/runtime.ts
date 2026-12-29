@@ -11,11 +11,11 @@ import type { ReminderStyle } from './native/reminderChannel';
 import { reminderNotificationBody, taskReminderTiming } from './native/reminderTiming';
 import { getDb, isQuotaExceededError } from './storage/db';
 import { LOCAL_USER_ID } from './storage/localWorkspace';
-import { getSyncEngine } from './storage/syncEngine';
+import { getSyncEngine, type SocketHealthState, type SyncHealth } from './storage/syncEngine';
 import { useAppearanceStore } from './theme/appearanceStore';
 import type { SyncEntities, SyncEntityType, UserPreferences, UserProfile } from './types/domain';
 
-export { apiClient, getDb, getSyncEngine };
+export { apiClient, getDb, getSyncEngine, type SocketHealthState, type SyncHealth };
 
 const preferenceDefaults = {
   theme: 'system' as const,
