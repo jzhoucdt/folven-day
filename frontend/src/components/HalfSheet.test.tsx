@@ -1,9 +1,12 @@
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setTauriDesktopWindow } from '../native/tauriBridge';
 import { HalfSheet } from './HalfSheet';
 
 afterEach(() => {
   cleanup();
+  setTauriDesktopWindow(undefined);
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -163,5 +166,26 @@ describe('HalfSheet handle pointer capture resilience', () => {
     fireEvent.pointerMove(handle, { pointerId: 8, clientY: 420 });
     fireEvent.pointerUp(handle, { pointerId: 8, clientY: 420 });
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('HalfSheet Windows titlebar clearance', () => {
+  it.each([
+    { name: 'Windows Tauri side sheets', tauri: true, width: 1024, placement: 'side', offset: true },
+    { name: 'Windows web side sheets', tauri: false, width: 1024, placement: 'side', offset: false },
+    { name: 'Windows Tauri centered modals', tauri: true, width: 1024, placement: 'bottom', offset: false },
+    { name: 'Windows Tauri compact bottom sheets', tauri: true, width: 390, placement: 'side', offset: false },
+  ] as const)('sets the titlebar offset for $name to $offset', ({ tauri, width, placement, offset }) => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    vi.stubGlobal('__TAURI_INTERNALS__', tauri ? { invoke: vi.fn() } : undefined);
+    setTauriDesktopWindow({
+      minimize: vi.fn(), toggleMaximize: vi.fn(), close: vi.fn(), isMaximized: vi.fn(), onResized: vi.fn(),
+    });
+    vi.stubGlobal('innerWidth', width);
+
+    const { container } = render(<HalfSheet open placement={placement} onDismiss={vi.fn()}><span>Body</span></HalfSheet>);
+    const dialog = screen.getByRole('dialog');
+    expect(container.contains(dialog)).toBe(false);
+    expect(dialog.classList.contains('window-titlebar-side-sheet')).toBe(offset);
   });
 });

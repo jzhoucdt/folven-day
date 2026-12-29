@@ -6,6 +6,7 @@ import { useSheetFocus } from './sheetFocus';
 import { useBackdropDismiss } from '../lib/useBackdropDismiss';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
 import { subscribeMediaQuery, useInertFallback } from '../lib/domCompat';
+import { getWindowsTitlebarWindow } from '../native/tauriBridge';
 import { safeReleasePointerCapture, safeSetPointerCapture } from '../utils/pointerCapture';
 
 interface Props {
@@ -233,6 +234,7 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
   }
 
   const centered = !compact && placement === 'bottom';
+  const sideSheetBelowTitlebar = !bottomPlacement && Boolean(getWindowsTitlebarWindow());
   const offscreen = centered ? { opacity: 0, y: 12, scale: .97 }
     : bottomPlacement ? { y: '100%' }
     : subtleBackdrop ? { x: '100%', opacity: 0 } : { x: '100%' };
@@ -246,7 +248,7 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
         ? 'my-auto w-full max-h-[86dvh] max-w-[440px] rounded-2xl shadow-2xl'
         : bottomPlacement
         ? 'inset-x-0 bottom-0 mx-auto w-full max-h-[92dvh] max-w-[640px] rounded-t-2xl border-b-0'
-        : 'inset-y-0 right-0 w-[min(30rem,calc(100vw-3rem))] rounded-tl-2xl'} ${className ?? ''}`}
+        : 'bottom-0 right-0 top-0 w-[min(30rem,calc(100vw-3rem))] rounded-tl-2xl'} ${sideSheetBelowTitlebar ? 'window-titlebar-side-sheet' : ''} ${className ?? ''}`}
       initial={reduced ? false : offscreen} animate={{ x: 0, y: 0, opacity: 1, scale: 1 }} exit={reduced ? { opacity: 0 } : offscreen}
       transition={reduced ? { duration: 0 } : spring}
       style={compact ? { height, bottom } : centered ? undefined : bottomPlacement ? { height: `min(82${vhUnit}, 740px)` } : undefined}>
