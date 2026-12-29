@@ -68,7 +68,10 @@ async def test_gzip_at_threshold_preserves_raw_headers(media):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("encoding", [None, b"identity", b"xgzip", b"gzip;q=0", b"br, gzip; Q=0.00, *;q=1", b"gzip;q=bad"])
+@pytest.mark.parametrize("encoding", [
+    None, b"identity", b"xgzip", b"gzip;q=0", b"br, gzip; Q=0.00, *;q=1", b"gzip;q=bad",
+    b"gzip;q=0.5, identity;q=1", b"*;q=0",
+])
 async def test_identity_variant_still_varies(encoding):
     headers, body, original = await _response(encoding=encoding)
     assert body == BODY
@@ -105,6 +108,28 @@ async def test_exclusions_are_byte_for_byte_unchanged(options):
     headers, body, original = await _response(**options)
     assert headers == original
     assert body == options.get("body", BODY)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("encoding", [b"gzip", b"br, *;q=0.4"])
+@pytest.mark.parametrize("path,extra", [
+    ("/api/v1/calendar/feed/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.ics", [(b"cache-control", b"no-cache")]),
+    ("/api/v1/calendar/export.ics", [(b"cache-control", b"no-store")]),
+    ("/prefix/api/v1/calendar/export.ics", [(b"cache-control", b"no-store")]),
+])
+async def test_calendar_ics_routes_compress_while_preserving_cache_control(path, extra, encoding):
+    root_path = "/prefix" if path.startswith("/prefix/") else ""
+    headers, encoded, _ = await _response(
+        path=path,
+        root_path=root_path,
+        encoding=encoding,
+        media=b"text/calendar; charset=utf-8",
+        extra=extra,
+    )
+    assert gzip.decompress(encoded) == BODY
+    assert (b"content-encoding", b"gzip") in headers
+    assert (b"vary", b"Accept-Encoding") in headers
+    assert extra[0] in headers
 
 
 @pytest.mark.asyncio

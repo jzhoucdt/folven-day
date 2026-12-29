@@ -94,8 +94,16 @@ describe('WCAG 2.2 accessible names and form labels', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Delete task' })).toBeTruthy();
+    const moreActions = screen.getByRole('button', { name: 'More actions' });
+    expect(moreActions.getAttribute('aria-haspopup')).toBe('menu');
+    expect(moreActions.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: 'Delete task' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close details' })).toBeTruthy();
+
+    fireEvent.click(moreActions);
+    expect(moreActions.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Delete task' })).toBeTruthy();
+    fireEvent.click(moreActions);
 
     expect((screen.getByRole('textbox', { name: 'Enter a task title…' }) as HTMLTextAreaElement).value).toBe('Draft accessibility spec');
     expect((screen.getByRole('textbox', { name: 'Add a description, references, or steps…' }) as HTMLTextAreaElement).value).toBe('Check WCAG 2.2 labels');

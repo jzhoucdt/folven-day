@@ -2,7 +2,7 @@ import { useI18n } from '../i18n';
 import { useEffect, useState, useRef } from 'react';
 import type { Habit, Task } from '../types';
 import type { FocusSession } from '../types/domain';
-import { deleteEntity, describeError, upsertEntity } from '../runtime';
+import { deleteEntity, describeError, restoreEntity, upsertEntity } from '../runtime';
 import { focusDisplaySeconds } from '../features/focus/focusClock';
 import { useFocusNow, type useFocusSession } from '../features/focus/useFocusSession';
 import { logTaskActivity } from '../features/tasks/taskData';
@@ -26,11 +26,12 @@ interface ProductionFocusViewProps {
   isMobile?: boolean;
   onQuickCreateTask?: (title: string) => Promise<string>;
   onQuickCreateHabit?: (name: string) => Promise<string>;
+  onSessionDeleted?: (undo: () => Promise<void>) => void;
 }
 
 const taskTarget = (id?: string | null): FocusTarget => (id ? { kind: 'task', id } : null);
 
-export function ProductionFocusView({ controller, tasks, habits, initialTaskId, defaultPomodoroMinutes = 25, isMobile, onQuickCreateTask, onQuickCreateHabit }: ProductionFocusViewProps) {
+export function ProductionFocusView({ controller, tasks, habits, initialTaskId, defaultPomodoroMinutes = 25, isMobile, onQuickCreateTask, onQuickCreateHabit, onSessionDeleted }: ProductionFocusViewProps) {
   const { t } = useI18n();
   const [mode, setMode] = useState<'pomodoro' | 'stopwatch'>('pomodoro');
   const [minutes, setMinutes] = useState<number>();
@@ -137,8 +138,14 @@ export function ProductionFocusView({ controller, tasks, habits, initialTaskId, 
     if (!open || isBusy || actionLocked.current) return false;
     actionLocked.current = true;
     setActionBusy(true);
+    const sessionId = open.id;
+    const habitId = links[sessionId];
     try {
-      await deleteEntity('focusSession', open.id);
+      await deleteEntity('focusSession', sessionId);
+      onSessionDeleted?.(async () => {
+        await restoreEntity('focusSession', sessionId);
+        if (habitId) setLinks(saveHabitLink(sessionId, habitId));
+      });
       return true;
     } catch (error) {
       controller.setNotice(describeError(error));
