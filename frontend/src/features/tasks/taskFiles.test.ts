@@ -1,9 +1,19 @@
+import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, type ApiClient } from '../../lib/apiClient';
+import { t } from '../../i18n';
+import { ApiClient, ApiError } from '../../lib/apiClient';
 import { formatUserError } from '../../lib/formatUserError';
-import type { DailyOSDB } from '../../storage/db';
-import type { SyncEngine } from '../../storage/syncEngine';
+import { DailyOSDB } from '../../storage/db';
+import * as safetyBackup from '../../storage/safetyBackup';
+import { SyncEngine } from '../../storage/syncEngine';
+import type { Attachment, Task } from '../../types/domain';
 import { startTaskAttachmentUploads, uploadTaskAttachment } from './taskFiles';
+
+async function flushMicrotasks(rounds = 12) {
+  for (let i = 0; i < rounds; i += 1) {
+    await Promise.resolve();
+  }
+}
 
 describe('startTaskAttachmentUploads', () => {
   afterEach(() => {
@@ -40,6 +50,442 @@ describe('startTaskAttachmentUploads', () => {
     expect(update).toHaveBeenCalledWith('upload-1', { error: formatUserError(status, { detail: 'Server upload detail.' }) });
     expect(reportHttpRestriction).toHaveBeenCalledTimes([402, 403, 426].includes(status) ? 1 : 0);
     stop();
+  });
+
+  it('uploads a 5-file batch and reconciles once via pullDelta without calling refreshSnapshot', async () => {
+    const entries = Array.from({ length: 5 }, (_, index) => ({
+      id: `upload-${index + 1}`,
+      userId: 'user-1',
+      taskId: 'task-1',
+      file: new Blob([`file-${index + 1}`], { type: 'text/plain' }),
+      filename: `file-${index + 1}.txt`,
+      createdAt: `2026-01-01T00:00:0${index}Z`,
+    }));
+    const syncedAttachments = new Map<string, Attachment>();
+    const update = vi.fn(async () => 1);
+    const remove = vi.fn(async (_id: string) => undefined);
+    let uploadIndex = 0;
+    const request = vi.fn(async (path: string) => {
+      if (path === '/files/presign') throw new ApiError(501, { detail: 'Not configured' });
+      uploadIndex += 1;
+      return {
+        id: `att-${uploadIndex}`,
+        filename: `file-${uploadIndex}.txt`,
+        mime_type: 'text/plain',
+        size_bytes: 6,
+        sha256: `sha-${uploadIndex}`,
+      };
+    });
+    const pullDelta = vi.fn(async () => {
+      for (let i = 1; i <= 5; i += 1) {
+        syncedAttachments.set(`att-${i}`, {
+          id: `att-${i}`,
+          userId: 'user-1',
+          taskId: 'task-1',
+          filename: `file-${i}.txt`,
+          mimeType: 'text/plain',
+          sizeBytes: 6,
+          sha256: `sha-${i}`,
+          version: 1,
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+          deletedAt: null,
+        });
+      }
+    });
+    const refreshSnapshot = vi.fn(async () => undefined);
+    const db = {
+      taskAttachmentUploads: {
+        where: () => ({ equals: () => ({ sortBy: async () => entries }) }),
+        update,
+        delete: remove,
+      },
+      tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
+      attachments: { get: async (id: string) => syncedAttachments.get(id) },
+    } as unknown as DailyOSDB;
+    const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
+    const sync = { pullDelta, refreshSnapshot } as unknown as SyncEngine;
+
+    const stop = startTaskAttachmentUploads(db, api, sync, 'user-1');
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(5));
+
+    expect(pullDelta).toHaveBeenCalledTimes(1);
+    expect(refreshSnapshot).not.toHaveBeenCalled();
+    expect(remove.mock.calls.map(([id]) => id)).toEqual(['upload-1', 'upload-2', 'upload-3', 'upload-4', 'upload-5']);
+    stop();
+  });
+
+  it('reconciles previously uploaded entries without re-uploading them', async () => {
+    const entries = [
+      {
+        id: 'upload-prev',
+        userId: 'user-1',
+        taskId: 'task-1',
+        file: new Blob(['prev']),
+        filename: 'prev.txt',
+        createdAt: '2026-01-01T00:00:00Z',
+        uploaded: { id: 'att-prev', filename: 'prev.txt', mimeType: 'text/plain', sizeBytes: 4, sha256: 'sha-prev' },
+      },
+      {
+        id: 'upload-new',
+        userId: 'user-1',
+        taskId: 'task-1',
+        file: new Blob(['new']),
+        filename: 'new.txt',
+        createdAt: '2026-01-01T00:00:01Z',
+      },
+    ];
+    const syncedIds = new Set<string>();
+    const update = vi.fn(async () => 1);
+    const remove = vi.fn(async (_id: string) => undefined);
+    const request = vi.fn(async (path: string) => {
+      if (path === '/files/presign') throw new ApiError(501, { detail: 'Not configured' });
+      return { id: 'att-new', filename: 'new.txt', mime_type: 'text/plain', size_bytes: 3, sha256: 'sha-new' };
+    });
+    const pullDelta = vi.fn(async () => {
+      syncedIds.add('att-prev');
+      syncedIds.add('att-new');
+    });
+    const refreshSnapshot = vi.fn(async () => undefined);
+    const db = {
+      taskAttachmentUploads: {
+        where: () => ({ equals: () => ({ sortBy: async () => entries }) }),
+        update,
+        delete: remove,
+      },
+      tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
+      attachments: { get: async (id: string) => (syncedIds.has(id) ? { id } : undefined) },
+    } as unknown as DailyOSDB;
+    const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
+    const sync = { pullDelta, refreshSnapshot } as unknown as SyncEngine;
+
+    const stop = startTaskAttachmentUploads(db, api, sync, 'user-1');
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
+
+    expect(request.mock.calls.filter(([path]) => path === '/files/upload')).toHaveLength(1);
+    expect(pullDelta).toHaveBeenCalledTimes(1);
+    expect(refreshSnapshot).not.toHaveBeenCalled();
+    expect(remove.mock.calls.map(([id]) => id)).toEqual(['upload-prev', 'upload-new']);
+    stop();
+  });
+
+  it.each([413, 403])('reconciles files 1 and 2 via one pullDelta when file 3 of 5 fails with HTTP %i', async (status) => {
+    vi.useFakeTimers();
+    const entries = Array.from({ length: 5 }, (_, index) => ({
+      id: `upload-${index + 1}`,
+      userId: 'user-1',
+      taskId: 'task-1',
+      file: new Blob([`file-${index + 1}`]),
+      filename: `file-${index + 1}.txt`,
+      createdAt: `2026-01-01T00:00:0${index}Z`,
+    }));
+    const syncedIds = new Set<string>();
+    const update = vi.fn(async () => 1);
+    const remove = vi.fn(async (_id: string) => undefined);
+    let uploadAttempt = 0;
+    const request = vi.fn(async (path: string) => {
+      if (path === '/files/presign') throw new ApiError(501, { detail: 'Not configured' });
+      uploadAttempt += 1;
+      if (uploadAttempt === 3) throw new ApiError(status, { detail: 'Rejected on file 3.' });
+      return {
+        id: `att-${uploadAttempt}`,
+        filename: `file-${uploadAttempt}.txt`,
+        mime_type: 'text/plain',
+        size_bytes: 6,
+        sha256: `sha-${uploadAttempt}`,
+      };
+    });
+    const pullDelta = vi.fn(async () => {
+      syncedIds.add('att-1');
+      syncedIds.add('att-2');
+    });
+    const refreshSnapshot = vi.fn(async () => undefined);
+    const reportHttpRestriction = vi.fn();
+    const db = {
+      taskAttachmentUploads: {
+        where: () => ({ equals: () => ({ sortBy: async () => entries }) }),
+        update,
+        delete: remove,
+      },
+      tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
+      attachments: { get: async (id: string) => (syncedIds.has(id) ? { id } : undefined) },
+    } as unknown as DailyOSDB;
+    const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
+    const sync = { pullDelta, refreshSnapshot, reportHttpRestriction } as unknown as SyncEngine;
+
+    const stop = startTaskAttachmentUploads(db, api, sync, 'user-1');
+    await flushMicrotasks(20);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(uploadAttempt).toBe(3);
+    expect(pullDelta).toHaveBeenCalledTimes(1);
+    expect(refreshSnapshot).not.toHaveBeenCalled();
+    expect(remove.mock.calls.map(([id]) => id)).toEqual(['upload-1', 'upload-2']);
+    expect(update).toHaveBeenCalledWith('upload-3', { error: formatUserError(status, { detail: 'Rejected on file 3.' }) });
+    expect(reportHttpRestriction).toHaveBeenCalledTimes(status === 403 ? 1 : 0);
+    stop();
+  });
+
+  it('records attachmentSyncFailed and keeps missing entries queued while deleting confirmed entries', async () => {
+    const entries = [
+      { id: 'upload-1', userId: 'user-1', taskId: 'task-1', file: new Blob(['a']), filename: 'a.txt', createdAt: '2026-01-01T00:00:00Z' },
+      { id: 'upload-2', userId: 'user-1', taskId: 'task-1', file: new Blob(['b']), filename: 'b.txt', createdAt: '2026-01-01T00:00:01Z' },
+    ];
+    const update = vi.fn(async () => 1);
+    const remove = vi.fn(async (_id: string) => undefined);
+    let count = 0;
+    const request = vi.fn(async (path: string) => {
+      if (path === '/files/presign') throw new ApiError(501, { detail: 'Not configured' });
+      count += 1;
+      return { id: `att-${count}`, filename: `${count}.txt`, mime_type: 'text/plain', size_bytes: 1, sha256: `sha-${count}` };
+    });
+    const pullDelta = vi.fn(async () => undefined);
+    const refreshSnapshot = vi.fn(async () => undefined);
+    const db = {
+      taskAttachmentUploads: {
+        where: () => ({ equals: () => ({ sortBy: async () => entries }) }),
+        update,
+        delete: remove,
+      },
+      tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
+      attachments: { get: async (id: string) => (id === 'att-1' ? { id: 'att-1' } : undefined) },
+    } as unknown as DailyOSDB;
+    const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
+    const sync = { pullDelta, refreshSnapshot } as unknown as SyncEngine;
+
+    const stop = startTaskAttachmentUploads(db, api, sync, 'user-1');
+    await vi.waitFor(() => expect(update).toHaveBeenCalledWith('upload-2', { error: t('tasks.attachmentSyncFailed') }));
+
+    expect(pullDelta).toHaveBeenCalledTimes(1);
+    expect(refreshSnapshot).not.toHaveBeenCalled();
+    expect(remove.mock.calls.map(([id]) => id)).toEqual(['upload-1']);
+    stop();
+  });
+
+  it('reconciles a 5-file batch against SyncEngine with 1 sync/pull, 0 snapshots, 0 safety backups, and 0 table wipes', async () => {
+    const db = new DailyOSDB(`DailyOSDB-upload-batch-${crypto.randomUUID()}`);
+    db.taskAttachmentUploads.hook('reading', (row) => ({
+      ...row,
+      file: row.file instanceof Blob ? row.file : new Blob([row.filename], { type: 'text/plain' }),
+    }));
+    const backupSpy = vi.spyOn(safetyBackup, 'createLocalSafetyBackup');
+    const tasksBulkDeleteSpy = vi.spyOn(db.tasks, 'bulkDelete');
+    const task: Task = {
+      id: 'task-1',
+      userId: 'user-1',
+      version: 1,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      deletedAt: null,
+      title: 'Existing task',
+      projectId: null,
+      content: null,
+      priority: 1,
+      status: 'todo',
+      isAllDay: true,
+      startAt: null,
+      endAt: null,
+      dueAt: null,
+      completedAt: null,
+      timezone: null,
+      rrule: null,
+      tagIds: [],
+      reminderOffsets: [],
+      sortOrder: 0,
+    };
+    await db.tasks.put(task);
+    await db.syncMeta.put({ id: 'sync', lastSeq: 10 });
+    await db.taskAttachmentUploads.bulkPut(Array.from({ length: 5 }, (_, index) => ({
+      id: `upload-${index + 1}`,
+      userId: 'user-1',
+      taskId: 'task-1',
+      file: new Blob([`payload-${index + 1}`], { type: 'text/plain' }),
+      filename: `doc-${index + 1}.txt`,
+      createdAt: `2026-01-01T00:00:0${index}Z`,
+    })));
+
+    const uploadedPayloads: Array<Record<string, unknown>> = [];
+    const urls: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.endsWith('/files/presign')) {
+        return new Response(JSON.stringify({ detail: 'Not configured' }), { status: 501, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.endsWith('/files/upload')) {
+        const index = uploadedPayloads.length + 1;
+        const payload = {
+          id: `att-${index}`,
+          user_id: 'user-1',
+          task_id: 'task-1',
+          filename: `doc-${index}.txt`,
+          mime_type: 'text/plain',
+          size_bytes: 9,
+          sha256: `sha-${index}`,
+          version: 1,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+          deleted_at: null,
+        };
+        uploadedPayloads.push(payload);
+        return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.includes('/api/v1/sync/pull?since_seq=10')) {
+        return new Response(JSON.stringify({
+          last_seq: 15,
+          has_more: false,
+          changes: uploadedPayloads.map((payload) => ({
+            entity_type: 'attachment',
+            entity_id: payload.id,
+            op: 'upsert',
+            payload,
+          })),
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    const api = new ApiClient({ baseUrl: 'https://dailyos.example', fetch: fetcher });
+    const accessToken = `header.${btoa(JSON.stringify({ sub: 'user-1', sid: 'session-1' }))}.signature`;
+    api.setTokens({ accessToken, refreshToken: 'refresh' });
+    const sync = new SyncEngine({ db, api, debounceMs: 60_000 });
+    const stop = startTaskAttachmentUploads(db, api, sync, 'user-1');
+
+    try {
+      await vi.waitFor(async () => {
+        expect(await db.taskAttachmentUploads.toArray()).toEqual([]);
+      });
+      expect(await db.attachments.count()).toBe(5);
+      expect(await db.tasks.get('task-1')).toMatchObject({ id: 'task-1', title: 'Existing task' });
+      expect(urls.filter((url) => url.includes('/api/v1/sync/pull'))).toHaveLength(1);
+      expect(urls.filter((url) => url.includes('/api/v1/sync/snapshot'))).toHaveLength(0);
+      expect(backupSpy).not.toHaveBeenCalled();
+      expect(tasksBulkDeleteSpy).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      sync.stop();
+      await db.delete();
+    }
+  });
+
+  it('falls back to pullSnapshot on HTTP 410 resync_required during pullDelta and still clears the upload queue', async () => {
+    const db = new DailyOSDB(`DailyOSDB-upload-410-${crypto.randomUUID()}`);
+    db.taskAttachmentUploads.hook('reading', (row) => ({
+      ...row,
+      file: row.file instanceof Blob ? row.file : new Blob([row.filename], { type: 'text/plain' }),
+    }));
+    const task: Task = {
+      id: 'task-1',
+      userId: 'user-1',
+      version: 1,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      deletedAt: null,
+      title: 'Stale cursor task',
+      projectId: null,
+      content: null,
+      priority: 1,
+      status: 'todo',
+      isAllDay: true,
+      startAt: null,
+      endAt: null,
+      dueAt: null,
+      completedAt: null,
+      timezone: null,
+      rrule: null,
+      tagIds: [],
+      reminderOffsets: [],
+      sortOrder: 0,
+    };
+    await db.tasks.put(task);
+    await db.syncMeta.put({ id: 'sync', lastSeq: 1 });
+    await db.taskAttachmentUploads.put({
+      id: 'upload-1',
+      userId: 'user-1',
+      taskId: 'task-1',
+      file: new Blob(['stale'], { type: 'text/plain' }),
+      filename: 'stale.txt',
+      createdAt: '2026-01-01T00:00:00Z',
+    });
+
+    const attachmentRow = {
+      id: 'att-410',
+      user_id: 'user-1',
+      task_id: 'task-1',
+      filename: 'stale.txt',
+      mime_type: 'text/plain',
+      size_bytes: 5,
+      sha256: 'sha-410',
+      version: 1,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+      deleted_at: null,
+    };
+    const urls: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.endsWith('/files/presign')) {
+        return new Response(JSON.stringify({ detail: 'Not configured' }), { status: 501, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.endsWith('/files/upload')) {
+        return new Response(JSON.stringify(attachmentRow), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.includes('/api/v1/sync/pull')) {
+        return new Response(JSON.stringify({ detail: { code: 'resync_required' } }), { status: 410, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.endsWith('/api/v1/sync/snapshot')) {
+        return new Response(JSON.stringify({
+          last_seq: 50,
+          entities: {
+            tasks: [{
+              id: 'task-1',
+              user_id: 'user-1',
+              version: 1,
+              created_at: '2026-01-01T00:00:00Z',
+              updated_at: '2026-01-01T00:00:00Z',
+              deleted_at: null,
+              title: 'Stale cursor task',
+              project_id: null,
+              content: null,
+              priority: 1,
+              status: 'todo',
+              is_all_day: true,
+              start_at: null,
+              end_at: null,
+              due_at: null,
+              completed_at: null,
+              timezone: null,
+              rrule: null,
+              tag_ids: [],
+              reminder_offsets: [],
+              sort_order: 0,
+            }],
+            attachments: [attachmentRow],
+          },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    const api = new ApiClient({ baseUrl: 'https://dailyos.example', fetch: fetcher });
+    const accessToken = `header.${btoa(JSON.stringify({ sub: 'user-1', sid: 'session-1' }))}.signature`;
+    api.setTokens({ accessToken, refreshToken: 'refresh' });
+    const sync = new SyncEngine({ db, api, debounceMs: 60_000 });
+    const stop = startTaskAttachmentUploads(db, api, sync, 'user-1');
+
+    try {
+      await vi.waitFor(async () => {
+        expect(await db.taskAttachmentUploads.toArray()).toEqual([]);
+      });
+      expect(await db.attachments.get('att-410')).toMatchObject({ id: 'att-410', filename: 'stale.txt' });
+      expect(urls.filter((url) => url.includes('/api/v1/sync/pull'))).toHaveLength(1);
+      expect(urls.filter((url) => url.includes('/api/v1/sync/snapshot'))).toHaveLength(1);
+    } finally {
+      stop();
+      sync.stop();
+      await db.delete();
+    }
   });
 });
 
