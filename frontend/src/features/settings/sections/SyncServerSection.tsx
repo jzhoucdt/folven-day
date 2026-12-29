@@ -10,6 +10,7 @@ import type { AuthUser } from '../admin/useCurrentUser';
 import { dateLabel, messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { SafeOfflineModal } from '../components/SafeOfflineModal';
+import { SyncConflictsPanel } from './SyncConflictsPanel';
 import { caption, field, heading, input, primaryButton, quietButton } from '../styles';
 import './sync-server.css';
 
@@ -98,6 +99,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
   const pendingLabel = outboxCounts.conflicts > 0
     ? t('settings.sync.pendingWithConflicts', { pending: outboxCounts.pending, conflicts: outboxCounts.conflicts })
     : t('settings.sync.pendingCountValue', { count: outboxCounts.pending });
+  const focusConflicts = window.location.hash === '#/settings/sync/conflicts';
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -204,6 +206,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
         <button type="submit" className={quietButton}>{t('settings.sync.saveAndSignIn')}</button>
       </form>
     </SettingsCard>}
+    {!local && <SyncConflictsPanel notify={notify} focusOnMount={focusConflicts} />}
     {!local && <SettingsCard id="sync-server-connected">
       <dl className="sync-server-details">
         {native && <><dt>{t('settings.sync.server')}</dt><dd>{apiClient.resolveUrl('').href}</dd></>}

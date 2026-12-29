@@ -203,7 +203,6 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
   let active = false;
   let pendingTrigger = false;
   let stopped = false;
-  let disposed = false;
   const ownedActiveIds = new Set<string>();
   const clearOwnedActive = () => {
     for (const id of ownedActiveIds) setUploadActive(id, false);
@@ -235,7 +234,6 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
     pendingTrigger = false;
     try {
       const entries = await db.taskAttachmentUploads.where('userId').equals(userId).sortBy('createdAt');
-      const uploadedEntries: Array<{ entryId: string; attachmentId: string }> = [];
       for (const entry of entries) {
         if (stopped || (!isDemoMode() && !navigator.onLine)) break;
         if (entry.error) continue;
@@ -284,7 +282,6 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
   const interval = globalThis.setInterval(retry, 15_000);
   retry();
   return () => {
-    disposed = true;
     stopped = true;
     pendingTrigger = false;
     uploadTriggers.delete(retry);

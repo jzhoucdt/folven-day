@@ -1,6 +1,5 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { t } from '../../i18n';
 import { ApiClient, ApiError } from '../../lib/apiClient';
 import { formatUserError } from '../../lib/formatUserError';
 import { DailyOSDB } from '../../storage/db';
