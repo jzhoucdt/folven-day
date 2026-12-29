@@ -258,6 +258,13 @@ describe('docked task detail panel', () => {
     expect(headings[0]?.textContent).toBe('任务详情');
   });
 
+  it('uses the workspace titlebar clearance for the docked panel', async () => {
+    await render(makeTask('a', '任务 A'));
+    const panel = aside();
+    expect(panel).toBeTruthy();
+    expect(panel?.querySelector('.window-titlebar-safe-header')).toBeNull();
+  });
+
   it('renders local-only attachments with preview, click-to-open, remove, and object URL cleanup', async () => {
     useI18nStore.getState().setLanguage('en-US');
     const createdUrls: string[] = [];
