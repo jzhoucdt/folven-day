@@ -109,7 +109,7 @@ export function validateSyncPushResponse(data: unknown): Record<string, unknown>
   const results = data.results;
   for (const item of results) {
     if (!plainObject(item) || typeof (item.clientMutationId ?? item.client_mutation_id) !== 'string' ||
-        !['applied', 'duplicate', 'conflict', 'rejected', 'retry'].includes(String(item.status))) malformed();
+        !['applied', 'duplicate', 'conflict', 'rejected', 'retry', 'invalid_entity', 'invalid_op', 'not_found', 'mutation_id_conflict', 'invalid_payload'].includes(String(item.status))) malformed();
   }
   const seq = result.lastSeq ?? result.last_seq;
   if (seq !== undefined && !validSequence(seq)) malformed();

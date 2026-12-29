@@ -69,6 +69,11 @@ class Settings(DatabaseSettings, CorsSettings):
         ge=0,
         validation_alias=AliasChoices("MAX_USER_STORAGE_BYTES", "max_user_storage_bytes"),
     )
+    sync_compaction_floor: int = Field(
+        default=0,
+        ge=0,
+        validation_alias=AliasChoices("SYNC_COMPACTION_FLOOR", "sync_compaction_floor"),
+    )
 
     oidc_issuer_url: str = ""
     oidc_client_id: str = ""
@@ -151,6 +156,11 @@ class Settings(DatabaseSettings, CorsSettings):
     @classmethod
     def normalize_optional_limits(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("sync_compaction_floor", mode="before")
+    @classmethod
+    def normalize_sync_compaction_floor(cls, value: object) -> object:
+        return 0 if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")
     def apply_legacy_signup_setting(self) -> Self:

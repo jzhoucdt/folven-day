@@ -14,6 +14,7 @@ type NativePlugin = {
   getNativeSession?: (options: { sessionId: string }) => Promise<{ accessToken?: string; refreshToken?: string; previousRefreshToken?: string }>;
   clearNativeSession?: (options?: Record<string, never>) => Promise<void>;
   checkAndroidApkUpdate?: (options?: { baseUrl?: string }) => Promise<{ available: boolean; version?: string }>;
+  exportFile?: (options: AndroidFileExportOptions) => Promise<AndroidFileExportResult>;
 };
 
 export interface AndroidReminder {
@@ -147,6 +148,21 @@ export async function enqueueNativeOutboxFlush(options: {
 export const getNativeSession = (sessionId: string) => invoke('DailyNotification', 'getNativeSession', { sessionId });
 export const clearNativeSession = () => invoke('DailyNotification', 'clearNativeSession', {});
 
+export interface AndroidFileExportOptions {
+  filename: string;
+  mimeType: string;
+  base64Data: string;
+}
+
+export interface AndroidFileExportResult {
+  exported: boolean;
+  cancelled?: boolean;
+}
+
 export async function checkAndroidApkUpdate(options?: { baseUrl?: string }): Promise<{ available: boolean; version?: string } | undefined> {
   return invoke('ApkUpdater', 'checkAndroidApkUpdate', options ?? {});
+}
+
+export async function exportFileOnAndroid(options: AndroidFileExportOptions): Promise<AndroidFileExportResult | undefined> {
+  return invoke('FileExport', 'exportFile', options);
 }

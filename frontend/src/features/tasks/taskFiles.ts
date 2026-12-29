@@ -9,10 +9,38 @@ import { apiClient } from '../../runtime';
 
 interface UploadResponse {
   id: string;
+  user_id?: string;
+  task_id?: string | null;
   filename: string;
   mime_type: string;
   size_bytes: number;
   sha256: string;
+  version?: number;
+  created_at?: string;
+  updated_at?: string;
+  deleted_at?: string | null;
+}
+
+function toAttachment(response: UploadResponse, fallback: { userId: string; taskId: string; createdAt: string }): Attachment {
+  const createdAt = response.created_at ?? fallback.createdAt;
+  return {
+    id: response.id,
+    userId: response.user_id ?? fallback.userId,
+    taskId: response.task_id !== undefined ? response.task_id : fallback.taskId,
+    filename: response.filename,
+    mimeType: response.mime_type,
+    sizeBytes: response.size_bytes,
+    sha256: response.sha256,
+    version: response.version ?? 1,
+    createdAt,
+    updatedAt: response.updated_at ?? createdAt,
+    deletedAt: response.deleted_at ?? null,
+  };
+}
+
+function toStoredAttachment(uploaded: NonNullable<import('../../storage/db').TaskAttachmentUpload['uploaded']>, fallback: { userId: string; taskId: string; createdAt: string }): Attachment {
+  if ('userId' in uploaded && 'version' in uploaded && 'createdAt' in uploaded && 'updatedAt' in uploaded) return uploaded;
+  return { ...uploaded, userId: fallback.userId, taskId: fallback.taskId, version: 1, createdAt: fallback.createdAt, updatedAt: fallback.createdAt, deletedAt: null };
 }
 
 interface PresignResponse {
@@ -31,6 +59,61 @@ export interface AttachmentUploader {
   createdAt: string;
   uploaded?: Pick<Attachment, 'id' | 'filename' | 'mimeType' | 'sizeBytes' | 'sha256'>;
   error?: string;
+}
+
+const activeUploadIds = new Set<string>();
+let activeUploadSnapshot: ReadonlySet<string> = new Set();
+const activeUploadListeners = new Set<() => void>();
+const uploadTriggers = new Set<() => void>();
+
+function notifyActiveUploads(): void {
+  activeUploadSnapshot = new Set(activeUploadIds);
+  for (const listener of activeUploadListeners) listener();
+}
+
+function setUploadActive(id: string, isActive: boolean): void {
+  const changed = isActive ? !activeUploadIds.has(id) : activeUploadIds.has(id);
+  if (!changed) return;
+  if (isActive) activeUploadIds.add(id);
+  else activeUploadIds.delete(id);
+  notifyActiveUploads();
+}
+
+export function subscribeActiveAttachmentUploads(listener: () => void): () => void {
+  activeUploadListeners.add(listener);
+  return () => { activeUploadListeners.delete(listener); };
+}
+
+export function getActiveAttachmentUploadIds(): ReadonlySet<string> {
+  return activeUploadSnapshot;
+}
+
+export function triggerTaskAttachmentUploads(): void {
+  for (const trigger of uploadTriggers) trigger();
+}
+
+export async function retryTaskAttachmentUpload(db: Pick<DailyOSDB, 'taskAttachmentUploads'>, uploadId: string): Promise<void> {
+  await db.taskAttachmentUploads.update(uploadId, { error: undefined });
+  triggerTaskAttachmentUploads();
+}
+
+export async function removeTaskAttachmentUpload(db: Pick<DailyOSDB, 'taskAttachmentUploads'>, uploadId: string): Promise<void> {
+  await db.taskAttachmentUploads.delete(uploadId);
+}
+
+export function formatAttachmentSize(sizeBytes: number): string {
+  if (sizeBytes < 1024) return `${sizeBytes} B`;
+  if (sizeBytes < 1024 * 1024) return `${Math.round(sizeBytes / 1024)} KB`;
+  const mb = sizeBytes / (1024 * 1024);
+  return `${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} MB`;
+}
+
+export function attachmentKind(filename: string, mimeType: string): 'image' | 'pdf' | 'doc' {
+  const mime = mimeType.toLowerCase();
+  const ext = filename.toLowerCase().split('.').pop() ?? '';
+  if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'].includes(ext)) return 'image';
+  if (mime === 'application/pdf' || ext === 'pdf') return 'pdf';
+  return 'doc';
 }
 
 async function computeSha256Hex(file: Blob): Promise<string | undefined> {
@@ -118,66 +201,92 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
   if (typeof api.getAccessToken !== 'function' || !api.getAccessToken()) return () => {};
   const workspace = api.getWorkspaceKey();
   let active = false;
+  let pendingTrigger = false;
   let stopped = false;
+  const ownedActiveIds = new Set<string>();
+  const clearOwnedActive = () => {
+    for (const id of ownedActiveIds) setUploadActive(id, false);
+    ownedActiveIds.clear();
+  };
+  const formatErrorMessage = (error: unknown) => (error instanceof ApiError
+    ? formatUserError(error.status, error.body)
+    : error instanceof Error ? error.message : t('tasks.uploadFailed'));
+  const handleRestrictionError = (error: unknown) => {
+    if (stopped) return;
+    if (error instanceof ApiError && [402, 403, 426].includes(error.status)) {
+      stopped = true;
+      uploadTriggers.delete(retry);
+      globalThis.removeEventListener('online', retry);
+      globalThis.clearInterval(interval);
+      if ([402, 403, 426].includes(error.status) && !isExplicitRevocation(error.status, error.body) &&
+        typeof sync.reportHttpRestriction === 'function') {
+        sync.reportHttpRestriction(error);
+      }
+    }
+  };
   const pump = async () => {
-    if (active || stopped || (!isDemoMode() && !navigator.onLine)) return;
+    if (stopped || (!isDemoMode() && !navigator.onLine)) return;
+    if (active) {
+      pendingTrigger = true;
+      return;
+    }
     active = true;
+    pendingTrigger = false;
     try {
       const entries = await db.taskAttachmentUploads.where('userId').equals(userId).sortBy('createdAt');
       for (const entry of entries) {
         if (stopped || (!isDemoMode() && !navigator.onLine)) break;
+        if (entry.error) continue;
         const task = await db.tasks.get(entry.taskId);
         if (!task || task.userId !== userId || task.deletedAt) {
           await db.taskAttachmentUploads.delete(entry.id);
           continue;
         }
-        if (!task.version || stopped || workspace !== api.getWorkspaceKey()) break;
+        if (workspace !== api.getWorkspaceKey()) break;
+        if (!task.version) continue;
+        ownedActiveIds.add(entry.id);
+        setUploadActive(entry.id, true);
         try {
-          let uploaded = entry.uploaded;
-          if (!uploaded) {
+          let attachment: Attachment;
+          if (entry.uploaded) {
+            attachment = toStoredAttachment(entry.uploaded, entry);
+          } else {
             const response = await uploadTaskAttachment(api, entry.file, entry.filename, entry.taskId);
-            uploaded = {
-              id: response.id, filename: response.filename, mimeType: response.mime_type,
-              sizeBytes: response.size_bytes, sha256: response.sha256,
-            };
-            await db.taskAttachmentUploads.update(entry.id, { uploaded });
+            attachment = toAttachment(response, entry);
+            await db.taskAttachmentUploads.update(entry.id, { uploaded: attachment });
           }
-          await sync.refreshSnapshot();
-          const existing = await db.attachments.get(uploaded.id);
-          if (!existing) {
-            throw new Error(t('tasks.attachmentSyncFailed'));
-          }
+          await db.attachments.put(attachment);
           await db.taskAttachmentUploads.delete(entry.id);
         } catch (error) {
-          const message = error instanceof ApiError
-            ? formatUserError(error.status, error.body)
-            : error instanceof Error ? error.message : t('tasks.uploadFailed');
-          await db.taskAttachmentUploads.update(entry.id, { error: message });
-          if (error instanceof ApiError && [402, 403, 413, 426].includes(error.status)) {
-            stopped = true;
-            globalThis.removeEventListener('online', retry);
-            globalThis.clearInterval(interval);
-            if ([402, 403, 426].includes(error.status) && !isExplicitRevocation(error.status, error.body) &&
-              typeof sync.reportHttpRestriction === 'function') {
-              sync.reportHttpRestriction(error);
-            }
-          }
-          break;
+          await db.taskAttachmentUploads.update(entry.id, { error: formatErrorMessage(error) });
+          handleRestrictionError(error);
+          if (!(error instanceof ApiError && error.status === 413)) break;
+        } finally {
+          ownedActiveIds.delete(entry.id);
+          setUploadActive(entry.id, false);
         }
       }
     } catch {
       // A missing account database during sign-out is cleaned up on the next launch.
     } finally {
       active = false;
+      if (pendingTrigger && !stopped) {
+        pendingTrigger = false;
+        void pump();
+      }
     }
   };
   const retry = () => { void pump(); };
+  uploadTriggers.add(retry);
   globalThis.addEventListener('online', retry);
   const interval = globalThis.setInterval(retry, 15_000);
   retry();
   return () => {
     stopped = true;
+    pendingTrigger = false;
+    uploadTriggers.delete(retry);
     globalThis.removeEventListener('online', retry);
     globalThis.clearInterval(interval);
+    clearOwnedActive();
   };
 }

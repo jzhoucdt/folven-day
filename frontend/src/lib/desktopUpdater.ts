@@ -1,5 +1,5 @@
 import { compareSemver } from './appUpdater';
-import { checkDesktopUpdate, installPredownloadedUpdate, predownloadDesktopUpdate, type DesktopUpdateReady } from '../native/tauriBridge';
+import { checkDesktopUpdate, installPredownloadedUpdate, predownloadDesktopUpdate, type DesktopUpdateMeta, type DesktopUpdateReady } from '../native/tauriBridge';
 import type { SyncMode } from './apiClient';
 import { fetchServerInfo } from './versionStatus';
 
@@ -26,7 +26,14 @@ export function evaluateSelfHostedUpdateGate(input: {
     : { allowed: false, reason: 'server-too-old', minServerVersion: min, serverVersion: server };
 }
 
-export async function stageDesktopUpdate(syncMode: SyncMode, request: (path: string) => Promise<unknown>): Promise<{
+export async function stageDesktopUpdate(
+  syncMode: SyncMode,
+  request: (path: string) => Promise<unknown>,
+  options?: {
+    /** Called with compatible update metadata before the download starts. */
+    onUpdateFound?: (meta: DesktopUpdateMeta) => void;
+  },
+): Promise<{
   state: 'ready' | 'blocked' | 'none';
   update?: DesktopUpdateReady;
   gate?: SelfHostedGateResult;
@@ -39,6 +46,7 @@ export async function stageDesktopUpdate(syncMode: SyncMode, request: (path: str
     gate = evaluateSelfHostedUpdateGate({ syncMode, serverVersion: server.version, serverLegacy: server.legacy, minServerVersion: metadata.min_server_version });
     if (!gate.allowed) return { state: 'blocked', gate };
   }
+  options?.onUpdateFound?.(metadata);
   const update = await predownloadDesktopUpdate();
   return update?.ready ? { state: 'ready', update, gate } : { state: 'none', gate };
 }
