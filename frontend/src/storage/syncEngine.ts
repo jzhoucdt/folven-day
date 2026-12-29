@@ -825,6 +825,10 @@ export class SyncEngine {
 
   private async pull(signal?: AbortSignal): Promise<void> {
     let lastSeq = (await this.db.syncMeta.get('sync'))?.lastSeq ?? 0;
+    if (lastSeq === 0) {
+      await this.pullSnapshot(signal);
+      return;
+    }
     try {
       for (;;) {
         const page = await this.fetchPage(lastSeq, signal);

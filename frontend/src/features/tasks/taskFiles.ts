@@ -9,10 +9,38 @@ import { apiClient } from '../../runtime';
 
 interface UploadResponse {
   id: string;
+  user_id?: string;
+  task_id?: string | null;
   filename: string;
   mime_type: string;
   size_bytes: number;
   sha256: string;
+  version?: number;
+  created_at?: string;
+  updated_at?: string;
+  deleted_at?: string | null;
+}
+
+function toAttachment(response: UploadResponse, fallback: { userId: string; taskId: string; createdAt: string }): Attachment {
+  const createdAt = response.created_at ?? fallback.createdAt;
+  return {
+    id: response.id,
+    userId: response.user_id ?? fallback.userId,
+    taskId: response.task_id !== undefined ? response.task_id : fallback.taskId,
+    filename: response.filename,
+    mimeType: response.mime_type,
+    sizeBytes: response.size_bytes,
+    sha256: response.sha256,
+    version: response.version ?? 1,
+    createdAt,
+    updatedAt: response.updated_at ?? createdAt,
+    deletedAt: response.deleted_at ?? null,
+  };
+}
+
+function toStoredAttachment(uploaded: NonNullable<import('../../storage/db').TaskAttachmentUpload['uploaded']>, fallback: { userId: string; taskId: string; createdAt: string }): Attachment {
+  if ('userId' in uploaded && 'version' in uploaded && 'createdAt' in uploaded && 'updatedAt' in uploaded) return uploaded;
+  return { ...uploaded, userId: fallback.userId, taskId: fallback.taskId, version: 1, createdAt: fallback.createdAt, updatedAt: fallback.createdAt, deletedAt: null };
 }
 
 interface PresignResponse {
@@ -221,16 +249,16 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
         ownedActiveIds.add(entry.id);
         setUploadActive(entry.id, true);
         try {
-          let uploaded = entry.uploaded;
-          if (!uploaded) {
+          let attachment: Attachment;
+          if (entry.uploaded) {
+            attachment = toStoredAttachment(entry.uploaded, entry);
+          } else {
             const response = await uploadTaskAttachment(api, entry.file, entry.filename, entry.taskId);
-            uploaded = {
-              id: response.id, filename: response.filename, mimeType: response.mime_type,
-              sizeBytes: response.size_bytes, sha256: response.sha256,
-            };
-            await db.taskAttachmentUploads.update(entry.id, { uploaded });
+            attachment = toAttachment(response, entry);
+            await db.taskAttachmentUploads.update(entry.id, { uploaded: attachment });
           }
-          uploadedEntries.push({ entryId: entry.id, attachmentId: uploaded.id });
+          await db.attachments.put(attachment);
+          await db.taskAttachmentUploads.delete(entry.id);
         } catch (error) {
           await db.taskAttachmentUploads.update(entry.id, { error: formatErrorMessage(error) });
           handleRestrictionError(error);
@@ -238,26 +266,6 @@ export function startTaskAttachmentUploads(db: DailyOSDB, api: ApiClient, sync: 
         } finally {
           ownedActiveIds.delete(entry.id);
           setUploadActive(entry.id, false);
-        }
-      }
-      if (uploadedEntries.length > 0 && !disposed && workspace === api.getWorkspaceKey() && (isDemoMode() || navigator.onLine)) {
-        try {
-          await sync.pullDelta();
-          if (workspace !== api.getWorkspaceKey()) return;
-          for (const { entryId, attachmentId } of uploadedEntries) {
-            const existing = await db.attachments.get(attachmentId);
-            if (existing) {
-              await db.taskAttachmentUploads.delete(entryId);
-            } else {
-              await db.taskAttachmentUploads.update(entryId, { error: t('tasks.attachmentSyncFailed') });
-            }
-          }
-        } catch (error) {
-          const message = formatErrorMessage(error);
-          for (const { entryId } of uploadedEntries) {
-            await db.taskAttachmentUploads.update(entryId, { error: message });
-          }
-          handleRestrictionError(error);
         }
       }
     } catch {

@@ -297,8 +297,20 @@ async function upload(request: Request, generation: string, avatar: boolean): Pr
     const response = profileRoute(next, 'PATCH', { avatar_file_id: attachment.id });
     return response.ok ? json({ avatar_file_id: attachment.id }) : response;
   }
-  const { id, filename, mimeType, sizeBytes, sha256 } = attachment;
-  return json({ id, filename, mime_type: mimeType, size_bytes: sizeBytes, sha256 });
+  const { id, userId, taskId: attachmentTaskId, filename, mimeType, sizeBytes, sha256, version, createdAt, updatedAt, deletedAt } = attachment;
+  return json({
+    id,
+    user_id: userId,
+    task_id: attachmentTaskId,
+    filename,
+    mime_type: mimeType,
+    size_bytes: sizeBytes,
+    sha256,
+    version,
+    created_at: createdAt,
+    updated_at: updatedAt,
+    deleted_at: deletedAt,
+  });
 }
 
 function download(state: DemoState, id: string): Response {

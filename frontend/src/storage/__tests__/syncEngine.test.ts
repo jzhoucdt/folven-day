@@ -381,13 +381,36 @@ describe('SyncEngine', () => {
     ]);
   });
 
+  it('bootstraps from /api/v1/sync/snapshot when lastSeq is 0 without calling /api/v1/sync/pull?since_seq=0', async () => {
+    const clientMutationId = await engine.enqueueMutation({
+      entityType: 'tag', entityId: 'pending-local-tag', op: 'upsert', payload: tagFields,
+    });
+    const remoteTag = tagRecord('remote-tag');
+    fetcher.mockResolvedValueOnce(Response.json({
+      latest_seq: 42,
+      entities: { tags: [remoteTag] },
+    }));
+
+    await engine.pullDelta();
+
+    expect(fetcher.mock.calls.map(([input]) => String(input))).toEqual([
+      `${baseUrl}/api/v1/sync/snapshot`,
+    ]);
+    expect(await db.syncMeta.get('sync')).toEqual({ id: 'sync', lastSeq: 42 });
+    expect(await db.tags.get('remote-tag')).toEqual(remoteTag);
+    expect(await db.tags.get('pending-local-tag')).toMatchObject({ id: 'pending-local-tag', ...tagFields, version: 0 });
+    expect(await db.outbox.where('clientMutationId').equals(clientMutationId).first()).toMatchObject({ status: 'pending' });
+    expect(engine.hasCompletedInitialSync()).toBe(true);
+  });
+
   it('reports the first remote sync only after all pages are committed', async () => {
+    await db.syncMeta.put({ id: 'sync', lastSeq: 1 });
     const firstSyncFinished = vi.fn();
     const unsubscribe = engine.subscribeInitialSync(firstSyncFinished);
     const lastPageStarted = deferred<void>();
     const lastPage = deferred<Response>();
     fetcher
-      .mockResolvedValueOnce(Response.json({ lastSeq: 1, hasMore: true, changes: [] }))
+      .mockResolvedValueOnce(Response.json({ lastSeq: 2, hasMore: true, changes: [] }))
       .mockImplementationOnce(() => {
         lastPageStarted.resolve();
         return lastPage.promise;
@@ -398,13 +421,13 @@ describe('SyncEngine', () => {
     expect(engine.hasCompletedInitialSync()).toBe(false);
     expect(firstSyncFinished).not.toHaveBeenCalled();
     const tag = tagRecord('final-page');
-    lastPage.resolve(Response.json({ lastSeq: 2, changes: [{ entityType: 'tag', entityId: tag.id, op: 'upsert', payload: tag }] }));
+    lastPage.resolve(Response.json({ lastSeq: 3, changes: [{ entityType: 'tag', entityId: tag.id, op: 'upsert', payload: tag }] }));
     await firstSync;
     expect(await db.tags.get(tag.id)).toEqual(tag);
     expect(engine.hasCompletedInitialSync()).toBe(true);
     expect(firstSyncFinished).toHaveBeenCalledOnce();
 
-    fetcher.mockResolvedValueOnce(Response.json({ lastSeq: 2, changes: [] }));
+    fetcher.mockResolvedValueOnce(Response.json({ lastSeq: 3, changes: [] }));
     await engine.pullDelta();
     expect(firstSyncFinished).toHaveBeenCalledOnce();
     unsubscribe();
@@ -521,11 +544,12 @@ describe('SyncEngine', () => {
   ])('pauses background sync and preserves local data after HTTP %s', async (status, body) => {
     const accessToken = `header.${btoa(JSON.stringify({ sub: 'user-1', sid: `restriction-${status}` }))}.signature`;
     api.setTokens({ accessToken, refreshToken: 'refresh' });
+    await db.syncMeta.put({ id: 'sync', lastSeq: 1 });
     await db.tags.put(tagRecord(`preserved-${status}`));
     engine = new SyncEngine({ db, api, debounceMs: 0 });
     fetcher
       .mockResolvedValueOnce(Response.json(body, { status }))
-      .mockResolvedValueOnce(Response.json({ lastSeq: 0, changes: [] }));
+      .mockResolvedValueOnce(Response.json({ lastSeq: 1, changes: [] }));
 
     engine.start();
     await vi.waitFor(() => expect(engine.getRestriction()).not.toBeNull());
@@ -558,6 +582,7 @@ describe('SyncEngine', () => {
   });
 
   it('decodes the production snake-case sync response and cursor', async () => {
+    await db.syncMeta.put({ id: 'sync', lastSeq: 1 });
     const tag = tagRecord('snake-tag');
     fetcher.mockResolvedValueOnce(Response.json({
       latest_seq: 9,
@@ -609,6 +634,7 @@ describe('SyncEngine', () => {
   });
 
   it('batches pull commits with one bulkGet and one bulkPut per touched table and narrows the rw transaction', async () => {
+    await db.syncMeta.put({ id: 'sync', lastSeq: 1 });
     const tags = Array.from({ length: 5 }, (_unused, index) => ({
       ...tagRecord(`batch-tag-${index}`),
       name: `Tag ${index}`,
@@ -671,6 +697,7 @@ describe('SyncEngine', () => {
   });
 
   it('coalesces multiple changes for the same entity in sequence order while preserving version and outbox guards', async () => {
+    await db.syncMeta.put({ id: 'sync', lastSeq: 1 });
     await db.tags.put({ ...tagRecord('tag-local-zero'), version: 0, name: 'Local Only' });
     await db.tags.put({ ...tagRecord('tag-newer-local'), version: 10, name: 'Newer Local' });
     await db.tags.put({ ...tagRecord('tag-protected'), version: 2, name: 'Protected Local' });
@@ -846,6 +873,7 @@ describe('SyncEngine', () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     const accessToken = `header.${btoa(JSON.stringify({ sub: 'user-1', sid: 'health-sid' }))}.signature`;
     api.setTokens({ accessToken, refreshToken: 'refresh' });
+    await db.syncMeta.put({ id: 'sync', lastSeq: 1 });
     engine = new SyncEngine({ db, api, debounceMs: 10 });
 
     const snapshots: ReturnType<SyncEngine['getSyncHealth']>[] = [];
@@ -884,7 +912,7 @@ describe('SyncEngine', () => {
 
     // Manual recovery clears error & retry backoff and records lastSyncedAt.
     vi.useRealTimers();
-    fetcher.mockImplementation(async () => Response.json({ lastSeq: 1, changes: [] }));
+    fetcher.mockImplementation(async () => Response.json({ lastSeq: 2, changes: [] }));
     await engine.pullDelta();
     await vi.waitFor(() => {
       expect(engine.getSyncHealth()).toMatchObject({
