@@ -31,10 +31,12 @@ export function FocusTargetPicker({ tasks, habits, target, onPick, onClose, onCr
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const down = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) onClose(); };
+    const down = (event: MouseEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target) && !triggerRef?.current?.contains(event.target)) onClose();
+    };
     document.addEventListener('mousedown', down);
     return () => document.removeEventListener('mousedown', down);
-  }, [onClose]);
+  }, [onClose, triggerRef]);
 
   const closeFromPicker = () => {
     onClose();

@@ -676,12 +676,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const desktopView = (
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* 1. Left Labeled Navigation Rail */}
-          <aside className="w-[80px] min-w-[80px] max-w-[80px] shrink-0 bg-[color:var(--sidebar)] border-r border-[color:var(--border-hairline)] flex flex-col items-center pt-[14px] pb-[18px] justify-between select-none relative z-30">
-            <div className="flex flex-col items-center gap-[12px] w-full">
+          <aside className="w-[80px] min-w-[80px] max-w-[80px] shrink-0 bg-[color:var(--sidebar)] border-r border-[color:var(--border-hairline)] flex flex-col items-center pt-[14px] pb-[18px] justify-between select-none relative z-[45]">
+            <div className="flex flex-col items-center gap-[12px] w-full min-h-0 flex-1">
               <SuiteSwitcher variant="rail" connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />
-              <div aria-hidden="true" className="w-8 h-px bg-[color:var(--border-hairline)]" />
+              <div aria-hidden="true" className="w-8 h-px shrink-0 bg-[color:var(--border-hairline)]" />
               {/* Main Navigation Icons with Labels */}
-              <nav aria-label={t('app.nav.main')} className="flex flex-col items-center gap-[6px] w-full px-2">
+              <nav aria-label={t('app.nav.main')} className="flex flex-col items-center gap-[6px] w-full px-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2">
                 {railNav.map((item) => {
                   const Icon = item.icon;
                   const active = activeTab === item.id;
@@ -713,7 +713,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             </div>
 
             {/* Rail footer */}
-            <div className="flex flex-col items-center gap-[8px]">
+            <div className="flex flex-col items-center gap-[8px] shrink-0">
               {!inDemoShell && (!sidebarOpen || !isTaskWorkspace) && <button type="button" className="sidebar-sync-rail" onClick={openSyncSettings}
                 title={railSyncStatus} aria-label={railSyncStatus}>
                 <SyncIcon size={17} aria-hidden="true" />
