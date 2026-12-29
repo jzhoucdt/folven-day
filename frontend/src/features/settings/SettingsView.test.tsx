@@ -189,7 +189,7 @@ describe('SettingsView', () => {
     const connected = container.querySelector('.sync-server-details');
     expect(connected).toBeTruthy();
     expect(connected?.querySelector('input[autocomplete=url]')).toBeNull();
-    expect(connected?.querySelectorAll('dt')).toHaveLength(1);
+    expect(connected?.querySelectorAll('dt')).toHaveLength(4);
     expect(connected?.querySelector('dd')?.textContent).toBe('user-1');
     expect(connected?.textContent).not.toContain('服务器地址');
   });
@@ -382,6 +382,8 @@ describe('SettingsView', () => {
       expect(mocks.requestBlob).toHaveBeenCalledExactlyOnceWith('/api/v1/calendar/export.ics');
       expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(blob);
       expect(downloads).toEqual([{ filename: 'folven-day.ics', href: 'blob:calendar' }]);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(revokeObjectURL).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(30_000);
       expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:calendar');
     });

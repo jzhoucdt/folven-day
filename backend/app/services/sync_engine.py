@@ -8,8 +8,10 @@ from typing import Any, Literal, get_args
 from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import insert, select, text
+from sqlalchemy import case, delete, insert, select, text
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
@@ -859,3 +861,49 @@ async def apply_mutation(
         await record_task_recurrence(session, entity)
     result["seq"] = change.seq
     return await record_processed(result, seq=change.seq)
+
+
+_COMPACTION_STATE_ID = 1
+
+
+async def get_sync_compaction_floor(session: AsyncSession) -> int:
+    floor = await session.scalar(
+        select(models.SyncCompactionState.compaction_floor).where(
+            models.SyncCompactionState.id == _COMPACTION_STATE_ID
+        )
+    )
+    return int(floor or 0)
+
+
+async def set_sync_compaction_floor(session: AsyncSession, floor: int) -> int:
+    if floor < 0:
+        raise ValueError("sync_compaction_floor must be non-negative")
+    state = models.SyncCompactionState
+    now = _db_now(session)
+    dialect_insert = sqlite_insert if session.get_bind().dialect.name == "sqlite" else postgresql_insert
+    statement = dialect_insert(state).values(
+        id=_COMPACTION_STATE_ID, compaction_floor=floor, updated_at=now
+    )
+    upsert = statement.on_conflict_do_update(
+        index_elements=[state.id],
+        set_={
+            "compaction_floor": case((state.compaction_floor < floor, floor), else_=state.compaction_floor),
+            "updated_at": now,
+        },
+    ).returning(state.compaction_floor)
+    return (await session.execute(upsert)).scalar_one()
+
+
+async def compact_sync_changelog(session: AsyncSession, floor: int) -> tuple[int, int]:
+    """Persist the compaction floor and prune SyncChangelog rows at or below it.
+
+    Rows strictly newer than the persisted floor (seq > persisted_floor) are never pruned.
+    """
+    persisted_floor = await set_sync_compaction_floor(session, floor)
+    if persisted_floor == 0:
+        return 0, 0
+    result = await session.execute(
+        delete(models.SyncChangelog).where(models.SyncChangelog.seq <= persisted_floor)
+    )
+    deleted_count = int(getattr(result, "rowcount", 0) or 0)
+    return persisted_floor, deleted_count
