@@ -21,7 +21,7 @@ type MutationInput<T extends SyncEntityType> = {
   entityType: T;
   entityId: string;
   baseVersion?: number | null;
-} & ({ op: 'upsert'; payload: Partial<SyncEntities[T]> } | { op: 'delete'; payload?: null });
+} & ({ op: 'upsert'; payload: Partial<SyncEntities[T]> & { restore?: true } } | { op: 'delete'; payload?: null });
 
 interface PushResult {
   clientMutationId: string;
@@ -352,8 +352,9 @@ export class SyncEngine {
 
       let recurrenceHandled: true | undefined;
       if (input.op === 'upsert') {
+        const { restore: _restore, ...rowFields } = (payload ?? {}) as Record<string, unknown>;
         const row = {
-          ...existing, ...payload, ...(localOnly ? { userId: LOCAL_USER_ID } : {}), id: input.entityId,
+          ...existing, ...rowFields, ...(localOnly ? { userId: LOCAL_USER_ID } : {}), id: input.entityId,
           version: localOnly ? 0 : existing?.version ?? 0, deletedAt: null,
           createdAt: existing?.createdAt ?? input.payload.createdAt ?? createdAt,
           updatedAt: createdAt,
@@ -623,21 +624,22 @@ export class SyncEngine {
     if (next) {
       await this.db.outbox.update(next.queueId!, { baseVersion: version, remoteChange: authoritative });
       const local = await table.get(entry.entityId);
-      if (local && authoritative?.op === 'upsert' && canonicalId === entry.entityId) {
-        // Preserve later optimistic patches over the acknowledged server entity.
+      if (local && canonicalId === entry.entityId) {
+        // Preserve later optimistic patches (including restore: true after delete) over the acknowledged server entity.
         const successors = await this.db.outbox.where('[entityType+entityId]')
           .equals([entry.entityType, entry.entityId]).toArray();
-        let optimistic = withTaskWireDefaults(entry.entityType, authoritative.payload) as SyncEntities[typeof entry.entityType];
+        let optimistic = (authoritative?.op === 'upsert'
+          ? withTaskWireDefaults(entry.entityType, authoritative.payload)
+          : { ...local, version }) as SyncEntities[typeof entry.entityType];
         for (const successor of successors) {
           if (successor.op === 'upsert' && successor.payload) {
-            optimistic = { ...optimistic, ...successor.payload, version } as SyncEntities[typeof entry.entityType];
+            const { restore: _restore, ...successorFields } = successor.payload as Record<string, unknown>;
+            optimistic = { ...optimistic, ...successorFields, deletedAt: null, version } as SyncEntities[typeof entry.entityType];
           } else if (successor.op === 'delete') {
-            optimistic = { ...optimistic, deletedAt: successor.createdAt } as SyncEntities[typeof entry.entityType];
+            optimistic = { ...optimistic, deletedAt: successor.createdAt, version } as SyncEntities[typeof entry.entityType];
           }
         }
         await table.put(optimistic);
-      } else if (local && local.version <= version) {
-        await table.put({ ...local, version });
       }
     } else if (canonicalId === entry.entityId) {
       const local = await table.get(entry.entityId);

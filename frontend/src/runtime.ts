@@ -335,6 +335,18 @@ export async function deleteEntity<T extends Exclude<SyncEntityType, 'userProfil
   return getSyncEngine().enqueueMutation({ entityType, entityId, op: 'delete' });
 }
 
+export async function restoreEntity<T extends Exclude<SyncEntityType, 'userProfile' | 'userPreferences'>>(
+  entityType: T, entityId: string, payload: Partial<SyncEntities[T]> = {},
+): Promise<string> {
+  const userId = readUserId();
+  return getSyncEngine().enqueueMutation({
+    entityType,
+    entityId,
+    op: 'upsert',
+    payload: { ...payload, userId, restore: true } as Partial<SyncEntities[T]> & { restore?: true },
+  });
+}
+
 export function describeError(error: unknown): string {
   const networkMessage = formatNetworkOrUserError(error);
   if (networkMessage) return networkMessage;
