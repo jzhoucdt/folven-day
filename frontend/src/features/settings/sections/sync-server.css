@@ -41,6 +41,7 @@
 }
 
 .sync-server-details dd { color: var(--text-primary); overflow-wrap: anywhere; }
+.sync-server-details dd.sync-server-error { color: var(--priority-high); }
 
 dialog.cross-server-dialog[open] {
   position: fixed;

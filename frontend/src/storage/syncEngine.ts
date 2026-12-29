@@ -1,6 +1,8 @@
 import Dexie from 'dexie';
 import { v5 as uuid5 } from 'uuid';
+import { t } from '../i18n';
 import { ApiError, apiClient, isExplicitRevocation, type ApiClient } from '../lib/apiClient';
+import { clampUserError, formatNetworkOrUserError, formatUserError } from '../lib/formatUserError';
 import { NetworkGuardError } from '../lib/networkGuard';
 import { createHttpSyncRestriction, createWsSyncRestriction, isCloudRestrictionHttpStatus, type CloudSyncRestriction } from '../lib/serverActionError';
 import { clearNativeSession, enqueueNativeOutboxFlush, isAndroidCapacitor } from '../native/androidBridge';
@@ -11,10 +13,34 @@ import { getDb, type DailyOSDB, type OutboxEntry } from './db';
 import { LOCAL_USER_ID } from './localWorkspace';
 import { createLocalSafetyBackup } from './safetyBackup';
 import { decodeEntity, encodeEntity, wireEntityTypes, withTaskWireDefaults } from './syncWire';
-import { WebSocketClient, type SyncSocketEvent } from './webSocketClient';
+import { WebSocketClient, type SyncSocketEvent, type WebSocketConnectionState } from './webSocketClient';
 import { isDemoMode } from '../demo/demoMode';
 
-export { WebSocketClient, type SyncSocketEvent } from './webSocketClient';
+export { WebSocketClient, type SyncSocketEvent, type WebSocketConnectionState } from './webSocketClient';
+
+export type SocketHealthState = WebSocketConnectionState;
+
+export interface SyncHealth {
+  socketConnected: boolean;
+  socketState: SocketHealthState;
+  syncing: boolean;
+  lastSyncedAt: string | null;
+  retryAt: number | null;
+  retryCount: number;
+  lastError: string | null;
+  lastErrorAt: string | null;
+}
+
+const INITIAL_SYNC_HEALTH: SyncHealth = {
+  socketConnected: false,
+  socketState: 'disconnected',
+  syncing: false,
+  lastSyncedAt: null,
+  retryAt: null,
+  retryCount: 0,
+  lastError: null,
+  lastErrorAt: null,
+};
 
 type MutationInput<T extends SyncEntityType> = {
   clientMutationId?: string;
@@ -89,9 +115,31 @@ function isResyncRequired(error: unknown): boolean {
     (typeof body?.detail === 'object' && body.detail?.code === 'resync_required');
 }
 
+function isAbortError(error: unknown): boolean {
+  return error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError';
+}
+
+function isRestrictionError(error: unknown): error is ApiError {
+  return error instanceof ApiError && isCloudRestrictionHttpStatus(error.status) &&
+    !isExplicitRevocation(error.status, error.body);
+}
+
+function formatSyncError(error: unknown): string {
+  const networkMessage = formatNetworkOrUserError(error);
+  if (networkMessage) return networkMessage;
+  if (error instanceof ApiError) {
+    return formatUserError(error.status, error.body);
+  }
+  if (error && typeof error === 'object' && 'body' in error) {
+    const { status, body } = error as { status?: unknown; body: unknown };
+    return formatUserError(typeof status === 'number' ? status : undefined, body);
+  }
+  return clampUserError(error instanceof Error && error.message ? error.message : t('error.network'));
+}
+
 function isRetryable(error: unknown): boolean {
   if (error instanceof NetworkGuardError) return error.retryable;
-  if (error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError') return false;
+  if (isAbortError(error)) return false;
   return !(error instanceof ApiError) || error.status >= 500 || [408, 425, 429].includes(error.status);
 }
 
@@ -125,6 +173,9 @@ export class SyncEngine {
   private readonly eventListeners = new Set<(event: SyncSocketEvent) => void>();
   private readonly connectionListeners = new Set<(connected: boolean) => void>();
   private readonly initialSyncListeners = new Set<() => void>();
+  private readonly healthListeners = new Set<() => void>();
+  private syncHealth: SyncHealth = INITIAL_SYNC_HEALTH;
+  private activeFlights = 0;
   private initialSyncComplete = false;
   private socketConnected = false;
   private work: Promise<unknown> = Promise.resolve();
@@ -151,6 +202,7 @@ export class SyncEngine {
     this.socket = new WebSocketClient({
       api: this.api, onEvent: this.handleEvent,
       onConnectionChange: this.handleConnectionChange,
+      onStateChange: this.handleSocketStateChange,
       onRevoked: () => {
         this.onSessionRevoked?.();
       },
@@ -210,6 +262,7 @@ export class SyncEngine {
     globalThis.removeEventListener?.('focus', this.syncNow);
     globalThis.document?.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.socket.stop();
+    this.updateSyncHealth(INITIAL_SYNC_HEALTH);
   }
 
   syncNativeOutbox(): Promise<void> {
@@ -256,6 +309,55 @@ export class SyncEngine {
     return () => this.connectionListeners.delete(listener);
   }
 
+  getSyncHealth = (): SyncHealth => this.syncHealth;
+
+  subscribeSyncHealth = (listener: () => void): (() => void) => {
+    this.healthListeners.add(listener);
+    return () => this.healthListeners.delete(listener);
+  };
+
+  private updateSyncHealth(patch: Partial<SyncHealth>): void {
+    let changed = false;
+    for (const key of Object.keys(patch) as (keyof SyncHealth)[]) {
+      if (!Object.is(this.syncHealth[key], patch[key])) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
+    this.syncHealth = { ...this.syncHealth, ...patch };
+    for (const listener of this.healthListeners) listener();
+  }
+
+  private beginFlight(): void {
+    this.activeFlights += 1;
+    if (this.activeFlights === 1) this.updateSyncHealth({ syncing: true });
+  }
+
+  private endFlight(): void {
+    this.activeFlights = Math.max(0, this.activeFlights - 1);
+    if (this.activeFlights === 0) this.updateSyncHealth({ syncing: false });
+  }
+
+  private recordSyncSuccess(): void {
+    this.retryCount = 0;
+    this.updateSyncHealth({
+      lastSyncedAt: new Date().toISOString(),
+      retryAt: null,
+      retryCount: 0,
+      lastError: null,
+      lastErrorAt: null,
+    });
+  }
+
+  private recordManualSyncError(error: unknown): void {
+    if (isAbortError(error) || isRestrictionError(error)) return;
+    this.updateSyncHealth({
+      lastError: formatSyncError(error),
+      lastErrorAt: new Date().toISOString(),
+    });
+  }
+
   getRestriction = (): CloudSyncRestriction | null => this.restriction;
 
   subscribeRestriction = (listener: (restriction: CloudSyncRestriction | null) => void): (() => void) => {
@@ -294,6 +396,12 @@ export class SyncEngine {
     this.runAgain = false;
     this.retryCount = 0;
     this.socket.stop();
+    this.updateSyncHealth({
+      retryAt: null,
+      retryCount: 0,
+      lastError: null,
+      lastErrorAt: null,
+    });
     this.onRestriction?.(restriction);
     for (const listener of this.restrictionListeners) listener(restriction);
   }
@@ -413,16 +521,11 @@ export class SyncEngine {
   }
 
   pushOutbox(): Promise<void> {
-    this.pushFlight ??= this.exclusive((signal) => this.flush(signal)).finally(() => { this.pushFlight = undefined; });
-    return this.pushFlight;
+    return this.runPushOutbox(true);
   }
 
   pullDelta(): Promise<void> {
-    this.pullFlight ??= this.exclusive(async (signal) => {
-      await this.pull(signal);
-      if (!this.initialSnapshot) this.completeInitialSync(signal);
-    }).finally(() => { this.pullFlight = undefined; });
-    return this.pullFlight;
+    return this.runPullDelta(true);
   }
 
   syncNow = (): void => {
@@ -431,9 +534,60 @@ export class SyncEngine {
   };
 
   refreshSnapshot(): Promise<void> {
-    return this.exclusive(async (signal) => {
+    return this.runRefreshSnapshot(true);
+  }
+
+  private runPushOutbox(manual: boolean): Promise<void> {
+    if (!this.pushFlight) {
+      this.beginFlight();
+      this.pushFlight = this.exclusive((signal) => this.flush(signal)).finally(() => {
+        this.pushFlight = undefined;
+        this.endFlight();
+      });
+    }
+    if (!manual) return this.pushFlight;
+    return this.pushFlight.then(() => {
+      if (!this.lifecycle?.signal.aborted) this.recordSyncSuccess();
+    }, (error: unknown) => {
+      this.recordManualSyncError(error);
+      throw error;
+    });
+  }
+
+  private runPullDelta(manual: boolean): Promise<void> {
+    if (!this.pullFlight) {
+      this.beginFlight();
+      this.pullFlight = this.exclusive(async (signal) => {
+        await this.pull(signal);
+        if (!this.initialSnapshot) this.completeInitialSync(signal);
+      }).finally(() => {
+        this.pullFlight = undefined;
+        this.endFlight();
+      });
+    }
+    if (!manual) return this.pullFlight;
+    return this.pullFlight.then(() => {
+      if (!this.lifecycle?.signal.aborted) this.recordSyncSuccess();
+    }, (error: unknown) => {
+      this.recordManualSyncError(error);
+      throw error;
+    });
+  }
+
+  private runRefreshSnapshot(manual: boolean): Promise<void> {
+    this.beginFlight();
+    const operation = this.exclusive(async (signal) => {
       await this.pullSnapshot(signal);
       this.completeInitialSync(signal);
+    }).finally(() => {
+      this.endFlight();
+    });
+    if (!manual) return operation;
+    return operation.then(() => {
+      if (!this.lifecycle?.signal.aborted) this.recordSyncSuccess();
+    }, (error: unknown) => {
+      this.recordManualSyncError(error);
+      throw error;
     });
   }
 
@@ -859,8 +1013,13 @@ export class SyncEngine {
     return true;
   }
 
+  private handleSocketStateChange = (socketState: SocketHealthState): void => {
+    this.updateSyncHealth({ socketState, socketConnected: socketState === 'connected' });
+  };
+
   private handleConnectionChange = (connected: boolean): void => {
     this.socketConnected = connected;
+    this.updateSyncHealth({ socketConnected: connected });
     if (connected && this.restriction === null) this.syncNow();
     for (const listener of this.connectionListeners) listener(connected);
   };
@@ -890,47 +1049,62 @@ export class SyncEngine {
   private async synchronize(): Promise<void> {
     const signal = this.lifecycle?.signal;
     const errors: unknown[] = [];
-    if (this.initialSnapshot) {
-      try {
-        await this.refreshSnapshot();
-        this.initialSnapshot = false;
-      } catch (error) { errors.push(error); }
-    }
-    if (!this.initialSnapshot) {
-      try { await this.pushOutbox(); } catch (error) { errors.push(error); }
-      try { await this.pullDelta(); } catch (error) { errors.push(error); }
-    }
-    if (signal?.aborted) return;
-    const restrictionError = errors.find((error): error is ApiError =>
-      error instanceof ApiError && isCloudRestrictionHttpStatus(error.status) &&
-      !isExplicitRevocation(error.status, error.body));
-    if (restrictionError) {
-      for (const error of errors) this.onError?.(error);
-      this.pauseForRestriction(createHttpSyncRestriction(restrictionError, this.resolveSyncServerUrl()));
-      return;
-    }
-    if (errors.length === 0 && this.restriction !== null) {
-      this.restriction = null;
-      this.onRestriction?.(null);
-      for (const listener of this.restrictionListeners) listener(null);
-    }
-    let retry = false;
-    for (const error of errors) {
-      this.onError?.(error);
-      if (isRetryable(error)) retry = true;
-    }
-    if (!retry) {
-      this.retryCount = 0;
-    } else if (this.timer === undefined) {
-      const backoff = Math.min(30_000, 1000 * 2 ** Math.min(this.retryCount++, 5));
-      const rateLimit = errors.find((error): error is ApiError => error instanceof ApiError &&
-        error.status === 429 && typeof error.retryAfterMs === 'number');
-      let delay = backoff;
-      if (rateLimit && rateLimit.retryAfterMs! > 0) {
-        this.rateLimitedUntil = Math.max(this.rateLimitedUntil, Date.now() + rateLimit.retryAfterMs!);
-        delay = Math.max(backoff, rateLimit.retryAfterMs!);
+    this.beginFlight();
+    try {
+      if (this.initialSnapshot) {
+        try {
+          await this.runRefreshSnapshot(false);
+          this.initialSnapshot = false;
+        } catch (error) { errors.push(error); }
       }
-      this.schedule(delay);
+      if (!this.initialSnapshot) {
+        try { await this.runPushOutbox(false); } catch (error) { errors.push(error); }
+        try { await this.runPullDelta(false); } catch (error) { errors.push(error); }
+      }
+      if (signal?.aborted) return;
+      const restrictionError = errors.find(isRestrictionError);
+      if (restrictionError) {
+        for (const error of errors) this.onError?.(error);
+        this.pauseForRestriction(createHttpSyncRestriction(restrictionError, this.resolveSyncServerUrl()));
+        return;
+      }
+      if (errors.length === 0) {
+        if (this.restriction !== null) {
+          this.restriction = null;
+          this.onRestriction?.(null);
+          for (const listener of this.restrictionListeners) listener(null);
+        }
+        this.recordSyncSuccess();
+        return;
+      }
+      let retry = false;
+      for (const error of errors) {
+        this.onError?.(error);
+        if (isRetryable(error)) retry = true;
+      }
+      const nonAbortError = errors.find((error) => !isAbortError(error));
+      const errorPatch: Partial<SyncHealth> = nonAbortError !== undefined
+        ? { lastError: formatSyncError(nonAbortError), lastErrorAt: new Date().toISOString() }
+        : {};
+      if (!retry) {
+        this.retryCount = 0;
+        this.updateSyncHealth({ ...errorPatch, retryAt: null, retryCount: 0 });
+      } else if (this.timer === undefined) {
+        const backoff = Math.min(30_000, 1000 * 2 ** Math.min(this.retryCount++, 5));
+        const rateLimit = errors.find((error): error is ApiError => error instanceof ApiError &&
+          error.status === 429 && typeof error.retryAfterMs === 'number');
+        let delay = backoff;
+        if (rateLimit && rateLimit.retryAfterMs! > 0) {
+          this.rateLimitedUntil = Math.max(this.rateLimitedUntil, Date.now() + rateLimit.retryAfterMs!);
+          delay = Math.max(backoff, rateLimit.retryAfterMs!);
+        }
+        this.schedule(delay);
+        this.updateSyncHealth({ ...errorPatch, retryAt: Date.now() + delay, retryCount: this.retryCount });
+      } else if (Object.keys(errorPatch).length > 0) {
+        this.updateSyncHealth(errorPatch);
+      }
+    } finally {
+      this.endFlight();
     }
   }
 }

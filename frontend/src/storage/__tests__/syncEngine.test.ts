@@ -822,6 +822,152 @@ describe('SyncEngine', () => {
     });
     expect(await db.outbox.toArray()).toHaveLength(0);
   });
+
+  it('tracks SyncHealth across HTTP errors, backoff retries, socket disconnects, and recovery', async () => {
+    class FakeSocket {
+      static readonly OPEN = 1;
+      static instances: FakeSocket[] = [];
+      readyState = FakeSocket.OPEN;
+      listeners = new Map<string, Set<(event: unknown) => void>>();
+      sent: string[] = [];
+      closed = false;
+      constructor() { FakeSocket.instances.push(this); }
+      addEventListener(type: string, listener: (event: unknown) => void) {
+        const set = this.listeners.get(type) ?? new Set();
+        set.add(listener);
+        this.listeners.set(type, set);
+      }
+      send(data: string) { this.sent.push(data); }
+      close() { this.closed = true; }
+      emit(type: string, event: unknown = {}) {
+        for (const listener of this.listeners.get(type) ?? []) listener(event);
+      }
+    }
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const accessToken = `header.${btoa(JSON.stringify({ sub: 'user-1', sid: 'health-sid' }))}.signature`;
+    api.setTokens({ accessToken, refreshToken: 'refresh' });
+    engine = new SyncEngine({ db, api, debounceMs: 10 });
+
+    const snapshots: ReturnType<SyncEngine['getSyncHealth']>[] = [];
+    const unsubscribe = engine.subscribeSyncHealth(() => {
+      snapshots.push(engine.getSyncHealth());
+    });
+
+    // Outage returns 503 -> error + retry backoff recorded.
+    fetcher.mockImplementation(async () => Response.json({ detail: 'Service unavailable' }, { status: 503 }));
+    engine.start();
+
+    await vi.waitFor(() => {
+      expect(engine.getSyncHealth()).toMatchObject({
+        lastError: expect.any(String),
+        lastErrorAt: expect.any(String),
+        retryCount: 1,
+        retryAt: expect.any(Number),
+        lastSyncedAt: null,
+      });
+    });
+
+    // Silent socket drops after 25s ping + 10s pong timeout -> socketConnected becomes false.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const socket = FakeSocket.instances[0]!;
+    socket.emit('open');
+    expect(engine.getSyncHealth()).toMatchObject({ socketConnected: true, socketState: 'connected' });
+
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(socket.sent).toEqual(['ping']);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(socket.closed).toBe(true);
+    expect(engine.getSyncHealth()).toMatchObject({
+      socketConnected: false,
+      socketState: 'reconnecting',
+    });
+
+    // Manual recovery clears error & retry backoff and records lastSyncedAt.
+    vi.useRealTimers();
+    fetcher.mockImplementation(async () => Response.json({ lastSeq: 1, changes: [] }));
+    await engine.pullDelta();
+    await vi.waitFor(() => {
+      expect(engine.getSyncHealth()).toMatchObject({
+        syncing: false,
+        lastError: null,
+        lastErrorAt: null,
+        retryAt: null,
+        retryCount: 0,
+        lastSyncedAt: expect.any(String),
+      });
+    });
+    expect(snapshots.length).toBeGreaterThanOrEqual(3);
+    unsubscribe();
+  });
+
+  it('activates offline recurring task generation when a half-open socket times out', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    class SilentSocket {
+      static readonly OPEN = 1;
+      static instances: SilentSocket[] = [];
+      readyState = SilentSocket.OPEN;
+      listeners = new Map<string, Set<(event: unknown) => void>>();
+      constructor() { SilentSocket.instances.push(this); }
+      addEventListener(type: string, listener: (event: unknown) => void) {
+        const set = this.listeners.get(type) ?? new Set();
+        set.add(listener);
+        this.listeners.set(type, set);
+      }
+      send() { /* silent drop: no pong */ }
+      close() { /* closed on timeout */ }
+      emit(type: string, event: unknown = {}) {
+        for (const listener of this.listeners.get(type) ?? []) listener(event);
+      }
+    }
+    vi.stubGlobal('WebSocket', SilentSocket);
+    const accessToken = `header.${btoa(JSON.stringify({ sub: 'user-1', sid: 'recur-sid' }))}.signature`;
+    api.setTokens({ accessToken, refreshToken: 'refresh' });
+    fetcher.mockResolvedValue(Response.json({ lastSeq: 0, changes: [] }));
+
+    const taskId = '123e4567-e89b-42d3-a456-426614174010';
+    await db.tasks.put({
+      id: taskId,
+      userId: 'user-1',
+      version: 1,
+      deletedAt: null,
+      createdAt: '2026-12-01T08:00:00Z',
+      updatedAt: '2026-12-01T08:00:00Z',
+      title: 'Daily standup',
+      projectId: null,
+      content: null,
+      priority: 0,
+      status: 'todo',
+      isAllDay: true,
+      startAt: null,
+      endAt: null,
+      dueAt: '2026-12-01T00:00:00Z',
+      completedAt: null,
+      timezone: 'UTC',
+      rrule: { freq: 'daily', interval: 1 },
+      tagIds: [],
+      reminderOffsets: [],
+      sortOrder: 0,
+    });
+
+    engine.start();
+    SilentSocket.instances[0]!.emit('open');
+    expect(engine.getSyncHealth().socketConnected).toBe(true);
+
+    // Advance past 25s ping + 10s pong timeout so socketConnected flips false.
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(engine.getSyncHealth().socketConnected).toBe(false);
+
+    await engine.enqueueMutation({
+      entityType: 'task',
+      entityId: taskId,
+      op: 'upsert',
+      payload: { status: 'completed', completedAt: '2026-12-01T09:00:00Z' },
+    });
+
+    const tasks = await db.tasks.toArray();
+    expect(tasks.length).toBe(2);
+    expect(tasks.some((task) => task.id !== taskId && task.status === 'todo')).toBe(true);
+  });
 });
 
 describe('ApiClient refresh lock', () => {
