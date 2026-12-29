@@ -451,17 +451,26 @@ def test_selecting_an_attachment_as_avatar_keeps_its_private_download(tmp_path, 
         assert avatar.status_code == 200, avatar.text
         assert avatar.json()["avatar_url"].startswith("https://cdn.test/media/attachments/avatars/")
         assert avatar.json()["avatar_url"].endswith(".webp")
+        replacement = client.post(
+            "/api/v1/me/avatar",
+            files={"file": ("avatar.png", PNG_BYTES, "image/png")},
+            headers=headers,
+        )
+        assert replacement.status_code == 200, replacement.text
+        assert replacement.json()["avatar_url"].endswith(".webp")
         assert fake_store.objects[attachment_path] == (PNG_BYTES, "image/png")
-        assert [req.method for req in fake_store.requests] == ["PUT", "PUT"]
+        assert [req.method for req in fake_store.requests] == ["PUT", "PUT", "PUT", "DELETE"]
+        assert avatar.json()["avatar_file_id"] in fake_store.requests[-1].url.path
+        assert replacement.json()["avatar_file_id"] not in fake_store.requests[-1].url.path
 
         avatar_redirect = client.get(
-            f"/api/v1/files/{avatar.json()['avatar_file_id']}",
+            f"/api/v1/files/{replacement.json()['avatar_file_id']}",
             headers=headers,
             follow_redirects=False,
         )
         assert avatar_redirect.status_code == 302
         assert avatar_redirect.headers["Cache-Control"] == "private, max-age=31536000, immutable"
-        assert avatar_redirect.headers["Location"] == avatar.json()["avatar_url"]
+        assert avatar_redirect.headers["Location"] == replacement.json()["avatar_url"]
 
 
 def test_backward_compatible_multipart_upload_uses_r2_when_enabled(tmp_path, fake_store):

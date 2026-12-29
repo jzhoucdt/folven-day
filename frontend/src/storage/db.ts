@@ -51,6 +51,56 @@ export interface TaskAttachmentUpload {
 
 type SyncEntityTables = { [T in SyncEntityType]: Table<SyncEntities[T], string> };
 
+export type DatabaseNoticeKind = 'blocked' | 'quota';
+
+export interface DatabaseNotice {
+  kind: DatabaseNoticeKind;
+  databaseName: string;
+}
+
+const databaseNoticeListeners = new Set<() => void>();
+let activeDatabaseNotice: DatabaseNotice | null = null;
+
+export function getDatabaseNotice(): DatabaseNotice | null {
+  return activeDatabaseNotice;
+}
+
+export function subscribeDatabaseNotice(listener: () => void): () => void {
+  databaseNoticeListeners.add(listener);
+  return () => { databaseNoticeListeners.delete(listener); };
+}
+
+export function publishDatabaseNotice(notice: DatabaseNotice): void {
+  if (
+    activeDatabaseNotice?.kind === notice.kind &&
+    activeDatabaseNotice.databaseName === notice.databaseName
+  ) {
+    return;
+  }
+  activeDatabaseNotice = notice;
+  for (const listener of databaseNoticeListeners) listener();
+}
+
+export function clearDatabaseNotice(): void {
+  if (activeDatabaseNotice === null) return;
+  activeDatabaseNotice = null;
+  for (const listener of databaseNoticeListeners) listener();
+}
+
+export function isQuotaExceededError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const record = error as { name?: unknown; code?: unknown; inner?: unknown };
+  if (
+    record.name === 'QuotaExceededError' ||
+    record.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    record.code === 22 ||
+    record.code === 1014
+  ) {
+    return true;
+  }
+  return record.inner !== undefined && record.inner !== error && isQuotaExceededError(record.inner);
+}
+
 export class DailyOSDB extends Dexie {
   declare userProfiles: Table<UserProfile, string>;
   declare userPreferences: Table<UserPreferences, string>;
@@ -96,6 +146,29 @@ export class DailyOSDB extends Dexie {
       focusSessions: 'id, userId, taskId, startedAt',
     });
 
+    this.on('blocked', () => {
+      console.warn(`DailyOS database upgrade blocked for ${this.name}; close other open tabs and reload.`);
+      publishDatabaseNotice({ kind: 'blocked', databaseName: this.name });
+    });
+
+    this.use({
+      stack: 'dbcore',
+      name: 'DailyOSQuotaGuard',
+      create: (downlevelDatabase) => ({
+        ...downlevelDatabase,
+        table: (tableName) => {
+          const downlevelTable = downlevelDatabase.table(tableName);
+          return {
+            ...downlevelTable,
+            mutate: (req) => downlevelTable.mutate(req).catch((error: unknown) => {
+              this.reportStorageError(error);
+              throw error;
+            }),
+          };
+        },
+      }),
+    });
+
     this.entityTables = {
       userProfile: this.userProfiles,
       userPreferences: this.userPreferences,
@@ -110,6 +183,13 @@ export class DailyOSDB extends Dexie {
       habit: this.habits,
       habitCheckin: this.habitCheckins,
     };
+  }
+
+  reportStorageError(error: unknown): boolean {
+    if (!isQuotaExceededError(error)) return false;
+    console.warn(`DailyOS storage quota exceeded for ${this.name}.`, error);
+    publishDatabaseNotice({ kind: 'quota', databaseName: this.name });
+    return true;
   }
 
   entityTable<T extends SyncEntityType>(entityType: T): Table<SyncEntities[T], string> {

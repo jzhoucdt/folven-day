@@ -42,10 +42,32 @@ export function reconcileAndroidReminders(reminders: Reminder[]): Promise<void> 
   return result;
 }
 
+function readAndroidReminderLedger(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(reminderKey);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function writeAndroidReminderLedger(ledger: Record<string, string>): void {
+  try {
+    localStorage.setItem(reminderKey, JSON.stringify(ledger));
+  } catch {
+    /* Ignore unavailable or full storage so reminder reconciliation still completes. */
+  }
+}
+
 async function updateAndroidReminders(reminders: Reminder[]): Promise<void> {
-  const previous = JSON.parse(localStorage.getItem(reminderKey) ?? '{}') as Record<string, string>;
+  const previous = readAndroidReminderLedger();
   const nextIds = new Set(reminders.map(({ id }) => id));
-  const save = () => localStorage.setItem(reminderKey, JSON.stringify(previous));
+  const save = () => writeAndroidReminderLedger(previous);
   const cancel = async (id: string) => {
     await cancelTaskNotification(id);
     delete previous[id];

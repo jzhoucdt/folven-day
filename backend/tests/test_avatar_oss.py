@@ -174,7 +174,8 @@ def test_oss_failure_does_not_publish_avatar(client, oss_requests):
     before = client.get("/api/v1/me").json()
     response = client.post("/api/v1/me/avatar", files=AVATAR)
     assert response.status_code == 502
-    assert [request.method for request in oss_requests] == ["PUT"]
+    assert [request.method for request in oss_requests] == ["PUT", "DELETE"]
+    assert oss_requests[0].url == oss_requests[1].url
     assert client.get("/api/v1/me").json() == before
 
 
