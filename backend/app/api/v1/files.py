@@ -1,6 +1,8 @@
+import asyncio
 import hashlib
 import re
 import shutil
+from collections.abc import Coroutine
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
@@ -10,19 +12,21 @@ from uuid import UUID, uuid4
 
 import httpx
 import jwt
+from anyio import CancelScope
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.datastructures import Headers, UploadFile as MultipartUploadFile
+from starlette.datastructures import FormData, Headers, UploadFile as MultipartUploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.api.deps import get_current_user, get_ws_hub
 from app.api.v1.preferences import avatar_storage_path, commit_profile
 from app.core.config import Settings
-from app.db.models import Attachment, Task, User
+from app.db.models import Attachment, DeviceSession, Task, User
 from app.db.session import get_session
 from app.schemas.common import ApiResponseModel
 from app.services.avatar_image import AVATAR_MAX_BYTES, sanitize_avatar
@@ -248,6 +252,17 @@ class _AvatarTooLarge(MultiPartException):
 class _AvatarMultipartParser(MultiPartParser):
     _file_bytes = 0
 
+    async def parse(self) -> FormData:
+        try:
+            return await super().parse()
+        except (Exception, asyncio.CancelledError):
+            # Starlette closes these on multipart errors, including the size limit.
+            # Also close them on interrupted reads and unexpected parser errors.
+            for file in self._files_to_close_on_error:
+                with suppress(OSError):
+                    file.close()
+            raise
+
     def on_part_data(self, data: bytes, start: int, end: int) -> None:
         self._file_bytes += end - start
         if self._file_bytes > AVATAR_MAX_BYTES:
@@ -286,7 +301,8 @@ async def _read_avatar(request: Request) -> UploadFile:
             raise HTTPException(422, "Avatar file is required")
         data = await file.read(AVATAR_MAX_BYTES)
     finally:
-        await form.close()
+        with CancelScope(shield=True):
+            await form.close()
     clean, mime_type = await run_in_threadpool(sanitize_avatar, data)
     return UploadFile(
         BytesIO(clean), size=len(clean), filename=f"avatar.{AVATAR_EXTENSIONS[mime_type]}",
@@ -321,76 +337,108 @@ async def _remove_file(settings: Settings, relative: str) -> None:
     await run_in_threadpool(_safe_storage_path(settings.files_root, relative).unlink, missing_ok=True)
 
 
+async def _finish_upload_write(write: Coroutine[Any, Any, Any]) -> None:
+    # Cleanup needs to know whether the worker or database commit finished.
+    with CancelScope(shield=True):
+        task = asyncio.create_task(write)
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            with suppress(Exception):
+                await task
+            raise
+
+
+async def _discard_upload(settings: Settings, storage_path: str) -> None:
+    with CancelScope(shield=True), suppress(httpx.HTTPError, OSError, HTTPException):
+        await _delete_stored_object(settings, storage_path)
+
+
+async def _discard_uncommitted_upload(session: AsyncSession, settings: Settings, attachment: Attachment) -> None:
+    # The commit helpers also broadcast after commit. Keep the file if that later step failed.
+    if not session.in_transaction() and attachment in session:
+        return
+    storage_path = attachment.storage_path
+    with CancelScope(shield=True), suppress(SQLAlchemyError):
+        await session.rollback()
+    await _discard_upload(settings, storage_path)
+
+
+async def _record_upload_activity(request: Request, session: AsyncSession) -> None:
+    # Ending the auth read transaction also rolls back its pending activity timestamp.
+    device_id = getattr(request.state, "current_session_id", None)
+    if device_id is not None:
+        await session.execute(update(DeviceSession).where(DeviceSession.id == device_id).values(
+            last_active_at=datetime.now(UTC),
+        ))
+
+
 async def _save_upload(
-    request: Request, file: UploadFile, user: User, session: AsyncSession, task_id: UUID | None,
+    request: Request, file: UploadFile, user_id: UUID, session: AsyncSession, task_id: UUID | None,
     *, avatar: bool = False,
-):
-    await _verify_task_ownership(session, user.id, task_id)
+) -> Attachment:
+    with session.no_autoflush:
+        await _verify_task_ownership(session, user_id, task_id)
+    if session.in_transaction():
+        await session.rollback()
+
+    settings: Settings = request.app.state.settings
+    max_upload_bytes = settings.max_upload_bytes
     digest = hashlib.sha256()
     size = 0
     async for chunk in _chunks(file):
         digest.update(chunk)
         size += len(chunk)
-        max_upload_bytes = request.app.state.settings.max_upload_bytes
         if max_upload_bytes is not None and size > max_upload_bytes:
             raise HTTPException(413, "Upload exceeds the configured per-file size limit")
     await file.seek(0)
     original = Path(file.filename or "upload").name
-    settings: Settings = request.app.state.settings
-    # Keep accounting and persistence in the same per-user write transaction.
-    await acquire_user_sync_lock(session, user.id)
-    await _check_user_storage_limit(session, settings, user.id, size)
+    await _check_user_storage_limit(session, settings, user_id, size)
+    if session.in_transaction():
+        await session.rollback()
     content_type = file.content_type or "application/octet-stream"
     file_id = uuid4()
-    if avatar and settings.avatar_oss_enabled:
-        object_key = avatar_object_key(settings, user.id, file_id, content_type)
-        try:
+    storage_path = None
+    try:
+        if avatar and settings.avatar_oss_enabled:
+            object_key = avatar_object_key(settings, user_id, file_id, content_type)
+            storage_path = f"oss:{object_key}"
             await upload_avatar_object(settings, object_key, _chunks(file), content_type, size)
-        except (httpx.HTTPError, OSError):
-            raise HTTPException(502, "File storage unavailable") from None
-        return Attachment(
-            id=file_id, user_id=user.id, task_id=None, filename=original, mime_type=content_type,
-            size_bytes=size, sha256=digest.hexdigest(), storage_path=f"oss:{object_key}",
-        )
-    if settings.files_storage_enabled:
-        if avatar:
-            object_key = storage_avatar_object_key(settings, user.id, file_id, content_type)
-        else:
-            object_key = attachment_object_key(settings, user.id, file_id, original)
-        try:
+        elif settings.files_storage_enabled:
+            if avatar:
+                object_key = storage_avatar_object_key(settings, user_id, file_id, content_type)
+            else:
+                object_key = attachment_object_key(settings, user_id, file_id, original)
+            storage_path = encode_storage_path(settings.files_storage_provider, object_key)
             await upload_storage_object(
                 settings, object_key, _chunks(file), content_type, size,
                 filename=original, avatar=avatar,
             )
-        except (httpx.HTTPError, OSError):
+        else:
+            if avatar:
+                storage_path = _local_avatar_path(user_id, file_id, AVATAR_EXTENSIONS[content_type])
+            else:
+                safe_name = _SAFE_FILENAME.sub("_", original).strip("._")[:180] or "upload"
+                storage_path = f"{user_id}/{uuid4().hex}_{safe_name}"
+            target = _safe_storage_path(settings.files_root, storage_path)
+            await _finish_upload_write(run_in_threadpool(_copy_local, file, target))
+    except (Exception, asyncio.CancelledError) as exc:
+        # A remote PUT can take effect even if its response is lost.
+        if storage_path is not None and not isinstance(exc, FileExistsError):
+            await _discard_upload(settings, storage_path)
+        if isinstance(exc, (httpx.HTTPError, OSError)):
             raise HTTPException(502, "File storage unavailable") from None
-        return Attachment(
-            id=file_id, user_id=user.id, task_id=None if avatar else task_id, filename=original,
-            mime_type=content_type, size_bytes=size, sha256=digest.hexdigest(),
-            storage_path=encode_storage_path(settings.files_storage_provider, object_key),
-        )
-    if avatar:
-        relative = _local_avatar_path(user.id, file_id, AVATAR_EXTENSIONS[content_type])
-    else:
-        safe_name = _SAFE_FILENAME.sub("_", original).strip("._")[:180] or "upload"
-        relative = f"{user.id}/{uuid4().hex}_{safe_name}"
-    try:
-        await run_in_threadpool(_copy_local, file, _safe_storage_path(settings.files_root, relative))
-    except OSError:
-        with suppress(OSError):
-            await _remove_file(settings, relative)
-        raise HTTPException(502, "File storage unavailable") from None
-    attachment = Attachment(
+        raise
+    return Attachment(
         id=file_id,
-        user_id=user.id,
-        task_id=task_id,
+        user_id=user_id,
+        task_id=None if avatar else task_id,
         filename=original,
         mime_type=content_type,
         size_bytes=size,
         sha256=digest.hexdigest(),
-        storage_path=relative,
+        storage_path=storage_path,
     )
-    return attachment
 
 
 def _attachment_json(attachment: Attachment) -> dict:
@@ -530,15 +578,18 @@ async def upload_file(
                 raise HTTPException(413, "Upload exceeds the configured per-file size limit")
         except ValueError:
             raise HTTPException(400, "Invalid Content-Length") from None
-    attachment = await _save_upload(request, file, user, session, task_id)
+    settings: Settings = request.app.state.settings
+    user_id = user.id
+    attachment = await _save_upload(request, file, user_id, session, task_id)
     try:
-        await acquire_user_sync_lock(session, user.id)
+        await acquire_user_sync_lock(session, user_id)
+        await _verify_task_ownership(session, user_id, task_id)
+        await _check_user_storage_limit(session, settings, user_id, attachment.size_bytes)
+        await _record_upload_activity(request, session)
         session.add(attachment)
-        await commit_entity(session, attachment, ws_hub=ws_hub)
-    except Exception:
-        if session.in_transaction():
-            with suppress(httpx.HTTPError, OSError, HTTPException):
-                await _delete_stored_object(request.app.state.settings, attachment.storage_path)
+        await _finish_upload_write(commit_entity(session, attachment, ws_hub=ws_hub))
+    except (Exception, asyncio.CancelledError):
+        await _discard_uncommitted_upload(session, settings, attachment)
         raise
     return _attachment_json(attachment)
 
@@ -761,35 +812,37 @@ async def upload_avatar(
     ws_hub: WebSocketHub = Depends(get_ws_hub),
 ):
     settings: Settings = request.app.state.settings
+    user_id = user.id
     use_remote = settings.avatar_oss_enabled or settings.files_storage_enabled
+    if session.in_transaction():
+        await session.rollback()
     file = await _read_avatar(request)
+    attachment = None
     try:
-        attachment = await _save_upload(request, file, user, session, None, avatar=True)
-    finally:
-        await file.close()
-    path = attachment.storage_path
-    avatar_url = remote_avatar_url(settings, path, user.id, attachment.id)
-    try:
-        await acquire_user_sync_lock(session, user.id)
+        try:
+            attachment = await _save_upload(request, file, user_id, session, None, avatar=True)
+        finally:
+            with CancelScope(shield=True):
+                await file.close()
+        path = attachment.storage_path
+        avatar_url = remote_avatar_url(settings, path, user_id, attachment.id)
+        await acquire_user_sync_lock(session, user_id)
+        await _check_user_storage_limit(session, settings, user_id, attachment.size_bytes)
         await session.refresh(user)
+        old_avatar_id = user.avatar_file_id
         old_path = await avatar_storage_path(session, user) if use_remote else None
+        await _record_upload_activity(request, session)
         session.add(attachment)
         await session.flush()
         user.avatar_file_id = attachment.id
         user.version += 1
-        await commit_profile(session, user, avatar_url=avatar_url, ws_hub=ws_hub)
-    except Exception:
-        if use_remote:
-            if session.in_transaction() or attachment not in session:
-                with suppress(Exception):
-                    await _delete_stored_object(settings, path)
-        else:
-            with suppress(httpx.HTTPError, OSError):
-                await _remove_file(settings, path)
+        await _finish_upload_write(commit_profile(session, user, avatar_url=avatar_url, ws_hub=ws_hub))
+    except (Exception, asyncio.CancelledError):
+        if attachment is not None:
+            await _discard_uncommitted_upload(session, settings, attachment)
         raise
-    if old_path and is_remote_avatar_path(old_path, user.id, user.avatar_file_id) and old_path != path:
-        with suppress(Exception):
-            await _delete_stored_object(settings, old_path)
+    if old_path and old_avatar_id and is_remote_avatar_path(old_path, user_id, old_avatar_id) and old_path != path:
+        await _discard_upload(settings, old_path)
     result = {"avatar_file_id": str(attachment.id)}
     if avatar_url is not None:
         result["avatar_url"] = avatar_url

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Iterable
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, time, timedelta
-from itertools import combinations
+from heapq import heappop, heappush
 from typing import Annotated, Any, Literal, NamedTuple
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -228,13 +229,23 @@ class _ScheduleInterval(NamedTuple):
 
 
 def _schedule_conflicts(intervals: list[_ScheduleInterval], zone: ZoneInfo) -> list[dict[str, Any]]:
-    overlaps = []
-    for first, second in combinations(sorted(intervals, key=lambda interval: interval.task_id), 2):
-        start = max(first.start, second.start)
-        end = min(first.end, second.end)
-        if start < end:
-            overlaps.append((start, first, second, end))
-    overlaps.sort(key=lambda overlap: (overlap[0], overlap[1].task_id))
+    overlaps: list[tuple[datetime, _ScheduleInterval, _ScheduleInterval, datetime]] = []
+    active: list[tuple[datetime, int, _ScheduleInterval]] = []
+    ordered = sorted(intervals, key=lambda interval: (interval.start, interval.end, interval.task_id))
+    for index, current in enumerate(ordered):
+        if current.end <= current.start:
+            continue
+        while active and active[0][0] <= current.start:
+            heappop(active)
+        for _, _, other in active:
+            if other.task_id < current.task_id:
+                first, second = other, current
+            else:
+                first, second = current, other
+            end = current.end if current.end < other.end else other.end
+            overlaps.append((current.start, first, second, end))
+        heappush(active, (current.end, index, current))
+    overlaps.sort(key=lambda overlap: (overlap[0], overlap[1].task_id, overlap[2].task_id))
     return [
         {
             "tasks": [first.task_id, second.task_id],
@@ -250,21 +261,38 @@ def _schedule_conflicts(intervals: list[_ScheduleInterval], zone: ZoneInfo) -> l
 def _schedule_free_windows(
     intervals: list[_ScheduleInterval], days: Iterable[date], zone: ZoneInfo, hours: tuple[time, time],
 ) -> list[dict[str, Any]]:
-    intervals_by_start = sorted(intervals, key=lambda interval: interval.start)
+    merged: list[tuple[datetime, datetime]] = []
+    for interval in sorted(intervals, key=lambda item: (item.start, item.end)):
+        if interval.end <= interval.start:
+            continue
+        if merged and interval.start <= merged[-1][1]:
+            if interval.end > merged[-1][1]:
+                merged[-1] = (merged[-1][0], interval.end)
+        else:
+            merged.append((interval.start, interval.end))
+
+    first_busy = 0
+    previous_core_start: datetime | None = None
     result = []
     for day in days:
         core_start = _utc_datetime(datetime.combine(day, hours[0], zone))
         core_end = _utc_datetime(datetime.combine(day, hours[1], zone))
+        if previous_core_start is not None and core_start < previous_core_start:
+            first_busy = bisect_right(merged, core_start, key=lambda span: span[1])
+        previous_core_start = core_start
+        while first_busy < len(merged) and merged[first_busy][1] <= core_start:
+            first_busy += 1
+
         cursor = core_start
         gaps = []
-        for interval in intervals_by_start:
-            if interval.start >= core_end:
+        # A timezone offset change can make consecutive dates share the same UTC window.
+        for busy_idx in range(first_busy, len(merged)):
+            busy_start, busy_end = merged[busy_idx]
+            if busy_start >= core_end:
                 break
-            if interval.end <= cursor:
-                continue
-            if cursor < interval.start:
-                gaps.append((cursor, interval.start))
-            cursor = min(interval.end, core_end)
+            if cursor < busy_start:
+                gaps.append((cursor, busy_start))
+            cursor = min(busy_end, core_end)
             if cursor >= core_end:
                 break
         if cursor < core_end:
