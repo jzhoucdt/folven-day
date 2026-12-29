@@ -245,7 +245,7 @@ async def _new_login_session(
     await session.commit()
     await hub.close_sessions(user.id, revoked_ids)
     return {
-        "access_token": create_access_token(request, user.id, device.id),
+        "access_token": create_access_token(request.app.state.settings, user.id, device.id),
         "refresh_token": refresh,
         "token_type": "bearer",
         "expires_in": 900,
@@ -671,10 +671,10 @@ async def refresh(
             if successor is not None and successor.revoked_at is None:
                 user_id = device.user_id
                 successor_id = successor.id
-                same_token = make_refresh_token(request, payload.refresh_token, successor_id)
+                same_token = make_refresh_token(request.app.state.settings, payload.refresh_token, successor_id)
                 await session.rollback()
                 return {
-                    "access_token": create_access_token(request, user_id, successor_id),
+                    "access_token": create_access_token(request.app.state.settings, user_id, successor_id),
                     "refresh_token": same_token,
                     "token_type": "bearer",
                     "expires_in": 900,
@@ -683,7 +683,7 @@ async def refresh(
         await _revoke_session_family(session, device.user_id, device.family_id)
         raise HTTPException(status_code=401, detail="Refresh token reuse detected")
     successor_id = uuid4()
-    next_token = make_refresh_token(request, payload.refresh_token, successor_id)
+    next_token = make_refresh_token(request.app.state.settings, payload.refresh_token, successor_id)
     successor = DeviceSession(
         id=successor_id,
         user_id=device.user_id,
@@ -705,7 +705,7 @@ async def refresh(
     device.rotated_to_id = successor_id
     await session.commit()
     return {
-        "access_token": create_access_token(request, device.user_id, successor_id),
+        "access_token": create_access_token(request.app.state.settings, device.user_id, successor_id),
         "refresh_token": next_token,
         "token_type": "bearer",
         "expires_in": 900,
