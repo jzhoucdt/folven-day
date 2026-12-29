@@ -46,6 +46,10 @@ class CorsSettings(EnvironmentSettings):
     ]
 
 
+DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+DEFAULT_MAX_USER_STORAGE_BYTES = 250 * 1024 * 1024
+
+
 class Settings(DatabaseSettings, CorsSettings):
     jwt_secret: SecretStr
     auth_mode: Literal["password", "sms", "oidc"] = "password"
@@ -58,12 +62,12 @@ class Settings(DatabaseSettings, CorsSettings):
         validation_alias=AliasChoices("MAX_SEATS", "SEAT_LIMIT", "max_seats"),
     )
     max_upload_bytes: int | None = Field(
-        default=None,
+        default=DEFAULT_MAX_UPLOAD_BYTES,
         ge=0,
         validation_alias=AliasChoices("MAX_UPLOAD_BYTES", "max_upload_bytes"),
     )
     max_user_storage_bytes: int | None = Field(
-        default=None,
+        default=DEFAULT_MAX_USER_STORAGE_BYTES,
         ge=0,
         validation_alias=AliasChoices("MAX_USER_STORAGE_BYTES", "max_user_storage_bytes"),
     )

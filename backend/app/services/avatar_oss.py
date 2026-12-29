@@ -16,10 +16,15 @@ AVATAR_EXTENSIONS = {
     "image/jpeg": "jpg",
     "image/webp": "webp",
 }
+_DISPOSITION_EXTENSIONS = {
+    **AVATAR_EXTENSIONS,
+    "image/gif": "gif",
+    "image/avif": "avif",
+}
 
 
 def avatar_disposition(content_type: str) -> str:
-    return f'inline; filename="avatar.{AVATAR_EXTENSIONS[content_type]}"'
+    return f'inline; filename="avatar.{_DISPOSITION_EXTENSIONS[content_type]}"'
 
 
 def avatar_object_key(settings: Settings, user_id: UUID, file_id: UUID, content_type: str) -> str:

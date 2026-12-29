@@ -91,7 +91,7 @@ def test_avatar_upload_and_cdn_redirect(client, oss_requests):
     profile = client.get("/api/v1/me").json()
     file_id = uploaded["avatar_file_id"]
     assert UUID(file_id).version == 4
-    key = f"avatars/{profile['id']}/{file_id}.png"
+    key = f"avatars/{profile['id']}/{file_id}.webp"
     url = f"https://cdn.test/media/{key}"
     assert uploaded["avatar_url"] == url
     assert profile["avatar_file_id"] == file_id
@@ -99,14 +99,16 @@ def test_avatar_upload_and_cdn_redirect(client, oss_requests):
 
     download = client.get(f"/api/v1/files/{file_id}", follow_redirects=False)
     assert download.status_code == 302
-    assert download.headers["Cache-Control"] == "private, no-cache"
+    assert download.headers["Cache-Control"] == "private, max-age=31536000, immutable"
     assert download.headers["Location"] == url
     (put,) = oss_requests
     assert put.method == "PUT"
     _assert_signed(put)
     assert str(put.url) == f"https://test-bucket.oss.test/{key}"
-    assert put.content == AVATAR_BYTES
-    assert put.headers["Content-Type"] == "image/png"
+    with Image.open(BytesIO(put.content)) as stored:
+        assert stored.format == "WEBP"
+        assert stored.size == (2, 2)
+    assert put.headers["Content-Type"] == "image/webp"
     assert put.headers["Content-Length"] == str(len(put.content))
     assert put.headers["Cache-Control"] == "public, max-age=31536000, immutable"
     assert put.headers["Authorization"].startswith("OSS test-id:")
@@ -192,10 +194,23 @@ def test_disabled_oss_uses_local_storage(tmp_path, oss_requests, monkeypatch):
         assert "avatar_url" not in profile
         download = client.get(f"/api/v1/files/{file_id}", follow_redirects=False)
         assert download.status_code == 200
-        assert download.content == AVATAR_BYTES
-        assert download.headers["Content-Type"] == "image/png"
-        assert download.headers["Content-Disposition"] == 'inline; filename="avatar.png"'
+        with Image.open(BytesIO(download.content)) as stored:
+            assert stored.format == "WEBP"
+            assert stored.size == (2, 2)
+        assert download.headers["Content-Type"] == "image/webp"
+        assert download.headers["Content-Disposition"] == 'inline; filename="avatar.webp"'
+        assert download.headers["Cache-Control"] == "private, max-age=31536000, immutable"
+        assert download.headers["ETag"]
         assert download.headers["X-Content-Type-Options"] == "nosniff"
+        not_modified = client.get(
+            f"/api/v1/files/{file_id}",
+            headers={"If-None-Match": download.headers["ETag"]},
+            follow_redirects=False,
+        )
+        assert not_modified.status_code == 304
+        assert not_modified.content == b""
+        assert not_modified.headers["Cache-Control"] == "private, max-age=31536000, immutable"
+        assert not_modified.headers["ETag"] == download.headers["ETag"]
         assert not oss_requests
 
 
@@ -244,19 +259,83 @@ def test_avatar_key(mime, extension):
     assert key == f"profiles/avatars/{user_id}/{file_id}.{extension}"
 
 
-@pytest.mark.parametrize("image_format", ["PNG", "JPEG", "WEBP"])
+@pytest.mark.parametrize("image_format", ["PNG", "JPEG", "WEBP", "GIF", "AVIF"])
 def test_avatar_is_reencoded_to_canonical_raster(image_format):
     source = BytesIO()
-    exif = Image.Exif()
-    exif[270] = "private metadata"
-    Image.new("RGB", (8, 6), "purple").save(source, image_format, exif=exif)
+    image = Image.new("RGB", (8, 6), "purple")
+    if image_format in ("PNG", "JPEG", "WEBP"):
+        exif = Image.Exif()
+        exif[270] = "private metadata"
+        image.save(source, image_format, exif=exif)
+    else:
+        image.save(source, image_format)
     clean, content_type = sanitize_avatar(source.getvalue())
 
     result = Image.open(BytesIO(clean))
-    assert result.format == image_format
+    assert result.format == "WEBP"
     assert result.size == (8, 6)
-    assert content_type == {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}[image_format]
+    assert content_type == "image/webp"
     assert not result.info.get("exif")
+
+
+def _large_avatar_payload(image_format: str, size: tuple[int, int] = (4096, 4096)) -> bytes:
+    # Vertical gradient is realistic yet compresses under the 5 MiB input limit for PNG/AVIF/GIF.
+    image = Image.linear_gradient("L").resize(size).convert("RGB")
+    buf = BytesIO()
+    if image_format == "GIF":
+        image.convert("P", palette=Image.Palette.ADAPTIVE, colors=64).save(buf, "GIF")
+    else:
+        image.save(buf, image_format)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("image_format", ["PNG", "AVIF", "GIF"])
+def test_large_4096_avatar_downscaled_to_512_webp_under_200kb(tmp_path, client, oss_requests, image_format):
+    payload = _large_avatar_payload(image_format)
+    assert len(payload) <= AVATAR_MAX_BYTES
+
+    # OSS-enabled mode
+    oss_resp = client.post(
+        "/api/v1/me/avatar",
+        files={"file": (f"big.{image_format.lower()}", payload, f"image/{image_format.lower()}")},
+    )
+    assert oss_resp.status_code == 200, oss_resp.text
+    assert oss_resp.json()["avatar_url"].endswith(".webp")
+    (put,) = oss_requests
+    assert put.headers["Content-Type"] == "image/webp"
+    assert len(put.content) < 200 * 1024
+    with Image.open(BytesIO(put.content)) as resized:
+        assert resized.format == "WEBP"
+        assert resized.size == (512, 512)
+
+    # Origin-only mode
+    local_dir = tmp_path / f"local-{image_format.lower()}"
+    with _client(local_dir) as local_client:
+        _, headers = _login(local_client)
+        local_client.headers.update(headers)
+        local_resp = local_client.post(
+            "/api/v1/me/avatar",
+            files={"file": (f"big.{image_format.lower()}", payload, f"image/{image_format.lower()}")},
+        )
+        assert local_resp.status_code == 200, local_resp.text
+        file_id = local_resp.json()["avatar_file_id"]
+        downloaded = local_client.get(f"/api/v1/files/{file_id}")
+        assert downloaded.status_code == 200
+        assert downloaded.headers["Content-Type"] == "image/webp"
+        assert len(downloaded.content) < 200 * 1024
+        with Image.open(BytesIO(downloaded.content)) as resized:
+            assert resized.format == "WEBP"
+            assert resized.size == (512, 512)
+
+
+def test_rectangular_avatar_preserves_aspect_ratio_within_512():
+    payload = _large_avatar_payload("PNG", size=(4096, 2048))
+    clean, content_type = sanitize_avatar(payload)
+    assert content_type == "image/webp"
+    assert len(clean) < 200 * 1024
+    with Image.open(BytesIO(clean)) as resized:
+        assert resized.format == "WEBP"
+        assert resized.size == (512, 256)
 
 
 @pytest.mark.parametrize("suffix", [b"<script>alert(1)</script>", b" ", b"\x00"])
@@ -287,10 +366,10 @@ def test_avatar_ignores_client_filename_and_content_type(client, oss_requests):
     )
     assert response.status_code == 200, response.text
     uploaded = response.json()
-    assert uploaded["avatar_url"].endswith(".png")
+    assert uploaded["avatar_url"].endswith(".webp")
     (put,) = oss_requests
-    assert put.headers["Content-Type"] == "image/png"
-    assert put.headers["Content-Disposition"] == 'inline; filename="avatar.png"'
+    assert put.headers["Content-Type"] == "image/webp"
+    assert put.headers["Content-Disposition"] == 'inline; filename="avatar.webp"'
     assert put.headers["X-Content-Type-Options"] == "nosniff"
 
 
