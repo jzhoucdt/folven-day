@@ -52,7 +52,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         timezone = TimeZone.getDefault().id,
                         version = intent.getIntExtra("version", 0),
                         currentCount = intent.getIntExtra("checkinCount", 0),
-                        nowIso = isoTimestamp(nowDate),
+                        nowIso = formatUtcIsoTimestamp(nowDate.time),
                     )
                     val queue = DailyOSStore.outbox(context).put(mutation)
                     DailyOSStore.saveOutbox(context, queue)
@@ -71,7 +71,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 val mutation = buildTaskCompletionMutation(
                     taskId = entityId,
                     version = version,
-                    nowIso = isoTimestamp(Date()),
+                    nowIso = formatUtcIsoTimestamp(),
                 )
                 val queue = DailyOSStore.outbox(context).put(mutation)
                 DailyOSStore.saveOutbox(context, queue)
@@ -91,9 +91,6 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
         internal fun localDateKey(date: Date, zone: TimeZone = TimeZone.getDefault()): String =
             SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }.format(date)
-
-        internal fun isoTimestamp(date: Date): String =
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(date)
 
         /** Matches the deterministic UUID derived in frontend viewData.ts and backend sync_engine.py. */
         internal fun habitCheckinId(habitId: String, checkinDate: String): String {
@@ -148,3 +145,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
         }
     }
 }
+
+internal fun formatUtcIsoTimestamp(timestampMs: Long = System.currentTimeMillis()): String =
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }.format(Date(timestampMs))
