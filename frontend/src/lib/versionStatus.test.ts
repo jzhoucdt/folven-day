@@ -3,10 +3,10 @@ import { compareSemver } from './appUpdater';
 import { classifyVersions, dismissHint, fetchServerInfo, fetchServerVersion, hintId, isHintDismissed, normalizeVersion } from './versionStatus';
 
 describe('semver comparison', () => {
-  it('ignores a leading v and pre-release suffixes', () => {
+  it('strips a leading v and orders prerelease below stable', () => {
     expect(compareSemver('v0.1.11', '0.1.9')).toBe(1);
     expect(compareSemver('0.1.9', 'v0.1.11')).toBe(-1);
-    expect(compareSemver('V1.0.0', '1.0.0-rc.1')).toBe(0);
+    expect(compareSemver('V1.0.0', '1.0.0-rc.1')).toBe(1);
     expect(compareSemver('0.2', '0.2.0')).toBe(0);
   });
   it('compares numerically, not lexically', () => {
