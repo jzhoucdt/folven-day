@@ -125,6 +125,7 @@ describe('Android OIDC sign-in', () => {
     render(<OidcSignIn server="https://daily.example.test" disabled={false} discoveredProvider={provider} />);
     fireEvent.click(screen.getByRole('button', { name: /Folven ID/ }));
     await vi.waitFor(() => expect(startAuth).toHaveBeenCalledOnce());
+    expect(localStorage.getItem(storageKey)).not.toBeNull();
     vi.useFakeTimers();
     try {
       await act(async () => {

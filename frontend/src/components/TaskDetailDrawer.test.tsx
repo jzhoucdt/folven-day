@@ -351,4 +351,11 @@ describe('docked task detail panel', () => {
     await act(async () => { confirmBtn?.click(); });
     expect(onRemoveAttachment).toHaveBeenCalledWith('a', 'att-1');
   });
+
+  it('uses the workspace titlebar clearance for the docked panel', async () => {
+    await render(makeTask('a', '任务 A'));
+    const panel = aside();
+    expect(panel).toBeTruthy();
+    expect(panel?.querySelector('.window-titlebar-safe-header')).toBeNull();
+  });
 });
