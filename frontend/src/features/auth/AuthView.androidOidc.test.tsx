@@ -126,11 +126,15 @@ describe('Android OIDC sign-in', () => {
     render(<OidcSignIn server="https://daily.example.test" disabled={false} discoveredProvider={provider} />);
     fireEvent.click(screen.getByRole('button', { name: /Folven ID/ }));
     await vi.waitFor(() => expect(startAuth).toHaveBeenCalledOnce());
+    expect(localStorage.getItem(storageKey)).not.toBeNull();
     vi.useFakeTimers();
-    await act(async () => { listeners.get('browserResumed')?.(); await vi.advanceTimersByTimeAsync(600); });
-    expect(localStorage.getItem(storageKey)).toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
-    vi.useRealTimers();
+    try {
+      await act(async () => { listeners.get('browserResumed')?.(); await vi.advanceTimersByTimeAsync(600); });
+      expect(localStorage.getItem(storageKey)).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('recovers a cold-start callback with the persisted PKCE verifier', async () => {
