@@ -1,5 +1,9 @@
 [data-windows-titlebar='true'] {
   --window-controls-width: 132px;
+}
+
+[data-windows-titlebar='true'],
+.window-titlebar-side-sheet {
   --window-drag-height: 34px;
 }
 
@@ -58,6 +62,10 @@
 [data-windows-titlebar='true'] .window-titlebar-safe-header,
 [data-windows-titlebar='true'] .window-titlebar-banners {
   padding-right: calc(var(--window-controls-width) + 8px);
+}
+
+.window-titlebar-side-sheet {
+  top: var(--window-drag-height);
 }
 
 .window-controls button {

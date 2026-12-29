@@ -410,6 +410,8 @@ describe('SettingsView', () => {
       expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(blob);
       expect(downloads).toEqual([{ filename: 'folven-day.ics', href: 'blob:calendar' }]);
       await vi.advanceTimersByTimeAsync(30_000);
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
       expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:calendar');
     });
 
