@@ -752,7 +752,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       </main>
       {activeTab === 'calendar' && !mobileMoreOpen && (
         <button type="button" onClick={() => requestTask()} aria-label={t('app.nav.quickTask')}
-          className="absolute right-4 bottom-[calc(4.7rem+env(safe-area-inset-bottom))] z-20 w-11 h-11 rounded-2xl bg-[color:var(--accent)] text-[color:var(--on-accent)] shadow-lg flex items-center justify-center hover:scale-105 active:scale-95 transition-transform">
+          className="absolute right-4 bottom-[calc(4.7rem+env(safe-area-inset-bottom))] z-[40] w-11 h-11 rounded-2xl bg-[color:var(--accent)] text-[color:var(--on-accent)] shadow-lg flex items-center justify-center motion-safe:hover:scale-105 motion-safe:active:scale-95 motion-safe:transition-transform">
           <Plus className="w-5 h-5" />
         </button>
       )}

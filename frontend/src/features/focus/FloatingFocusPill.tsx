@@ -1,12 +1,20 @@
 import { useI18n } from '../../i18n';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { Timer } from 'lucide-react';
-import { animate, motion, useMotionValue, useReducedMotion } from 'motion/react';
+import { animate, motion, useMotionValue } from 'motion/react';
+import { useReducedMotion } from '../../lib/useReducedMotion';
 import type { FocusSession } from '../../types/domain';
 import { displayTime, focusDisplaySeconds } from './focusClock';
 import { useFocusNow } from './useFocusSession';
 
 const UI_SCALE = 1.1;
+const DESKTOP_QUERY = '(min-width: 768px)';
+
+function getInitialEdge(): 'left' | 'right' {
+  if (typeof window === 'undefined') return 'right';
+  const isDesktop = window.matchMedia?.(DESKTOP_QUERY)?.matches ?? window.innerWidth >= 768;
+  return isDesktop ? 'right' : 'left';
+}
 
 export function FloatingFocusPill({ session, onReturn }: { session: FocusSession; onReturn: () => void }) {
   const { t } = useI18n();
@@ -14,7 +22,8 @@ export function FloatingFocusPill({ session, onReturn }: { session: FocusSession
   const reduced = useReducedMotion();
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
-  const edge = useRef<'left' | 'right'>('right');
+  const [initialEdge] = useState(getInitialEdge);
+  const edge = useRef(initialEdge);
   const gesture = useRef<{ id: number; x: number; y: number; left: number; top: number } | null>(null);
   const dragged = useRef(false);
   const x = useMotionValue(0);
@@ -22,9 +31,11 @@ export function FloatingFocusPill({ session, onReturn }: { session: FocusSession
   const positioned = useRef(false);
   const snap = useRef<{ stop: () => void } | undefined>(undefined);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!frame || !button) return;
     const resize = () => {
+      snap.current?.stop();
+      snap.current = undefined;
       const maxX = Math.max(0, frame.clientWidth - button.offsetWidth);
       const maxY = Math.max(0, frame.clientHeight - button.offsetHeight);
       x.set(edge.current === 'right' ? maxX : 0);
@@ -55,14 +66,26 @@ export function FloatingFocusPill({ session, onReturn }: { session: FocusSession
     y.set(Math.min(maxY, Math.max(0, start.top + dy)));
   }
 
-  function end() {
+  useLayoutEffect(() => {
+    if (!reduced || !snap.current) return;
+    snap.current.stop();
+    snap.current = undefined;
+    const maxX = Math.max(0, (frame?.clientWidth ?? 0) - (button?.offsetWidth ?? 0));
+    x.set(edge.current === 'right' ? maxX : 0);
+  }, [reduced, frame, button, x]);
+
+  function end(event: PointerEvent<HTMLButtonElement>) {
+    if (gesture.current?.id !== event.pointerId) return;
     gesture.current = null;
     if (!dragged.current) return;
     const maxX = Math.max(0, (frame?.clientWidth ?? 0) - (button?.offsetWidth ?? 0));
     const right = x.get() >= maxX / 2;
     edge.current = right ? 'right' : 'left';
     if (reduced) x.set(right ? maxX : 0);
-    else snap.current = animate(x, right ? maxX : 0, { type: 'spring', stiffness: 420, damping: 32 });
+    else snap.current = animate(x, right ? maxX : 0, {
+      type: 'spring', stiffness: 420, damping: 32,
+      onComplete: () => { snap.current = undefined; },
+    });
   }
 
   return <motion.div ref={setFrame} className="pointer-events-none fixed inset-x-3 top-20 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[35] md:inset-x-5 md:bottom-5" initial={reduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={reduced ? undefined : { opacity: 0 }} transition={reduced ? { duration: 0 } : undefined}>
@@ -70,6 +93,7 @@ export function FloatingFocusPill({ session, onReturn }: { session: FocusSession
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;
         snap.current?.stop();
+        snap.current = undefined;
         dragged.current = false;
         gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, left: x.get(), top: y.get() };
         event.currentTarget.setPointerCapture(event.pointerId);
