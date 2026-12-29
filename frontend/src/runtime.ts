@@ -11,7 +11,7 @@ import type { ReminderStyle } from './native/reminderChannel';
 import { reminderNotificationBody, taskReminderTiming } from './native/reminderTiming';
 import { formatSchedule, parseSchedule, toDateKey } from './features/habits/habitSchedule';
 import { habitCheckin } from './utils/viewData';
-import { getDb } from './storage/db';
+import { getDb, isQuotaExceededError } from './storage/db';
 import { LOCAL_USER_ID } from './storage/localWorkspace';
 import { getSyncEngine } from './storage/syncEngine';
 import { useAppearanceStore } from './theme/appearanceStore';
@@ -253,6 +253,14 @@ function toPreferenceRecord(userId: string, preferences: Partial<UserPreferences
   };
 }
 
+async function readLocalPreferences(database: ReturnType<typeof getDb>, userId: string): Promise<UserPreferences | undefined> {
+  try {
+    return await database.userPreferences.get(userId);
+  } catch {
+    return undefined;
+  }
+}
+
 export function usePreferences(): UserPreferences {
   const userId = useUserId();
   const database = getDb();
@@ -262,11 +270,11 @@ export function usePreferences(): UserPreferences {
     setPreferences(toPreferenceRecord(userId));
     if (!userId) return;
     const refreshLocal = () => {
-      void database.userPreferences.get(userId).then((saved) => { if (active && saved) setPreferences(saved); });
+      void readLocalPreferences(database, userId).then((saved) => { if (active && saved) setPreferences(saved); });
     };
     globalThis.addEventListener(preferenceEvent, refreshLocal);
     void (async () => {
-      const cached = await database.userPreferences.get(userId);
+      const cached = await readLocalPreferences(database, userId);
       if (active && cached) {
         setPreferences(cached);
         useAppearanceStore.getState().applyAppearancePreferences(cached);
@@ -277,7 +285,9 @@ export function usePreferences(): UserPreferences {
         if (!active) return;
         const pending = readPendingPreferences(apiClient.getWorkspaceKey());
         const remote = toPreferenceRecord(userId, { ...response.prefs_json, ...pending } as Partial<UserPreferences>, response.version);
-        await database.userPreferences.put(remote);
+        try {
+          await database.userPreferences.put(remote);
+        } catch { /* Keep fetched preferences in memory when IndexedDB is unavailable. */ }
         if (!active) return;
         setPreferences(remote);
         useAppearanceStore.getState().applyAppearancePreferences(remote);
@@ -384,7 +394,23 @@ export async function deleteEntity<T extends Exclude<SyncEntityType, 'userProfil
   return getSyncEngine().enqueueMutation({ entityType, entityId, op: 'delete' });
 }
 
+export async function restoreEntity<T extends Exclude<SyncEntityType, 'userProfile' | 'userPreferences'>>(
+  entityType: T, entityId: string, payload: Partial<SyncEntities[T]> = {},
+): Promise<string> {
+  const userId = readUserId();
+  return getSyncEngine().enqueueMutation({
+    entityType,
+    entityId,
+    op: 'upsert',
+    payload: { ...payload, userId, restore: true } as Partial<SyncEntities[T]> & { restore?: true },
+  });
+}
+
 export function describeError(error: unknown): string {
+  if (isQuotaExceededError(error)) {
+    getDb().reportStorageError(error);
+    return t('error.storage.quotaExceeded');
+  }
   const networkMessage = formatNetworkOrUserError(error);
   if (networkMessage) return networkMessage;
   if (error && typeof error === 'object' && 'body' in error) {

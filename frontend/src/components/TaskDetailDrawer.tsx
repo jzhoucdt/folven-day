@@ -15,6 +15,7 @@ import {
   Image as ImageIcon,
   type LucideIcon,
   MessageSquare,
+  MoreVertical,
   Paperclip,
   Plus,
   Send,
@@ -31,6 +32,7 @@ import type { CustomList, Priority, Task } from '../types';
 import { emptyTaskRange, formatTaskDetailTiming } from '../features/tasks/taskTiming';
 import { useHashTagAutocomplete } from '../features/tasks/HashTagAutocomplete';
 import { resolveTagColor } from '../utils/colorUtils';
+import { ActionMenu } from './ActionMenu';
 import { DateTimeRangeSheet, type DateTimeRangeValue } from './DateTimeRangeSheet';
 import { HalfSheet } from './HalfSheet';
 import { ModalDialog } from './ModalDialog';
@@ -80,6 +82,7 @@ interface TaskDetailDrawerProps {
   onClose: () => void;
   onUpdateTask: (taskId: string, patch: Partial<Task>, schedule?: DateTimeRangeValue, scheduleKind?: 'due' | 'block') => void | Promise<void>;
   onDeleteTask: (taskId: string) => void | Promise<void>;
+  onDeleteSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>;
   onUploadAttachments?: (taskId: string, files: File[]) => Promise<void>;
   onRemoveAttachment?: (taskId: string, attachmentId: string) => Promise<void>;
   onOpenAttachment?: (taskId: string, attachmentId: string) => void | Promise<void>;
@@ -128,6 +131,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   onClose,
   onUpdateTask: persistTask,
   onDeleteTask,
+  onDeleteSubtask,
   onUploadAttachments,
   onRemoveAttachment,
   onOpenAttachment,
@@ -154,6 +158,9 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   const [showPriorityPicker, setShowPriorityPicker] = useState(false);
   const [showListPicker, setShowListPicker] = useState(false);
   const [showTagPicker, setShowTagPicker] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [confirmRemoveAttachmentId, setConfirmRemoveAttachmentId] = useState<string | null>(null);
+  const moreMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const [newTag, setNewTag] = useState('');
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [imgErrorIds, setImgErrorIds] = useState<Record<string, boolean>>({});
@@ -273,7 +280,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   }, [showTagPicker]);
 
   // Docked panel: Escape closes it, unless something inside (popover, sheet, lightbox, autocomplete) already consumed the key.
-  const overlayOpen = showTagPicker || showPriorityPicker || showListPicker || !!showDatePicker || !!previewImage;
+  const overlayOpen = showTagPicker || showPriorityPicker || showListPicker || moreMenuOpen || !!showDatePicker || !!previewImage;
   useEffect(() => {
     if (!docked) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -334,7 +341,11 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   };
 
   const handleDeleteSubtask = (subId: string) => {
-    onUpdateTask(task.id, {
+    if (onDeleteSubtask) {
+      void run(() => onDeleteSubtask(task.id, subId));
+      return;
+    }
+    void onUpdateTask(task.id, {
       subtasks: task.subtasks.filter((s) => s.id !== subId),
     });
   };
@@ -368,8 +379,8 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
       >
         <h2 className="sr-only">{t('tasks.details')}</h2>
         {/* Top Action Bar */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[color:var(--border-hairline)] shrink-0">
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-[color:var(--border-hairline)] shrink-0 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <TaskCheckbox
               checked={task.completed}
               priority={task.priority}
@@ -377,19 +388,19 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
               onChange={() => onUpdateTask(task.id, isAbandoned ? { status: 'todo' } : { completed: !task.completed })}
               label={isAbandoned ? t('tasks.restoreTask') : task.completed ? t('tasks.markIncomplete') : t('tasks.markComplete')}
             />
-            <span className="text-xs text-[color:var(--text-secondary)] tabular-nums">
+            <span className="text-xs text-[color:var(--text-secondary)] tabular-nums truncate">
               {isAbandoned ? t('tasks.abandoned') : task.completed ? t('tasks.completed') : t('tasks.inProgress')}
             </span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5 shrink-0">
             <TaskPinButton pinned={task.isPinned} onChange={(isPinned) => void onUpdateTask(task.id, { isPinned })} />
             {onStartFocusWithTask && (
               <button
                 type="button"
                 onClick={() => onStartFocusWithTask(task.id)}
                 title={t('tasks.startPomodoro')}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
               >
                 <Timer className="w-3.5 h-3.5" />
                 <span>{t('tasks.focus')}</span>
@@ -399,22 +410,47 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
               type="button"
               onClick={() => void onUpdateTask(task.id, { status: isAbandoned ? 'todo' : 'abandoned' })}
               title={isAbandoned ? t('tasks.restoreTask') : t('tasks.abandonTask')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
             >
               {isAbandoned ? <RotateCcw className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
               <span>{isAbandoned ? t('tasks.restoreTask') : t('tasks.abandon')}</span>
             </button>
-            <IconButton
-              onClick={() => void run(() => onDeleteTask(task.id)).then((deleted) => { if (deleted) onClose(); })}
-              label={t('tasks.deleteTask')}
-              icon={<Trash2 className="w-4 h-4" />}
-              className="p-2 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
-            />
+            <div className="relative">
+              <IconButton
+                ref={moreMenuTriggerRef}
+                onClick={() => setMoreMenuOpen((open) => !open)}
+                label={t('tasks.moreActions')}
+                aria-haspopup="menu"
+                aria-expanded={moreMenuOpen}
+                icon={<MoreVertical className="w-4 h-4" />}
+                className="p-1.5 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring active:scale-[0.97] transition-all"
+              />
+              <ActionMenu
+                open={moreMenuOpen}
+                triggerRef={moreMenuTriggerRef}
+                ariaLabel={t('tasks.moreActions')}
+                onClose={() => setMoreMenuOpen(false)}
+                className="absolute right-0 top-full mt-1 z-30 min-w-[144px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    void run(() => onDeleteTask(task.id)).then((deleted) => { if (deleted) onClose(); });
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_8%,transparent)] fv-focus-ring transition-colors text-left whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t('tasks.deleteTask')}</span>
+                </button>
+              </ActionMenu>
+            </div>
             <IconButton
               onClick={onClose}
               label={t('tasks.closeDetails')}
               icon={<X className="w-4 h-4" />}
-              className="p-2 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
+              className="ml-1 p-1.5 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring active:scale-[0.97] transition-all"
             />
           </div>
         </div>
@@ -744,9 +780,9 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                     type="button"
                     onClick={() => handleDeleteSubtask(sub.id)}
                     aria-label={t('tasks.deleteSubtask')}
-                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 fv-focus-ring rounded p-1 text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] transition-opacity"
+                    className="fv-target-24 relative opacity-70 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 fv-focus-ring rounded p-1 text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] transition-opacity"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               ))}
@@ -843,9 +879,29 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                         <span className="text-[color:var(--text-muted)] tabular-nums shrink-0 ml-2">
                           {att.size}
                         </span>
-                        {onRemoveAttachment && <button type="button" aria-label={t('tasks.deleteFile', { name: att.name })}
-                          onClick={() => void run(() => onRemoveAttachment(task.id, att.id))}
-                          className="ml-2 text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)]"><X className="w-3.5 h-3.5" /></button>}
+                        {onRemoveAttachment && (confirmRemoveAttachmentId === att.id ? (
+                          <span className="ml-2 inline-flex items-center gap-1 shrink-0">
+                            <button type="button"
+                              onClick={() => {
+                                setConfirmRemoveAttachmentId(null);
+                                void run(() => onRemoveAttachment(task.id, att.id));
+                              }}
+                              className="px-1.5 py-0.5 rounded text-11 font-medium text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_10%,transparent)] fv-focus-ring">
+                              {t('app.confirmDelete')}
+                            </button>
+                            <button type="button"
+                              onClick={() => setConfirmRemoveAttachmentId(null)}
+                              className="px-1.5 py-0.5 rounded text-11 text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring">
+                              {t('app.cancel')}
+                            </button>
+                          </span>
+                        ) : (
+                          <button type="button" aria-label={t('tasks.deleteFile', { name: att.name })}
+                            onClick={() => setConfirmRemoveAttachmentId(att.id)}
+                            className="ml-2 fv-target-24 relative p-0.5 rounded text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] fv-focus-ring">
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        ))}
                       </div>
                     </div>
                   ) : (
@@ -864,9 +920,29 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                           {att.type.toUpperCase()} · {att.size}
                         </div>
                       </div>
-                      {onRemoveAttachment && <button type="button" aria-label={t('tasks.deleteFile', { name: att.name })}
-                        onClick={() => void run(() => onRemoveAttachment(task.id, att.id))}
-                        className="text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)]"><X className="w-3.5 h-3.5" /></button>}
+                      {onRemoveAttachment && (confirmRemoveAttachmentId === att.id ? (
+                        <span className="inline-flex items-center gap-1 shrink-0">
+                          <button type="button"
+                            onClick={() => {
+                              setConfirmRemoveAttachmentId(null);
+                              void run(() => onRemoveAttachment(task.id, att.id));
+                            }}
+                            className="px-1.5 py-0.5 rounded text-11 font-medium text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_10%,transparent)] fv-focus-ring">
+                            {t('app.confirmDelete')}
+                          </button>
+                          <button type="button"
+                            onClick={() => setConfirmRemoveAttachmentId(null)}
+                            className="px-1.5 py-0.5 rounded text-11 text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring">
+                            {t('app.cancel')}
+                          </button>
+                        </span>
+                      ) : (
+                        <button type="button" aria-label={t('tasks.deleteFile', { name: att.name })}
+                          onClick={() => setConfirmRemoveAttachmentId(att.id)}
+                          className="fv-target-24 relative p-0.5 rounded text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] fv-focus-ring">
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      ))}
                     </div>
                   )
                 )}
