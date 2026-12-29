@@ -29,4 +29,6 @@
     <string name="webview_outdated_message">Your Android System WebView (%1$s) is outdated and some features may not work properly. Please update Android System WebView from your app store.</string>
     <string name="webview_outdated_update">Update</string>
     <string name="webview_outdated_continue">Continue anyway</string>
+
+    <string name="export_file_chooser_title">Save or share file</string>
 </resources>
