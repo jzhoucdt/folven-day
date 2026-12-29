@@ -356,7 +356,7 @@ describe('AuthView single sign-on', () => {
   it('discovers providers and adds no sign-in control when OIDC is disabled', async () => {
     await act(async () => root.render(<AuthView />));
     expect(mocks.request).toHaveBeenCalledWith('/api/v1/auth/providers', expect.objectContaining({ auth: false }));
-    expect(container.querySelector('a')).toBeNull();
+    expect(container.querySelector('a[href*="oidc/login"]')).toBeNull();
     expect(container.textContent).not.toContain('Team Login');
   });
 
@@ -484,5 +484,36 @@ describe('AuthView single sign-on', () => {
       fireEvent.click(backdrop);
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders localized AGPL-3.0 and Source Code footer links in standalone and modal views and opens them safely', async () => {
+    await act(async () => root.render(<AuthView />));
+    const links = [...container.querySelectorAll('footer a')];
+    expect(links.map((link) => link.textContent)).toEqual(['GNU AGPL-3.0', '源代码']);
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      'https://github.com/jzhoucdt/folven-day/blob/main/LICENSE',
+      'https://github.com/jzhoucdt/folven-day',
+    ]);
+    for (const link of links) {
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(link.hasAttribute('onclick')).toBe(false);
+    }
+
+    await act(async () => useI18nStore.getState().setLanguage('en-US'));
+    expect(links.map((link) => link.textContent)).toEqual(['GNU AGPL-3.0', 'Source Code']);
+
+    const invoke = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    await act(async () => root.render(<AuthView onClose={vi.fn()} />));
+    const modalFooterLinks = [...container.querySelectorAll<HTMLAnchorElement>('dialog footer a')];
+    expect(modalFooterLinks.map((link) => link.textContent)).toEqual(['GNU AGPL-3.0', 'Source Code']);
+    await act(async () => { for (const link of modalFooterLinks) link.click(); });
+    expect(invoke).toHaveBeenCalledWith('open_external_action_url', {
+      url: 'https://github.com/jzhoucdt/folven-day/blob/main/LICENSE', serverBaseUrl: undefined,
+    });
+    expect(invoke).toHaveBeenCalledWith('open_external_action_url', {
+      url: 'https://github.com/jzhoucdt/folven-day', serverBaseUrl: undefined,
+    });
   });
 });
