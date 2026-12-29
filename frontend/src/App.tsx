@@ -19,6 +19,7 @@ import { isScheduledOn } from './features/habits/habitSchedule';
 import { TaskDetailDrawer } from './components/TaskDetailDrawer';
 import { TaskWorkspaceLayout, useTaskWorkspaceViewport } from './components/TaskWorkspaceLayout';
 import { TasksView } from './components/TasksView';
+import { UndoSnackbar, type UndoSnackbarNotice } from './components/UndoSnackbar';
 import { FormField } from './components/ui/FormField';
 import { IconButton } from './components/ui/IconButton';
 import { hasRevocationNotice, subscribeRevocationNotice } from './sessionLifecycle';
@@ -51,7 +52,8 @@ import { DesktopUpdatePill } from './components/DesktopUpdatePill';
 import { LiveAnnouncer, announce } from './components/LiveAnnouncer';
 import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useFlipList } from './lib/useFlipList';
-import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
+import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, restoreEntity, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
+import { clearDatabaseNotice, getDatabaseNotice, subscribeDatabaseNotice } from './storage/db';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
 import { useWorkspaceData } from './useWorkspaceData';
@@ -86,6 +88,20 @@ declare global { interface Window { __dailyosHandleBack?: () => boolean } }
 const getActiveTab = () => railItems.find(({ id }) => id === window.location.hash.slice(2).split('/')[0])?.id ?? resolveHome(readLocalNavPrefs() ?? defaultNavPrefs);
 const getSyncRoute = () => window.location.hash === '#/settings/sync';
 const welcomeDismissedKey = 'dailyos-welcome-dismissed';
+function readWelcomeDismissed(): boolean {
+  try {
+    return localStorage.getItem(welcomeDismissedKey) === '1';
+  } catch {
+    return false;
+  }
+}
+function writeWelcomeDismissed(): void {
+  try {
+    localStorage.setItem(welcomeDismissedKey, '1');
+  } catch {
+    /* Keep the dismissed state in memory when storage is unavailable. */
+  }
+}
 const backInHistory = () => window.history.back();
 const subscribeSession = (callback: () => void) => apiClient.subscribeSession(callback);
 const getAuthenticated = () => apiClient.getWorkspaceKey() || 'local';
@@ -141,7 +157,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const settingsSection = mobileHistory?.page === 'settings-detail' ? mobileHistory.section : syncRoute ? 'syncServer' : null;
   const isTaskWorkspace = activeTab === 'tasks' || activeTab === 'filters';
   const [activeList, setActiveList] = useState<ListId>('today');
-  const [welcomeDismissed, setWelcomeDismissed] = useState(() => localStorage.getItem(welcomeDismissedKey) === '1');
+  const [welcomeDismissed, setWelcomeDismissed] = useState(readWelcomeDismissed);
   const [authServer, setAuthServer] = useState<string | null>(null);
   const closeAuth = useCallback(() => setAuthServer(null), []);
   useCloseTopOverlay(authServer !== null, closeAuth);
@@ -535,12 +551,24 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     if (activeTab === 'filters') window.location.hash = '/tasks';
   };
 
+  const [deleteUndo, setDeleteUndo] = useState<UndoSnackbarNotice | null>(null);
+  const showDeleteUndo = useCallback((label: string, undo: () => Promise<void>) => {
+    setDeleteUndo({ id: crypto.randomUUID(), label, undo });
+  }, []);
+
   const taskDetail = (isTaskWorkspace || activeTab === 'calendar') && (
     <TaskDetailDrawer task={selectedTask} onClose={() => setSelectedTaskId(null)}
       customLists={customLists} onUpdateTask={data.updateTask} availableTags={tagItems} onUpsertTag={data.upsertTag}
       schedule={selectedRecord ? taskRange(selectedRecord, true) : undefined}
       blockSchedule={selectedRecord ? taskRange(selectedRecord) : undefined}
-      onDeleteTask={async (id) => { await deleteEntity('task', id); }}
+      onDeleteTask={async (id) => {
+        await deleteEntity('task', id);
+        showDeleteUndo(t('tasks.taskDeleted'), async () => { await restoreEntity('task', id); });
+      }}
+      onDeleteSubtask={async (taskId, subtaskId) => {
+        const undo = await data.deleteSubtask(taskId, subtaskId);
+        if (undo) showDeleteUndo(t('tasks.subtaskDeleted'), undo);
+      }}
       onStartFocusWithTask={startFocus} onUploadAttachments={data.uploadAttachments} onOpenAttachment={data.openAttachment}
       onRemoveAttachment={async (_taskId, id) => { await deleteEntity('attachment', id); }}
       pendingUploads={selectedTaskUploads}
@@ -568,7 +596,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           syncMode={syncMode} isSyncHydrating={!inDemoShell && !data.tasksReady}
           onOpenSync={openSyncSettings}
           showWelcome={activeTab === 'tasks' && !inDemoShell && !welcomeDismissed && !activeFilter && openTasks.length === 0 && (activeList === 'today' || activeList === 'inbox')}
-          onDismissWelcome={() => { localStorage.setItem(welcomeDismissedKey, '1'); setWelcomeDismissed(true); }} />
+          onDismissWelcome={() => { writeWelcomeDismissed(); setWelcomeDismissed(true); }} />
       </TaskWorkspaceLayout>}
       {activeTab === 'calendar' && <LazyViewBoundary resetKey={activeTab} onRetry={CalendarView.reset}>
         <CalendarView isDark={isDark} isMobile={isMobile} onCreateTask={requestTask} onOpenTask={openTask} onRestoreTask={data.reopenTask} onToggleTask={data.toggleTask} customLists={customLists} onAddTask={handleAddTask} availableTags={tagItems} onUpsertTag={data.upsertTag} />
@@ -576,7 +604,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       </LazyViewBoundary>}
       {activeTab === 'focus' && <LazyViewBoundary resetKey={activeTab} onRetry={ProductionFocusView.reset}>
         <ProductionFocusView controller={focus} tasks={liveTasks} habits={habits} initialTaskId={focusTaskId}
-          defaultPomodoroMinutes={preferences.defaultPomodoroMin} isMobile={isMobile} />
+          defaultPomodoroMinutes={preferences.defaultPomodoroMin} isMobile={isMobile}
+          onSessionDeleted={(undo) => showDeleteUndo(t('views.focus.sessionDeleted'), undo)} />
       </LazyViewBoundary>}
       {activeTab === 'habits' && <LazyViewBoundary resetKey={activeTab} onRetry={HabitsView.reset}>
         <HabitsView habits={data.allHabits} days={data.habitDays} checkins={data.checkins} now={now}
@@ -1197,6 +1226,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           </div>
         </div>}
       </HalfSheet>
+      <UndoSnackbar notice={deleteUndo} onDismiss={() => setDeleteUndo(null)} onError={report} />
       {data.notice && <div role="alert" className="fixed z-[75] top-3 right-4 max-w-[calc(100%-2rem)] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3 py-2 text-xs text-[color:var(--priority-high)] shadow-sm flex items-center gap-2">
         <span className="min-w-0 break-words line-clamp-2">{data.notice}</span><button type="button" aria-label={t('app.notice.dismiss')} className="shrink-0" onClick={() => data.setNotice('')}><X className="w-4 h-4" /></button>
       </div>}
@@ -1228,10 +1258,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
 }
 
 export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) {
+  const { t } = useI18n();
   const authenticated = useSyncExternalStore(subscribeSession, getAuthenticated, () => '');
   const userId = useUserId();
   const oidc = useOidcCallback();
   const revoked = useSyncExternalStore(subscribeRevocationNotice, hasRevocationNotice, () => false);
+  const databaseNotice = useSyncExternalStore(subscribeDatabaseNotice, getDatabaseNotice, () => null);
   useEffect(() => startNativeWorkspace(userId), [authenticated, userId]);
   const content = <>
     <Workspace key={authenticated} inDemoShell={inDemoShell} />
@@ -1243,6 +1275,19 @@ export default function App({ inDemoShell = false }: { inDemoShell?: boolean }) 
     <LiveAnnouncer />
     {content}
     {revoked && <div role="alert" className="fixed inset-x-4 top-4 z-[100] mx-auto max-w-xl rounded-xl border border-[color:var(--priority-high)] bg-[color:var(--surface)] px-4 py-3 text-sm text-[color:var(--priority-high)] shadow-lg">{t('auth.sessionRevoked')}</div>}
+    {databaseNotice && <div role="alert" className="fixed inset-x-4 top-4 z-[101] mx-auto max-w-xl rounded-xl border border-[color:var(--priority-high)] bg-[color:var(--surface)] px-4 py-3 text-sm text-[color:var(--priority-high)] shadow-lg flex items-center justify-between gap-3">
+      <span className="min-w-0">{t(databaseNotice.kind === 'blocked' ? 'error.storage.blocked' : 'error.storage.quotaExceeded')}</span>
+      <div className="flex items-center gap-2 shrink-0">
+        {databaseNotice.kind === 'blocked' && <button type="button" onClick={() => window.location.reload()}
+          className="px-2.5 py-1 rounded-lg bg-[color:var(--priority-high)] text-white text-xs font-medium hover:opacity-90 fv-focus-ring transition-opacity">
+          {t('error.storage.reload')}
+        </button>}
+        <button type="button" aria-label={t('app.notice.dismiss')} onClick={clearDatabaseNotice}
+          className="p-1 rounded-md text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] fv-focus-ring transition-colors">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    </div>}
   </>;
   return inDemoShell ? appContent : <ThemeProvider>{appContent}</ThemeProvider>;
 }
