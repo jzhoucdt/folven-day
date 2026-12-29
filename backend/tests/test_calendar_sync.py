@@ -565,7 +565,7 @@ def test_feed_rate_limit_per_token_and_invalid_ip(tmp_path):
         session_factory = client.app.state.session_factory
         second_user, second_session = client.portal.call(_create_second_owner, session_factory)
         second_access = create_access_token(
-            Request({"type": "http", "app": client.app}), second_user, second_session,
+            client.app.state.settings, second_user, second_session,
         )
         second_headers = {"Authorization": f"Bearer {second_access}"}
 
