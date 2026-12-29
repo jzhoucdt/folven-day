@@ -7,7 +7,13 @@ import { ModalDialog } from './ModalDialog';
 export interface DrawerSmartItem { id: ListId; label: string; count: number; icon: ComponentType<{ className?: string }> }
 export interface DrawerTag { id: string; label: string; color: string | null; count: number }
 export interface DrawerProject { id: string; name: string; color: string; count: number }
-export interface DrawerNavViewItem { id: NavTab; label: string; icon: ComponentType<{ className?: string }>; badge?: string }
+export interface DrawerNavViewItem { id: NavTab; label: string; icon: ComponentType<{ className?: string }>; badge?: string; badgeTone?: 'default' | 'warning' }
+
+export interface MobileNavSyncConflictAction {
+  label: string;
+  actionLabel: string;
+  onResolve: () => void;
+}
 
 export interface MobileNavContentProps {
   smartItems: DrawerSmartItem[];
@@ -20,6 +26,7 @@ export interface MobileNavContentProps {
   onAddTag: () => void;
   onAddProject: () => void;
   navItems?: DrawerNavViewItem[];
+  syncConflictAction?: MobileNavSyncConflictAction;
   activeTab?: NavTab;
   onSelectNav?: (tab: NavTab) => void;
   onNewTask?: () => void;
@@ -54,7 +61,7 @@ function SectionTitle({ title, onAdd, label }: { title: string; onAdd?: () => vo
 /** Unified mobile navigation hierarchy shared by the More tab and the Tasks slide-out drawer. */
 export function MobileNavContent({
   smartItems, tags, projects, abandonedCount, activeList, activeTagLabel, onSelectList, onAddTag, onAddProject,
-  navItems = [], activeTab, onSelectNav, onNewTask, isDark = false, onToggleDark, suiteSwitcher, variant = 'drawer',
+  navItems = [], syncConflictAction, activeTab, onSelectNav, onNewTask, isDark = false, onToggleDark, suiteSwitcher, variant = 'drawer',
 }: MobileNavContentProps) {
   const { t } = useI18n();
   const isPage = variant === 'page';
@@ -82,18 +89,30 @@ export function MobileNavContent({
         </div>
       )}
 
-      {navItems.length > 0 && onSelectNav && (
+      {((navItems.length > 0 && onSelectNav) || syncConflictAction) && (
         <div className={isPage ? 'rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] divide-y divide-[color:var(--border-hairline)]' : ''}>
-          {navItems.map(({ id, label, icon: Icon, badge }) => (
+          {onSelectNav && navItems.map(({ id, label, icon: Icon, badge, badgeTone }) => (
             <button key={id} type="button" onClick={() => onSelectNav(id)}
               className={isPage ? 'w-full px-4 py-3.5 flex items-center justify-between text-sm text-[color:var(--text-primary)] fv-focus-ring first:rounded-t-2xl last:rounded-b-2xl' : row(activeTab === id)}>
               <span className="flex items-center gap-3 min-w-0">
                 <Icon className="w-4 h-4 shrink-0 text-[color:var(--accent)]" />
                 <span className="truncate">{label}</span>
               </span>
-              {badge && <span className="text-xs text-[color:var(--text-muted)] shrink-0">{badge}</span>}
+              {badge && <span className={`text-xs shrink-0 ${badgeTone === 'warning' ? 'font-medium text-[#C87D2F]' : 'text-[color:var(--text-muted)]'}`}>{badge}</span>}
             </button>
           ))}
+          {syncConflictAction && (
+            <button
+              type="button"
+              onClick={syncConflictAction.onResolve}
+              className={isPage
+                ? 'w-full px-4 py-3.5 flex items-center justify-between text-sm font-medium text-[#C87D2F] fv-focus-ring first:rounded-t-2xl last:rounded-b-2xl'
+                : 'w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-14-5 font-medium text-[#C87D2F] fv-focus-ring active:scale-[0.99] transition-colors'}
+            >
+              <span className="truncate">{syncConflictAction.label}</span>
+              <span className="text-xs shrink-0">{syncConflictAction.actionLabel}</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -147,7 +166,7 @@ export function MobileNavContent({
 export function MobileNavDrawer({
   open, onClose, userName, avatarUrl, avatarCustom, onOpenSettings,
   smartItems, tags, projects, abandonedCount, activeList, activeTagLabel, onSelectList, onAddTag, onAddProject,
-  navItems, activeTab, onSelectNav, onNewTask, isDark, onToggleDark, suiteSwitcher,
+  navItems, syncConflictAction, activeTab, onSelectNav, onNewTask, isDark, onToggleDark, suiteSwitcher,
 }: Props) {
   const { t } = useI18n();
   const pick = (id: ListId) => { onSelectList(id); onClose(); };
@@ -181,6 +200,10 @@ export function MobileNavDrawer({
             onAddTag={() => { onAddTag(); onClose(); }}
             onAddProject={() => { onAddProject(); onClose(); }}
             navItems={navItems}
+            syncConflictAction={syncConflictAction ? {
+              ...syncConflictAction,
+              onResolve: () => { syncConflictAction.onResolve(); onClose(); },
+            } : undefined}
             activeTab={activeTab}
             onSelectNav={onSelectNav ? (tab) => { onSelectNav(tab); onClose(); } : undefined}
             onNewTask={onNewTask ? () => { onNewTask(); onClose(); } : undefined}

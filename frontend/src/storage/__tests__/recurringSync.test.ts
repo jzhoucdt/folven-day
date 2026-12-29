@@ -123,6 +123,7 @@ describe('recurring task completion in local storage and sync', () => {
     vi.stubGlobal('WebSocket', Socket);
     api.setTokens({ accessToken: token, refreshToken: 'refresh' });
     sync = new SyncEngine({ db: account, api, debounceMs: 60_000 });
+    await account.syncMeta.put({ id: 'sync', lastSeq: 1 });
     await account.tasks.put(parent('account'));
     sync.start();
     Socket.latest.dispatchEvent(new Event('open'));

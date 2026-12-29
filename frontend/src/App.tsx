@@ -36,6 +36,7 @@ import { useNavPrefs } from './features/navigation/useNavPrefs';
 import { applyOrder, moveId, readLocalTagOrder, writeLocalTagOrder } from './features/navigation/sidebarOrder';
 import { ProjectFormDialog } from './components/ProjectFormDialog';
 import { startTaskAttachmentUploads } from './features/tasks/taskFiles';
+import { useTaskAttachmentUploads } from './features/tasks/useTaskAttachmentUploads';
 import { taskRange } from './features/tasks/taskTiming';
 import { subscribeAndroidBack } from './native/androidBridge';
 import { getWindowsTitlebarWindow, isTauri, onDesktopTaskReminderOpen, sendNativeToast } from './native/tauriBridge';
@@ -51,7 +52,7 @@ import { DesktopUpdatePill } from './components/DesktopUpdatePill';
 import { LiveAnnouncer, announce } from './components/LiveAnnouncer';
 import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useFlipList } from './lib/useFlipList';
-import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, restoreEntity, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId } from './runtime';
+import { apiClient, deleteEntity, getDb, getSyncEngine, refreshPreferences, refreshProfile, restoreEntity, saveProfile, startNativeWorkspace, syncPendingPreferences, updatePreferences, useEntities, usePreferences, useUserId, type SyncHealth } from './runtime';
 import { clearDatabaseNotice, getDatabaseNotice, subscribeDatabaseNotice } from './storage/db';
 import { ThemeProvider, useResolvedTheme } from './theme/ThemeProvider';
 import type { ListId, NavTab, Task } from './types';
@@ -85,7 +86,7 @@ const listTitleKeys = new Map<ListId, MessageKey>([
 declare global { interface Window { __dailyosHandleBack?: () => boolean } }
 
 const getActiveTab = () => railItems.find(({ id }) => id === window.location.hash.slice(2).split('/')[0])?.id ?? resolveHome(readLocalNavPrefs() ?? defaultNavPrefs);
-const getSyncRoute = () => window.location.hash === '#/settings/sync';
+const getSyncRoute = () => window.location.hash === '#/settings/sync' || window.location.hash === '#/settings/sync/conflicts';
 const welcomeDismissedKey = 'dailyos-welcome-dismissed';
 function readWelcomeDismissed(): boolean {
   try {
@@ -105,9 +106,30 @@ const backInHistory = () => window.history.back();
 const subscribeSession = (callback: () => void) => apiClient.subscribeSession(callback);
 const getAuthenticated = () => apiClient.getWorkspaceKey() || 'local';
 
+const FALLBACK_SYNC_HEALTH: SyncHealth = {
+  socketConnected: true,
+  socketState: 'connected',
+  syncing: false,
+  lastSyncedAt: null,
+  retryAt: null,
+  retryCount: 0,
+  lastError: null,
+  lastErrorAt: null,
+};
+const noopSubscribe = () => () => undefined;
+const getFallbackSyncHealth = () => FALLBACK_SYNC_HEALTH;
+const RECONNECT_ANNOUNCE_DEBOUNCE_MS = 2000;
+
 function useSyncStatus(userId: string, connected: boolean) {
   const [counts, setCounts] = useState({ pending: 0, conflicts: 0 });
   const [online, setOnline] = useState(() => navigator.onLine);
+  const engine = getSyncEngine();
+  const hasHealthStore = typeof engine?.subscribeSyncHealth === 'function' && typeof engine?.getSyncHealth === 'function';
+  const health = useSyncExternalStore(
+    hasHealthStore ? engine.subscribeSyncHealth : noopSubscribe,
+    hasHealthStore ? engine.getSyncHealth : getFallbackSyncHealth,
+    getFallbackSyncHealth,
+  );
   useEffect(() => {
     const database = getDb();
     const subscription = liveQuery(() => database.outbox.toArray()).subscribe({ next: (entries) => setCounts({
@@ -122,11 +144,17 @@ function useSyncStatus(userId: string, connected: boolean) {
     window.addEventListener('offline', update);
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, []);
+  const demo = isDemoMode();
+  const hasError = connected && !demo && health.lastError !== null;
+  const socketDegraded = connected && !demo && !health.socketConnected;
   const label = !connected ? t('settings.sync.local')
+    : !online ? (counts.pending ? t('app.sync.offlinePending', { count: counts.pending }) : t('app.sync.offline'))
     : counts.conflicts ? t('app.sync.conflicts', { count: counts.conflicts })
-    : !online || counts.pending ? t('app.sync.pending', { count: counts.pending })
-    : t(isDemoMode() ? 'app.sync.local' : 'app.sync.online');
-  return { label, online, ...counts };
+    : hasError ? t('app.sync.error')
+    : health.syncing || counts.pending ? (counts.pending ? t('app.sync.pending', { count: counts.pending }) : t('app.sync.syncing'))
+    : socketDegraded ? t(health.socketState === 'reconnecting' || health.socketState === 'connecting' ? 'app.sync.reconnecting' : 'app.sync.livePaused')
+    : t(demo ? 'app.sync.local' : 'app.sync.online');
+  return { label, online, health, hasError, socketDegraded, ...counts };
 }
 
 function getGreeting(hour: number, name: string) {
@@ -189,23 +217,38 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const focus = useFocusSession();
   const isFocusRunning = focus.active?.status === 'running';
   const syncStatus = useSyncStatus(userId, connected);
+  const syncPhase = !connected ? 'local'
+    : !syncStatus.online ? `offline:${syncStatus.pending}`
+    : syncStatus.conflicts ? `conflicts:${syncStatus.conflicts}`
+    : syncStatus.hasError ? 'error'
+    : syncStatus.health.syncing || syncStatus.pending || !data.tasksReady ? 'syncing'
+    : syncStatus.socketDegraded ? (syncStatus.health.socketState === 'reconnecting' || syncStatus.health.socketState === 'connecting' ? 'reconnecting' : 'paused')
+    : 'synced';
   const sidebarStatus = syncMode === 'local' ? t('sidebar.sync.local')
-    : !syncStatus.online || syncStatus.conflicts ? syncStatus.label
-    : syncStatus.pending || !data.tasksReady ? t(syncMode === 'cloud' ? 'sidebar.sync.cloudSyncing' : 'sidebar.sync.selfHostedSyncing')
+    : !syncStatus.online || syncStatus.conflicts || syncStatus.hasError ? syncStatus.label
+    : syncStatus.health.syncing || syncStatus.pending || !data.tasksReady ? t(syncMode === 'cloud' ? 'sidebar.sync.cloudSyncing' : 'sidebar.sync.selfHostedSyncing')
+    : syncStatus.socketDegraded ? syncStatus.label
     : t(syncMode === 'cloud' ? 'sidebar.sync.cloud' : 'sidebar.sync.selfHosted');
   const railSyncStatus = connected ? sidebarStatus : t('sidebar.sync.localRail');
-  const SyncIcon = connected ? Cloud : CloudOff;
-  const syncPhase = !connected ? 'local'
-    : syncStatus.conflicts ? `conflicts:${syncStatus.conflicts}`
-    : !syncStatus.online ? `offline:${syncStatus.pending}`
-    : syncStatus.pending || !data.tasksReady ? 'syncing' : 'synced';
+  const SyncIcon = connected && syncStatus.online && !syncStatus.hasError && !syncStatus.socketDegraded ? Cloud : CloudOff;
   const syncStateKey = `${syncMode}:${syncPhase}`;
-  const previousSyncState = useRef(syncStateKey);
+  const lastAnnouncedSyncState = useRef(syncStateKey);
   useEffect(() => {
-    if (previousSyncState.current === syncStateKey) return;
-    previousSyncState.current = syncStateKey;
-    if (connected && !inDemoShell) announce(sidebarStatus);
-  }, [syncStateKey, sidebarStatus, connected, inDemoShell]);
+    if (lastAnnouncedSyncState.current === syncStateKey) return;
+    if (!connected || inDemoShell) {
+      lastAnnouncedSyncState.current = syncStateKey;
+      return;
+    }
+    if (syncPhase === 'reconnecting' || syncPhase === 'paused') {
+      const timer = window.setTimeout(() => {
+        lastAnnouncedSyncState.current = syncStateKey;
+        announce(sidebarStatus);
+      }, RECONNECT_ANNOUNCE_DEBOUNCE_MS);
+      return () => window.clearTimeout(timer);
+    }
+    lastAnnouncedSyncState.current = syncStateKey;
+    announce(sidebarStatus);
+  }, [syncStateKey, syncPhase, sidebarStatus, connected, inDemoShell]);
   const announcements = useActiveAnnouncements();
   const [syncRestriction, setSyncRestriction] = useState<CloudSyncRestriction | null>(null);
   const [dismissedRestrictionAt, setDismissedRestrictionAt] = useState<string | null>(null);
@@ -242,7 +285,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     flush();
     return () => window.removeEventListener('online', flush);
   }, [userId]);
-  useEffect(() => startTaskAttachmentUploads(getDb(), apiClient, getSyncEngine(), userId), [userId]);
+  useEffect(() => startTaskAttachmentUploads(getDb(), apiClient, getSyncEngine(), userId), [userId, syncMode]);
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
@@ -317,8 +360,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   };
   const openSyncSettings = () => {
     setProfileMenuOpen(false);
+    const hash = syncStatus.conflicts > 0 ? '#/settings/sync/conflicts' : '#/settings/sync';
     if (isMobile && (activeTab !== 'settings' || mobileMoreOpen)) pushMobileHistory({ page: 'settings' }, '#/settings');
-    pushMobileHistory({ page: 'settings-detail', section: 'syncServer' }, '#/settings/sync');
+    pushMobileHistory({ page: 'settings-detail', section: 'syncServer' }, hash);
   };
   const backState = useRef<() => boolean>(() => false);
   backState.current = () => {
@@ -382,6 +426,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   };
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
   const selectedRecord = records.find(({ id }) => id === selectedTaskId);
+  const { uploads: selectedTaskUploads, uploadingIds: uploadingAttachmentIds } = useTaskAttachmentUploads(selectedTaskId);
   const today = dayKey(now);
   const todayHabits = useMemo(() => {
     const anchor = new Date(`${today}T12:00:00`);
@@ -566,6 +611,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       }}
       onStartFocusWithTask={startFocus} onUploadAttachments={data.uploadAttachments} onOpenAttachment={data.openAttachment}
       onRemoveAttachment={async (_taskId, id) => { await deleteEntity('attachment', id); }}
+      pendingUploads={selectedTaskUploads}
+      uploadingAttachmentIds={uploadingAttachmentIds}
+      syncMode={syncMode}
+      onRetryAttachmentUpload={data.retryAttachmentUpload}
+      onRemoveAttachmentUpload={data.removeAttachmentUpload}
       presentation={isTaskWorkspace ? taskViewport : 'mobile'} />
   );
 
@@ -640,8 +690,17 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   ];
   const mobileProjects = customLists.map((list) => ({ id: list.id, name: list.name, color: list.color, count: projectCounts.get(list.id) ?? 0 }));
   const mobileMoreNavItems = moreItems.map(({ id, labelKey, icon }) => ({
-    id, label: t(labelKey), icon, badge: id === 'settings' ? syncStatus.label : undefined,
+    id,
+    label: t(labelKey),
+    icon,
+    badge: id === 'settings' ? syncStatus.label : undefined,
+    badgeTone: id === 'settings' && syncStatus.conflicts > 0 ? ('warning' as const) : ('default' as const),
   }));
+  const mobileSyncConflictAction = connected && !inDemoShell && syncStatus.conflicts > 0 ? {
+    label: syncStatus.label,
+    actionLabel: t('sidebar.sync.resolveConflicts'),
+    onResolve: openSyncSettings,
+  } : undefined;
   const railNav = navPrefs.order.map(navItem);
   const openMore = () => { if (!mobileMoreOpen) pushMobileHistory({ page: 'more' }); };
   const isMoreTabActive = mobileMoreOpen || !mobileItems.some((item) => item.id === activeTab);
@@ -671,6 +730,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
               onAddTag={() => setTagDialogOpen(true)}
               onAddProject={() => setProjectDialog({})}
               navItems={mobileMoreNavItems}
+              syncConflictAction={mobileSyncConflictAction}
               activeTab={activeTab}
               onSelectNav={setActiveTab}
               onNewTask={() => requestTask()}
@@ -695,8 +755,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
             <Icon className="w-[calc(19*var(--u))] h-[calc(19*var(--u))]" /><span className="text-11 font-medium whitespace-nowrap">{label}</span>
           </button>;
         })}
-        <button type="button" onClick={openMore} aria-expanded={mobileMoreOpen} className={`flex flex-col items-center justify-center h-full gap-1 active:scale-[0.97] transition-all ${isMoreTabActive ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'}`}>
-          <MoreHorizontal className="w-[calc(19*var(--u))] h-[calc(19*var(--u))]" /><span className="text-11 font-medium whitespace-nowrap">{t('app.nav.more')}</span>
+        <button type="button" onClick={openMore} aria-expanded={mobileMoreOpen} className={`relative flex flex-col items-center justify-center h-full gap-1 active:scale-[0.97] transition-all ${isMoreTabActive ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-muted)]'}`}>
+          <MoreHorizontal className="w-[calc(19*var(--u))] h-[calc(19*var(--u))]" />
+          {connected && !inDemoShell && syncStatus.conflicts > 0 && (
+            <span aria-hidden="true" className="absolute top-2 right-[calc(50%-14px)] w-2 h-2 rounded-full bg-[#C87D2F]" />
+          )}
+          <span className="text-11 font-medium whitespace-nowrap">{t('app.nav.more')}</span>
         </button>
       </nav>
     </div>
@@ -743,9 +807,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
 
             {/* Rail footer */}
             <div className="flex flex-col items-center gap-[8px] shrink-0">
-              {!inDemoShell && (!sidebarOpen || !isTaskWorkspace) && <button type="button" className="sidebar-sync-rail" onClick={openSyncSettings}
+              {!inDemoShell && (!sidebarOpen || !isTaskWorkspace) && <button type="button" className="sidebar-sync-rail relative" data-sync-state={syncPhase} data-conflicts={(connected && syncStatus.conflicts > 0) || undefined} onClick={openSyncSettings}
                 title={railSyncStatus} aria-label={railSyncStatus}>
                 <SyncIcon size={17} aria-hidden="true" />
+                {connected && syncStatus.conflicts > 0 && (
+                  <span aria-hidden="true" className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#C87D2F]" />
+                )}
               </button>}
               {/* User Profile Avatar with Quick Popover */}
               <div className="relative">
@@ -1074,9 +1141,10 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                   </div>
                   {showChineseCalendar && <div className="text-11 text-[color:var(--text-muted)] mt-0.5">{lunarDay(now)}</div>}
                 </div>
-                {!inDemoShell && <button type="button" className="sidebar-sync-card" onClick={openSyncSettings}>
+                {!inDemoShell && <button type="button" className="sidebar-sync-card" data-sync-state={syncPhase} data-conflicts={(connected && syncStatus.conflicts > 0) || undefined} onClick={openSyncSettings}>
                   <strong>{sidebarStatus}</strong>
                   {!connected && <span>{t('sidebar.sync.localAction')}</span>}
+                  {connected && syncStatus.conflicts > 0 && <span>{t('sidebar.sync.resolveConflicts')}</span>}
                 </button>}
               </div>
             </aside>

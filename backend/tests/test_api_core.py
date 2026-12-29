@@ -260,14 +260,31 @@ def test_task_reminder_offsets_default_and_explicit(tmp_path):
 def test_file_upload_is_authenticated(tmp_path):
     with _client(tmp_path) as client:
         headers = _auth(client)
+        me = client.get("/api/v1/me", headers=headers).json()
+        task = client.post("/api/v1/tasks", json={"title": "Attach target"}, headers=headers).json()
         content = b"DailyOS authenticated file contents"
-        uploaded = client.post("/api/v1/files/upload", files={"file": ("notes.txt", content, "text/plain")}, headers=headers)
+        uploaded = client.post(
+            "/api/v1/files/upload",
+            files={"file": ("notes.txt", content, "text/plain")},
+            data={"task_id": task["id"]},
+            headers=headers,
+        )
         assert uploaded.status_code == 200, uploaded.text
-        assert uploaded.json()["sha256"] == hashlib.sha256(content).hexdigest()
-        downloaded = client.get(f"/api/v1/files/{uploaded.json()['id']}", headers=headers)
+        payload = uploaded.json()
+        assert payload["filename"] == "notes.txt"
+        assert payload["mime_type"] == "text/plain"
+        assert payload["size_bytes"] == len(content)
+        assert payload["sha256"] == hashlib.sha256(content).hexdigest()
+        assert payload["user_id"] == me["id"]
+        assert payload["task_id"] == task["id"]
+        assert payload["version"] == 1
+        assert isinstance(payload["created_at"], str) and payload["created_at"]
+        assert isinstance(payload["updated_at"], str) and payload["updated_at"]
+        assert payload["deleted_at"] is None
+        downloaded = client.get(f"/api/v1/files/{payload['id']}", headers=headers)
         assert downloaded.status_code == 200
         assert downloaded.content == content
-        assert client.get(f"/api/v1/files/{uploaded.json()['id']}").status_code == 401
+        assert client.get(f"/api/v1/files/{payload['id']}").status_code == 401
 
 
 def test_focus_profile_smart_filter_and_release_routes(tmp_path):
