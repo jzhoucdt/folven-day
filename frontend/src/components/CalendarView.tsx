@@ -149,6 +149,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   const [anchorOffset, setAnchorOffset] = useState(() => calendarOffset(new Date()));
   const [selectedMonthDate, setSelectedMonthDate] = useState(() => calendarDay(calendarOffset(new Date()), new Date()).dateStr);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const [viewMenuSpace, setViewMenuSpace] = useState<number>();
   const [ghostPop, setGhostPop] = useState<GhostPop | null>(null);
   const [showStylePanel, setShowStylePanel] = useState(false);
   const [swipeToast, setSwipeToast] = useState<string | null>(null);
@@ -166,6 +167,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   const [newTagHex, setNewTagHex] = useState<string>(morandiColors.slateTeal);
   const [blockOpacity, setBlockOpacity] = useState(Math.round(preferences.weekViewOpacity * 100));
   const colorMode = preferences.weekColorMode;
+  const calendarRef = useRef<HTMLDivElement>(null);
   const viewMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const newTagInputRef = useRef<HTMLInputElement>(null);
   const ghostPopRef = useRef<HTMLDivElement | null>(null);
@@ -175,6 +177,32 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
   const monthSlideRef = useRef<HTMLDivElement | null>(null);
   const slideDir = useRef<-1 | 0 | 1>(0);
   const monthSwipe = useRef<{ id: number; x: number; y: number; locked: boolean } | null>(null);
+
+  useLayoutEffect(() => {
+    const calendar = calendarRef.current;
+    const anchor = viewMenuTriggerRef.current?.parentElement;
+    if (!viewMenuOpen || !calendar || !anchor) return;
+
+    const viewport = window.visualViewport;
+    const update = () => {
+      const viewportBottom = viewport ? viewport.height + viewport.offsetTop : window.innerHeight;
+      const bottom = Math.min(viewportBottom, calendar.getBoundingClientRect().bottom);
+      setViewMenuSpace(Math.floor(bottom - anchor.getBoundingClientRect().bottom));
+    };
+
+    update();
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    resizeObserver?.observe(calendar);
+    window.addEventListener('resize', update);
+    viewport?.addEventListener('resize', update);
+    viewport?.addEventListener('scroll', update);
+    return () => {
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', update);
+      viewport?.removeEventListener('resize', update);
+      viewport?.removeEventListener('scroll', update);
+    };
+  }, [viewMenuOpen, viewMode, isMobile]);
   const tagColors = Object.fromEntries(tags.map((tag) => [`#${tag.name.replace(/^#/, '')}`, resolveTagColor(tag.id, tag.colorHex)]));
   const tagList = Object.keys(tagColors);
   const swatchColor = (color: string) => isDark ? getBlockTextColors(color, DEFAULT_CALENDAR_OPACITY, true).accent : color;
@@ -697,7 +725,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
         onClose={() => setViewMenuOpen(false)}
         triggerRef={viewMenuTriggerRef}
         ariaLabel={t('calendar.switchView')}
-        className="absolute right-0 top-10 z-50 w-56 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-1.5 space-y-1 animate-fade-in"
+        className="absolute right-0 top-full z-50 mt-2 w-56 max-h-[max(0px,calc(var(--calendar-view-menu-space,100dvh)-1rem))] overflow-y-auto overscroll-contain rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-1.5 space-y-1 animate-fade-in"
+        style={viewMenuSpace === undefined ? undefined : { '--calendar-view-menu-space': `${viewMenuSpace}px` } as React.CSSProperties}
       >
         <div role="group" aria-label={t('calendar.primaryViews')} className="space-y-0.5">
           <div className="px-2.5 py-1 text-10-5 font-medium text-[color:var(--text-muted)]">
@@ -718,6 +747,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
   return (
     <div
+      ref={calendarRef}
       className={`flex-1 flex flex-col h-full min-w-0 bg-[color:var(--canvas)] relative ${
         isMobile ? 'px-0 pt-0 pb-[calc(3.75rem+env(safe-area-inset-bottom))]' : 'px-7 py-5'
       }`}

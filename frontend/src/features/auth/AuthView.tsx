@@ -16,6 +16,8 @@ import type { Announcement } from '../../lib/announcements';
 import { AuthCredentialsError, storeAuthSession, type LoginResult } from './authSession';
 import { OidcSignIn } from './OidcSignIn';
 import { OidcCallbackFeedback } from './OidcCallbackFeedback';
+import { ExternalLegalLink } from '../../components/ExternalLegalLink';
+import { licenseUrl, repositoryUrl } from '../settings/sections/openSourceNotices';
 import './authView.css';
 
 const authPath = '/api/v1/auth';
@@ -602,6 +604,15 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
           </button>}
           {!oidcOnly && oidcSignIn}
         </form>
+        <footer className="mt-5 pt-3.5 border-t border-[color:var(--border-hairline)] flex flex-wrap items-center justify-center gap-2 text-xs text-[color:var(--fv-ink-tertiary)]">
+          <ExternalLegalLink href={licenseUrl} className="rounded fv-focus-ring transition-colors hover:text-[color:var(--fv-ink-primary)]">
+            {t('auth.legal.license')}
+          </ExternalLegalLink>
+          <span aria-hidden="true">·</span>
+          <ExternalLegalLink href={repositoryUrl} className="rounded fv-focus-ring transition-colors hover:text-[color:var(--fv-ink-primary)]">
+            {t('auth.legal.source')}
+          </ExternalLegalLink>
+        </footer>
       </section>
   );
 
