@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { downloadBlob } from './lib/downloadBlob';
 import { apiClient, describeError, getDb, getSyncEngine, useEntities, useTaskEntities, useUserId } from './runtime';
 import { currentDate, logTaskStatusActivity, nextSortOrder, tagLabel, taskDraft } from './features/tasks/taskData';
+import { removeTaskAttachmentUpload, retryTaskAttachmentUpload, triggerTaskAttachmentUploads } from './features/tasks/taskFiles';
 import { emptyTaskRange, rescheduleTaskDay, timingPatch } from './features/tasks/taskTiming';
 import { createHabitViewIndex, createTaskViewIndex, dayKey, habitCheckin, habitView, priorities, recentDays, toTaskView } from './utils/viewData';
 import { encodeSchedule, type HabitSchedule } from './features/habits/habitSchedule';
@@ -254,10 +255,37 @@ export function useWorkspaceData(now: Date) {
   }
 
   async function uploadAttachments(taskId: string, files: File[]) {
-    await database.taskAttachmentUploads.bulkPut(files.map((file) => ({
-      id: crypto.randomUUID(), userId, taskId, file, filename: file.name, createdAt: new Date().toISOString(),
-    })));
-    if (workspace && (isDemoMode() || navigator.onLine)) void sync.refreshSnapshot().catch(() => undefined);
+    try {
+      await database.taskAttachmentUploads.bulkPut(files.map((file) => ({
+        id: crypto.randomUUID(), userId, taskId, file, filename: file.name, createdAt: new Date().toISOString(),
+      })));
+    } catch (error) {
+      const innerName = error && typeof error === 'object' && 'inner' in error
+        ? (error.inner as { name?: unknown } | undefined)?.name
+        : undefined;
+      const isQuotaError =
+        (error instanceof Error && (error.name === 'QuotaExceededError' || /quota/i.test(error.message))) ||
+        innerName === 'QuotaExceededError';
+      if (isQuotaError) {
+        throw new Error(t('tasks.attachmentQuotaExceeded'));
+      }
+      throw error;
+    }
+    if (files.length && workspace && (isDemoMode() || navigator.onLine)) {
+      triggerTaskAttachmentUploads();
+      const task = await database.tasks.get(taskId);
+      if (task && task.userId === userId && !task.deletedAt && !task.version) {
+        sync.syncNow();
+      }
+    }
+  }
+
+  async function retryAttachmentUpload(uploadId: string) {
+    await retryTaskAttachmentUpload(database, uploadId);
+  }
+
+  async function removeAttachmentUpload(uploadId: string) {
+    await removeTaskAttachmentUpload(database, uploadId);
   }
 
   async function openAttachment(_taskId: string, attachmentId: string) {
@@ -392,6 +420,6 @@ export function useWorkspaceData(now: Date) {
 
   return {
     records, projects, tags, tasks, tasksReady, customLists, tagColors, filters, habits, allHabits, habitDays, checkins, notice, setNotice, report,
-    addTask, upsertTag, deleteTag, upsertProject, deleteProject, reorderProjects, toggleTask, abandonTask, reopenTask, updateTask, deleteSubtask, rescheduleTasks, uploadAttachments, openAttachment, toggleHabit, addHabit, toggleHabitDate, saveHabit, setHabitArchived, removeHabit,
+    addTask, upsertTag, deleteTag, upsertProject, deleteProject, reorderProjects, toggleTask, abandonTask, reopenTask, updateTask, deleteSubtask, rescheduleTasks, uploadAttachments, retryAttachmentUpload, removeAttachmentUpload, openAttachment, toggleHabit, addHabit, toggleHabitDate, saveHabit, setHabitArchived, removeHabit,
   };
 }

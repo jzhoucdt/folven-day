@@ -36,6 +36,7 @@ import { useNavPrefs } from './features/navigation/useNavPrefs';
 import { applyOrder, moveId, readLocalTagOrder, writeLocalTagOrder } from './features/navigation/sidebarOrder';
 import { ProjectFormDialog } from './components/ProjectFormDialog';
 import { startTaskAttachmentUploads } from './features/tasks/taskFiles';
+import { useTaskAttachmentUploads } from './features/tasks/useTaskAttachmentUploads';
 import { taskRange } from './features/tasks/taskTiming';
 import { subscribeAndroidBack } from './native/androidBridge';
 import { getWindowsTitlebarWindow, isTauri, onDesktopTaskReminderOpen, sendNativeToast } from './native/tauriBridge';
@@ -242,7 +243,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     flush();
     return () => window.removeEventListener('online', flush);
   }, [userId]);
-  useEffect(() => startTaskAttachmentUploads(getDb(), apiClient, getSyncEngine(), userId), [userId]);
+  useEffect(() => startTaskAttachmentUploads(getDb(), apiClient, getSyncEngine(), userId), [userId, syncMode]);
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
@@ -382,6 +383,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   };
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
   const selectedRecord = records.find(({ id }) => id === selectedTaskId);
+  const { uploads: selectedTaskUploads, uploadingIds: uploadingAttachmentIds } = useTaskAttachmentUploads(selectedTaskId);
   const today = dayKey(now);
   const todayHabits = useMemo(() => {
     const anchor = new Date(`${today}T12:00:00`);
@@ -569,6 +571,11 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       }}
       onStartFocusWithTask={startFocus} onUploadAttachments={data.uploadAttachments} onOpenAttachment={data.openAttachment}
       onRemoveAttachment={async (_taskId, id) => { await deleteEntity('attachment', id); }}
+      pendingUploads={selectedTaskUploads}
+      uploadingAttachmentIds={uploadingAttachmentIds}
+      syncMode={syncMode}
+      onRetryAttachmentUpload={data.retryAttachmentUpload}
+      onRemoveAttachmentUpload={data.removeAttachmentUpload}
       presentation={isTaskWorkspace ? taskViewport : 'mobile'} />
   );
 
