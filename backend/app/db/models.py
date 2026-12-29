@@ -493,6 +493,23 @@ class SyncChangelog(UserOwned, Base):
     created_at: Mapped[CreatedAt]
 
 
+class SyncCompactionState(Base):
+    __tablename__ = "sync_compaction_state"
+    __table_args__ = (
+        CheckConstraint("compaction_floor >= 0", name="compaction_floor"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    compaction_floor: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer(), "sqlite"),
+        default=0,
+        server_default=text("0"),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        server_default=func.now(), onupdate=func.now()
+    )
+
+
 class ProcessedMutation(UserOwned, Base):
     __tablename__ = "processed_mutations"
 
