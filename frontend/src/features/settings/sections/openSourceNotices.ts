@@ -1,4 +1,6 @@
-export const noticesUrl = 'https://github.com/jzhoucdt/folven-day/blob/main/THIRD_PARTY_NOTICES.md';
+export const repositoryUrl = 'https://github.com/jzhoucdt/folven-day';
+export const licenseUrl = `${repositoryUrl}/blob/main/LICENSE`;
+export const noticesUrl = `${repositoryUrl}/blob/main/THIRD_PARTY_NOTICES.md`;
 
 export const openSourceNotices = [
   {
