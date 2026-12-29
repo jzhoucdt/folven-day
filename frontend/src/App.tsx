@@ -41,6 +41,7 @@ import { taskRange } from './features/tasks/taskTiming';
 import { subscribeAndroidBack } from './native/androidBridge';
 import { getWindowsTitlebarWindow, isTauri, onDesktopTaskReminderOpen, sendNativeToast } from './native/tauriBridge';
 import { APP_VERSION, checkLatestRelease, compareSemver, detectUpdatePlatform, dismissUpdate, downloadAndInstallUpdate, isUpdateDismissed, type ReleaseInfo } from './lib/appUpdater';
+import { installPredownloadedUpdate, stageDesktopUpdate } from './lib/desktopUpdater';
 import { deliverWebTaskReminder } from './native/webNotifications';
 import { VersionHintBanner } from './components/VersionHintBanner';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
@@ -313,6 +314,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   }, [profile?.avatarFileId]);
 
   const [update, setUpdate] = useState<ReleaseInfo | null>(null);
+  const [desktopUpdateHandled, setDesktopUpdateHandled] = useState(() => isTauri());
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateToast, setUpdateToast] = useState('');
   useEffect(() => {
@@ -324,6 +326,24 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     if (!update || updateBusy) return;
     setUpdateBusy(true);
     try {
+      if (isTauri()) {
+        try {
+          const result = await stageDesktopUpdate(syncMode, (path) => apiClient.request(path, { auth: false, cache: 'no-store' }));
+          if (result.state === 'blocked' && result.gate && !result.gate.allowed) {
+            const { minServerVersion: minVersion, serverVersion } = result.gate;
+            setUpdateToast(serverVersion
+              ? t('desktopUpdate.serverTooOld', { minVersion, serverVersion })
+              : t('desktopUpdate.serverTooOldLegacy', { minVersion }));
+            return;
+          }
+          if (result.state === 'ready') {
+            await installPredownloadedUpdate();
+            return;
+          }
+        } catch {
+          // Use the release download if the native updater fails.
+        }
+      }
       const result = await downloadAndInstallUpdate(update);
       setUpdateToast(result.message ?? (result.ok ? t('app.update.started') : t('app.update.failed')));
     } catch (error) {
@@ -1288,8 +1308,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         <span className="min-w-0 break-words line-clamp-2">{data.notice}</span><button type="button" aria-label={t('app.notice.dismiss')} className="shrink-0" onClick={() => data.setNotice('')}><X className="w-4 h-4" /></button>
       </div>}
       {updateToast && <div role="status" className={`fixed z-[75] right-4 max-w-[calc(100%-2rem)] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3.5 py-2 text-xs text-[color:var(--text-primary)] shadow-[var(--card-shadow)] animate-fade-in ${isMobile ? 'bottom-52' : 'bottom-44'}`}>{updateToast}</div>}
-      {isTauri() && <DesktopUpdatePill syncMode={syncMode} />}
-      {update && <div role="dialog" aria-label={t('app.update.available')} className={`fixed z-[70] right-4 w-[min(22rem,calc(100%-2rem))] rounded-2xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-4 shadow-[var(--card-shadow)] animate-fade-in ${isMobile ? 'bottom-20' : 'bottom-5'}`}>
+      {isTauri() && <DesktopUpdatePill syncMode={syncMode} onHandledChange={setDesktopUpdateHandled} />}
+      {update && (!isTauri() || !desktopUpdateHandled || update.force) && <div role="dialog" aria-label={t('app.update.available')} className={`fixed z-[70] right-4 w-[min(22rem,calc(100%-2rem))] rounded-2xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-4 shadow-[var(--card-shadow)] animate-fade-in ${isMobile ? 'bottom-20' : 'bottom-5'}`}>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="text-sm font-semibold text-[color:var(--text-primary)]">{t('app.update.availableVersion', { version: update.version.replace(/^v/i, '') })}</div>
@@ -1299,12 +1319,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         </div>
         {update.force && <p className="mt-2 text-xs leading-relaxed text-[color:var(--text-secondary)]">{t('app.update.forceNote')}</p>}
         <div className="mt-3 flex items-center gap-2">
-          <button type="button" className="px-3.5 py-1.5 rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed" disabled={updateBusy} onClick={() => void installUpdate()}>{updateBusy ? t('app.update.installing') : t('app.update.download')}</button>
+          <button type="button" className="px-3.5 py-1.5 rounded-lg bg-[color:var(--accent)] text-[color:var(--on-accent)] text-xs font-medium hover:opacity-90 fv-focus-ring active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed" disabled={updateBusy} onClick={() => void installUpdate()}>{t(updateBusy ? 'app.update.installing' : isTauri() ? 'desktopUpdate.updateNow' : 'app.update.download')}</button>
           {update.force ? <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)]" onClick={openSyncSettings}>{t('app.update.offlineOptions')}</button>
             : <button type="button" className="px-3.5 py-1.5 rounded-lg border border-[color:var(--border-hairline)] text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] active:scale-[0.97] transition-all" onClick={() => { dismissUpdate(update.version); setUpdate(null); }}>{t('app.update.later')}</button>}
         </div>
       </div>}
-      <VersionHintBanner bottomClass={isMobile ? 'bottom-20' : 'bottom-5'} />
+      <VersionHintBanner syncMode={syncMode} desktopUpdaterHandled={desktopUpdateHandled} bottomClass={isMobile ? 'bottom-20' : 'bottom-5'} />
       <AnimatePresence>{focus.active && (activeTab !== 'focus' || mobileMoreOpen) && <FloatingFocusPill key={focus.active.id} session={focus.active} onReturn={() => setActiveTab('focus')} />}</AnimatePresence>
       {!isTauri() && <ReminderLayer onFocus={(taskId) => {
         startFocus(taskId);
