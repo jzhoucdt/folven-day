@@ -128,7 +128,12 @@ describe('Android OIDC sign-in', () => {
     expect(localStorage.getItem(storageKey)).not.toBeNull();
     vi.useFakeTimers();
     try {
-      await act(async () => { listeners.get('browserResumed')?.(); await vi.advanceTimersByTimeAsync(600); });
+      await act(async () => {
+        const onBrowserResumed = listeners.get('browserResumed');
+        expect(onBrowserResumed).toBeDefined();
+        onBrowserResumed?.();
+        await vi.advanceTimersByTimeAsync(600);
+      });
       expect(localStorage.getItem(storageKey)).toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
     } finally {
