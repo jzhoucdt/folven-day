@@ -1,6 +1,6 @@
 use serde::Serialize;
-use std::sync::Mutex;
-use tauri::{AppHandle, Manager};
+use std::sync::{Arc, Mutex};
+use tauri::{async_runtime, AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
@@ -46,10 +46,96 @@ fn normalize_release(mut release: serde_json::Value) -> Result<serde_json::Value
 pub(crate) struct DesktopUpdateMeta { version: String, notes: String, pub_date: String, min_server_version: Option<String>, endpoint: String }
 
 #[derive(Clone, Serialize)]
-pub(crate) struct DesktopUpdateReady { version: String, notes: String, pub_date: String, min_server_version: Option<String>, ready: bool }
+pub(crate) struct DesktopUpdateReady {
+    version: String,
+    notes: String,
+    pub_date: String,
+    min_server_version: Option<String>,
+    ready: bool,
+}
 
-pub(crate) struct StagedUpdate { update: Update, bytes: Vec<u8>, meta: DesktopUpdateMeta }
-pub(crate) type PendingDesktopUpdate = Mutex<Option<StagedUpdate>>;
+impl DesktopUpdateMeta {
+    fn ready(&self) -> DesktopUpdateReady {
+        DesktopUpdateReady {
+            version: self.version.clone(),
+            notes: self.notes.clone(),
+            pub_date: self.pub_date.clone(),
+            min_server_version: self.min_server_version.clone(),
+            ready: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum UpdatePhase {
+    Downloading,
+    Installing,
+    Restarting,
+}
+
+#[derive(Clone, Serialize)]
+struct UpdateProgress {
+    phase: UpdatePhase,
+    downloaded: u64,
+    total: Option<u64>,
+    percent: Option<u8>,
+}
+
+#[derive(Default)]
+struct DownloadProgress {
+    downloaded: u64,
+    total: Option<u64>,
+    last_emitted: Option<(UpdatePhase, Option<u8>)>,
+}
+
+impl DownloadProgress {
+    fn percent(&self) -> Option<u8> {
+        self.total
+            .filter(|&total| total > 0)
+            .map(|total| (u128::from(self.downloaded) * 100 / u128::from(total)).min(100) as u8)
+    }
+
+    fn emit(&mut self, app: &AppHandle, phase: UpdatePhase) {
+        let percent = match phase {
+            UpdatePhase::Downloading => self.percent(),
+            UpdatePhase::Installing | UpdatePhase::Restarting => Some(100),
+        };
+        if self.last_emitted == Some((phase, percent)) {
+            return;
+        }
+        self.last_emitted = Some((phase, percent));
+        let _ = app.emit(
+            "dailyos://desktop-update-progress",
+            UpdateProgress {
+                phase,
+                downloaded: self.downloaded,
+                total: self.total,
+                percent,
+            },
+        );
+    }
+}
+
+struct AvailableUpdate {
+    update: Update,
+    meta: DesktopUpdateMeta,
+    progress: Arc<Mutex<DownloadProgress>>,
+}
+
+pub(crate) struct StagedUpdate {
+    available: AvailableUpdate,
+    bytes: Vec<u8>,
+}
+
+pub(crate) type PendingDesktopUpdate = async_runtime::Mutex<Option<StagedUpdate>>;
+
+fn emit_update_progress(app: &AppHandle, progress: &Mutex<DownloadProgress>, phase: UpdatePhase) {
+    progress
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .emit(app, phase);
+}
 
 fn release_metadata(raw: &serde_json::Value, update: &Update, endpoint: &Url) -> DesktopUpdateMeta {
     let string_field = |names: &[&str]| names.iter().find_map(|name| raw.get(*name).and_then(|value| value.as_str()).map(str::to_owned));
@@ -62,47 +148,156 @@ fn release_metadata(raw: &serde_json::Value, update: &Update, endpoint: &Url) ->
     }
 }
 
-async fn fetch_update(app: &AppHandle) -> Result<Option<(Update, DesktopUpdateMeta)>, String> {
+async fn fetch_update(app: &AppHandle) -> Result<Option<AvailableUpdate>, String> {
     let endpoints = configured_update_endpoints()?;
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|error| format!("Unable to initialize the update connection: {error}"))?;
     let mut last_error = None;
     for endpoint in endpoints {
-        let response = match client.get(endpoint.clone()).send().await { Ok(response) => response, Err(error) => { last_error = Some(format!("Unable to connect to update service: {error}")); continue; } };
-        if response.status() == reqwest::StatusCode::NO_CONTENT || response.status() == reqwest::StatusCode::NOT_FOUND || !response.status().is_success() { last_error = Some(format!("Update service returned status {}", response.status())); continue; }
-        let release = match response.json::<serde_json::Value>().await { Ok(release) => release, Err(error) => { last_error = Some(format!("Unable to read update metadata: {error}")); continue; } };
-        let manifest = match normalize_release(release.clone()) { Ok(manifest) => manifest, Err(error) => { last_error = Some(error); continue; } };
-        let updater = match app.updater_builder().endpoints(vec![endpoint.clone()]) { Ok(builder) => match builder.build() { Ok(updater) => updater, Err(error) => { last_error = Some(error.to_string()); continue; } }, Err(error) => { last_error = Some(error.to_string()); continue; } };
-        match updater.restore_update(manifest) { Ok(Some(update)) => { let meta = release_metadata(&release, &update, &endpoint); return Ok(Some((update, meta))); }, Ok(None) => return Ok(None), Err(error) => last_error = Some(error.to_string()) }
+        let response = match client.get(endpoint.clone()).send().await {
+            Ok(response) => response,
+            Err(error) => {
+                last_error = Some(format!("Unable to connect to update service: {error}"));
+                continue;
+            }
+        };
+        if response.status() == reqwest::StatusCode::NO_CONTENT || !response.status().is_success() {
+            last_error = Some(format!(
+                "Update service returned status {}",
+                response.status()
+            ));
+            continue;
+        }
+        let release = match response.json::<serde_json::Value>().await {
+            Ok(release) => release,
+            Err(error) => {
+                last_error = Some(format!("Unable to read update metadata: {error}"));
+                continue;
+            }
+        };
+        let manifest = match normalize_release(release.clone()) {
+            Ok(manifest) => manifest,
+            Err(error) => {
+                last_error = Some(error);
+                continue;
+            }
+        };
+        let builder = match app.updater_builder().endpoints(vec![endpoint.clone()]) {
+            Ok(builder) => builder.configure_client(|client| client.https_only(true)),
+            Err(error) => {
+                last_error = Some(error.to_string());
+                continue;
+            }
+        };
+        let progress = Arc::new(Mutex::new(DownloadProgress::default()));
+        #[cfg(windows)]
+        let builder = {
+            let app = app.clone();
+            let progress = Arc::clone(&progress);
+            // The Windows installer relaunches the app after the updater exits the process.
+            builder.on_before_exit(move || {
+                emit_update_progress(&app, &progress, UpdatePhase::Restarting);
+                app.cleanup_before_exit();
+            })
+        };
+        let updater = match builder.build() {
+            Ok(updater) => updater,
+            Err(error) => {
+                last_error = Some(error.to_string());
+                continue;
+            }
+        };
+        match updater.restore_update(manifest) {
+            Ok(Some(update)) => {
+                let meta = release_metadata(&release, &update, &endpoint);
+                return Ok(Some(AvailableUpdate {
+                    update,
+                    meta,
+                    progress,
+                }));
+            }
+            Ok(None) => return Ok(None),
+            Err(error) => last_error = Some(error.to_string()),
+        }
     }
-    match last_error { Some(error) => Err(error), None => Ok(None) }
+    match last_error {
+        Some(error) => Err(error),
+        None => Ok(None),
+    }
 }
 
 #[tauri::command]
-pub(crate) async fn check_desktop_update(app: AppHandle) -> Result<Option<DesktopUpdateMeta>, String> {
+pub(crate) async fn check_desktop_update(
+    app: AppHandle,
+) -> Result<Option<DesktopUpdateMeta>, String> {
     // Development builds keep a placeholder public key. Treat updater restoration failures as
     // an unavailable update so a background check never crashes or surfaces a native dialog.
     match fetch_update(&app).await {
-        Ok(update) => Ok(update.map(|(_, meta)| meta)),
+        Ok(update) => Ok(update.map(|available| available.meta)),
         Err(_) => Ok(None),
     }
 }
 
 #[tauri::command]
-pub(crate) async fn predownload_desktop_update(app: AppHandle) -> Result<DesktopUpdateReady, String> {
-    let (update, meta) = fetch_update(&app).await?.ok_or_else(|| "No desktop update is available".to_string())?;
-    let bytes = update.download(|_, _| {}, || {}).await.map_err(|error| format!("Unable to download update: {error}"))?;
-    let ready = DesktopUpdateReady { version: meta.version.clone(), notes: meta.notes.clone(), pub_date: meta.pub_date.clone(), min_server_version: meta.min_server_version.clone(), ready: true };
-    let pending = app.try_state::<PendingDesktopUpdate>().ok_or_else(|| "Pending update state is unavailable".to_string())?;
-    *pending.lock().map_err(|_| "Pending update state is unavailable".to_string())? = Some(StagedUpdate { update, bytes, meta });
+pub(crate) async fn predownload_desktop_update(
+    app: AppHandle,
+) -> Result<DesktopUpdateReady, String> {
+    let pending = app
+        .try_state::<PendingDesktopUpdate>()
+        .ok_or_else(|| "Pending update state is unavailable".to_string())?;
+    let mut pending = pending.lock().await;
+    let available = fetch_update(&app)
+        .await?
+        .ok_or_else(|| "No desktop update is available".to_string())?;
+    if let Some(staged) = pending
+        .as_ref()
+        .filter(|staged| staged.available.meta.version == available.meta.version)
+    {
+        return Ok(staged.available.meta.ready());
+    }
+    let bytes = available
+        .update
+        .download(
+            |chunk, total| {
+                let mut progress = available
+                    .progress
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                progress.downloaded += chunk as u64;
+                progress.total = total;
+                progress.emit(&app, UpdatePhase::Downloading);
+            },
+            || {},
+        )
+        .await
+        .map_err(|error| format!("Unable to download update: {error}"))?;
+    let ready = available.meta.ready();
+    *pending = Some(StagedUpdate { available, bytes });
     Ok(ready)
 }
 
 #[tauri::command]
-pub(crate) fn install_predownloaded_update(app: AppHandle) -> Result<(), String> {
-    let pending = app.try_state::<PendingDesktopUpdate>().ok_or_else(|| "Pending update state is unavailable".to_string())?;
-    let staged = pending.lock().map_err(|_| "Pending update state is unavailable".to_string())?.take().ok_or_else(|| "No predownloaded update is ready".to_string())?;
-    let StagedUpdate { update, bytes, meta: _meta } = staged;
-    update.install(bytes).map_err(|error| format!("Unable to install update: {error}"))?;
+pub(crate) async fn install_predownloaded_update(app: AppHandle) -> Result<(), String> {
+    let pending = app
+        .try_state::<PendingDesktopUpdate>()
+        .ok_or_else(|| "Pending update state is unavailable".to_string())?;
+    let mut pending = pending.lock().await;
+    let staged = pending
+        .as_ref()
+        .ok_or_else(|| "No predownloaded update is ready".to_string())?;
+    let AvailableUpdate {
+        update, progress, ..
+    } = &staged.available;
+    emit_update_progress(&app, progress, UpdatePhase::Installing);
+    update
+        .install(&staged.bytes)
+        .map_err(|error| format!("Unable to install update: {error}"))?;
+    emit_update_progress(&app, progress, UpdatePhase::Restarting);
+    *pending = None;
+    drop(pending);
     app.restart();
 }
 
@@ -155,6 +350,42 @@ pub(crate) async fn open_trusted_release_url(url: String) -> Result<(), String> 
     {
         let _ = target;
         Err("The desktop release opener is only available on Windows".to_string())
+    }
+}
+
+#[cfg(test)]
+mod download_progress_tests {
+    use super::DownloadProgress;
+
+    #[test]
+    fn computes_and_clamps_download_percent_without_overflow() {
+        for (downloaded, total, expected) in [
+            (0, 100, 0),
+            (1, 3, 33),
+            (100, 100, 100),
+            (110, 100, 100),
+            (u64::MAX - 1, u64::MAX, 99),
+            (u64::MAX, u64::MAX, 100),
+        ] {
+            let progress = DownloadProgress {
+                downloaded,
+                total: Some(total),
+                ..Default::default()
+            };
+            assert_eq!(progress.percent(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn leaves_percent_unknown_without_a_positive_total() {
+        for total in [None, Some(0)] {
+            let progress = DownloadProgress {
+                downloaded: 10,
+                total,
+                ..Default::default()
+            };
+            assert_eq!(progress.percent(), None);
+        }
     }
 }
 

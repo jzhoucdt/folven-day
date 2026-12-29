@@ -84,10 +84,16 @@ class UploadPresignResponse(ApiResponseModel):
 
 class AttachmentUploadResponse(ApiResponseModel):
     id: str
+    user_id: str
+    task_id: str | None = None
     filename: str
     mime_type: str
     size_bytes: int
     sha256: str
+    version: int
+    created_at: str
+    updated_at: str
+    deleted_at: str | None = None
 
 
 class AvatarUploadResponse(ApiResponseModel):
@@ -440,13 +446,19 @@ async def _save_upload(
     )
 
 
-def _attachment_json(attachment: Attachment) -> dict:
+def _attachment_json(attachment: Attachment) -> dict[str, Any]:
     return {
         "id": str(attachment.id),
+        "user_id": str(attachment.user_id),
+        "task_id": str(attachment.task_id) if attachment.task_id is not None else None,
         "filename": attachment.filename,
         "mime_type": attachment.mime_type,
         "size_bytes": attachment.size_bytes,
         "sha256": attachment.sha256,
+        "version": attachment.version,
+        "created_at": attachment.created_at.isoformat(),
+        "updated_at": attachment.updated_at.isoformat(),
+        "deleted_at": attachment.deleted_at.isoformat() if attachment.deleted_at is not None else None,
     }
 
 

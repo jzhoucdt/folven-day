@@ -1,6 +1,5 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { t } from '../../i18n';
 import { ApiClient, ApiError } from '../../lib/apiClient';
 import { formatUserError } from '../../lib/formatUserError';
 import { DailyOSDB } from '../../storage/db';
@@ -109,7 +108,7 @@ describe('startTaskAttachmentUploads', () => {
           if (index >= 0) rows.splice(index, 1);
         }),
       },
-      attachments: { get: async (id: string) => attachments.get(id) },
+      attachments: { get: async (id: string) => attachments.get(id), put: async (attachment: { id: string }) => { attachments.set(attachment.id, attachment); } },
       tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
     } as unknown as DailyOSDB;
     const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
@@ -123,7 +122,7 @@ describe('startTaskAttachmentUploads', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.id).toBe('upload-big');
     expect(rows[0]?.error).toBe(formatUserError(413, { detail: 'File exceeds the upload size limit' }));
-    expect(pullDelta).toHaveBeenCalledTimes(1);
+    expect(pullDelta).not.toHaveBeenCalled();
 
     // Auto-polling skips the failed entry without retrying.
     const callsAfterInitialPass = request.mock.calls.length;
@@ -135,7 +134,7 @@ describe('startTaskAttachmentUploads', () => {
     await retryTaskAttachmentUpload(db, 'upload-big');
     await vi.advanceTimersByTimeAsync(10);
     expect(rows).toHaveLength(0);
-    expect(pullDelta).toHaveBeenCalledTimes(2);
+    expect(pullDelta).not.toHaveBeenCalled();
     stop();
   });
 
@@ -164,7 +163,7 @@ describe('startTaskAttachmentUploads', () => {
           if (index >= 0) rows.splice(index, 1);
         }),
       },
-      attachments: { get: async (id: string) => attachments.get(id) },
+      attachments: { get: async (id: string) => attachments.get(id), put: async (attachment: { id: string }) => { attachments.set(attachment.id, attachment); } },
       tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
     } as unknown as DailyOSDB;
     const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
@@ -232,7 +231,7 @@ describe('startTaskAttachmentUploads', () => {
         delete: remove,
       },
       tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
-      attachments: { get: async (id: string) => syncedAttachments.get(id) },
+      attachments: { get: async (id: string) => syncedAttachments.get(id), put: async (attachment: Attachment) => { syncedAttachments.set(attachment.id, attachment); } },
     } as unknown as DailyOSDB;
     const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
     const sync = { pullDelta, refreshSnapshot } as unknown as SyncEngine;
@@ -240,7 +239,7 @@ describe('startTaskAttachmentUploads', () => {
     const stop = startTaskAttachmentUploads(db, api, sync, 'user-1');
     await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(5));
 
-    expect(pullDelta).toHaveBeenCalledTimes(1);
+    expect(pullDelta).not.toHaveBeenCalled();
     expect(refreshSnapshot).not.toHaveBeenCalled();
     expect(remove.mock.calls.map(([id]) => id)).toEqual(['upload-1', 'upload-2', 'upload-3', 'upload-4', 'upload-5']);
     stop();
@@ -285,7 +284,7 @@ describe('startTaskAttachmentUploads', () => {
         delete: remove,
       },
       tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
-      attachments: { get: async (id: string) => (syncedIds.has(id) ? { id } : undefined) },
+      attachments: { get: async (id: string) => (syncedIds.has(id) ? { id } : undefined), put: async (attachment: { id: string }) => { syncedIds.add(attachment.id); } },
     } as unknown as DailyOSDB;
     const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
     const sync = { pullDelta, refreshSnapshot } as unknown as SyncEngine;
@@ -294,7 +293,7 @@ describe('startTaskAttachmentUploads', () => {
     await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
 
     expect(request.mock.calls.filter(([path]) => path === '/files/upload')).toHaveLength(1);
-    expect(pullDelta).toHaveBeenCalledTimes(1);
+    expect(pullDelta).not.toHaveBeenCalled();
     expect(refreshSnapshot).not.toHaveBeenCalled();
     expect(remove.mock.calls.map(([id]) => id)).toEqual(['upload-prev', 'upload-new']);
     stop();
@@ -340,7 +339,7 @@ describe('startTaskAttachmentUploads', () => {
         delete: remove,
       },
       tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
-      attachments: { get: async (id: string) => (syncedIds.has(id) ? { id } : undefined) },
+      attachments: { get: async (id: string) => (syncedIds.has(id) ? { id } : undefined), put: async (attachment: { id: string }) => { syncedIds.add(attachment.id); } },
     } as unknown as DailyOSDB;
     const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
     const sync = { pullDelta, refreshSnapshot, reportHttpRestriction } as unknown as SyncEngine;
@@ -350,7 +349,7 @@ describe('startTaskAttachmentUploads', () => {
     await vi.advanceTimersByTimeAsync(60_000);
 
     expect(uploadAttempt).toBe(3);
-    expect(pullDelta).toHaveBeenCalledTimes(1);
+    expect(pullDelta).not.toHaveBeenCalled();
     expect(refreshSnapshot).not.toHaveBeenCalled();
     expect(remove.mock.calls.map(([id]) => id)).toEqual(['upload-1', 'upload-2']);
     expect(update).toHaveBeenCalledWith('upload-3', { error: formatUserError(status, { detail: 'Rejected on file 3.' }) });
@@ -380,17 +379,18 @@ describe('startTaskAttachmentUploads', () => {
         delete: remove,
       },
       tasks: { get: async () => ({ id: 'task-1', userId: 'user-1', deletedAt: null, version: 1 }) },
-      attachments: { get: async (id: string) => (id === 'att-1' ? { id: 'att-1' } : undefined) },
+      attachments: { get: async (id: string) => (id === 'att-1' ? { id: 'att-1' } : undefined), put: async () => undefined },
     } as unknown as DailyOSDB;
     const api = { getAccessToken: () => 'token', getWorkspaceKey: () => 'workspace', request } as unknown as ApiClient;
     const sync = { pullDelta, refreshSnapshot } as unknown as SyncEngine;
 
     const stop = startTaskAttachmentUploads(db, api, sync, 'user-1');
-    await vi.waitFor(() => expect(update).toHaveBeenCalledWith('upload-2', { error: t('tasks.attachmentSyncFailed') }));
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
 
-    expect(pullDelta).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(pullDelta).not.toHaveBeenCalled();
     expect(refreshSnapshot).not.toHaveBeenCalled();
-    expect(remove.mock.calls.map(([id]) => id)).toEqual(['upload-1']);
+    expect(remove.mock.calls.map(([id]) => id)).toEqual(['upload-1', 'upload-2']);
     stop();
   });
 
@@ -489,7 +489,7 @@ describe('startTaskAttachmentUploads', () => {
       });
       expect(await db.attachments.count()).toBe(5);
       expect(await db.tasks.get('task-1')).toMatchObject({ id: 'task-1', title: 'Existing task' });
-      expect(urls.filter((url) => url.includes('/api/v1/sync/pull'))).toHaveLength(1);
+      expect(urls.filter((url) => url.includes('/api/v1/sync/pull'))).toHaveLength(0);
       expect(urls.filter((url) => url.includes('/api/v1/sync/snapshot'))).toHaveLength(0);
       expect(backupSpy).not.toHaveBeenCalled();
       expect(tasksBulkDeleteSpy).not.toHaveBeenCalled();
@@ -611,8 +611,8 @@ describe('startTaskAttachmentUploads', () => {
         expect(await db.taskAttachmentUploads.toArray()).toEqual([]);
       });
       expect(await db.attachments.get('att-410')).toMatchObject({ id: 'att-410', filename: 'stale.txt' });
-      expect(urls.filter((url) => url.includes('/api/v1/sync/pull'))).toHaveLength(1);
-      expect(urls.filter((url) => url.includes('/api/v1/sync/snapshot'))).toHaveLength(1);
+      expect(urls.filter((url) => url.includes('/api/v1/sync/pull'))).toHaveLength(0);
+      expect(urls.filter((url) => url.includes('/api/v1/sync/snapshot'))).toHaveLength(0);
     } finally {
       stop();
       sync.stop();
