@@ -6,7 +6,11 @@ import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 
 class NotificationActionReceiver : BroadcastReceiver() {
@@ -38,7 +42,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 if (task?.optBoolean("completed") == true) return
                 task?.put("completed", true)
                 val version = task?.optInt("version") ?: intent.getIntExtra("version", 0)
-                val now = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", java.util.Locale.US).format(java.util.Date())
+                val now = formatUtcIsoTimestamp()
                 val mutation = JSONObject().put("client_mutation_id", UUID.randomUUID().toString())
                     .put("entity_type", "task").put("entity_id", taskId).put("op", "upsert")
                     .put("base_version", if (version > 0) version else JSONObject.NULL)
@@ -59,3 +63,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
         internal const val DISMISS = "dismiss"
     }
 }
+
+internal fun formatUtcIsoTimestamp(timestampMs: Long = System.currentTimeMillis()): String =
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }.format(Date(timestampMs))

@@ -1,13 +1,15 @@
 import { t, useI18nStore } from './i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isDemoMode } from './demo/demoMode';
+import { downloadBlob } from './lib/downloadBlob';
 import { apiClient, describeError, getDb, getSyncEngine, useEntities, useTaskEntities, useUserId } from './runtime';
 import { currentDate, logTaskStatusActivity, nextSortOrder, tagLabel, taskDraft } from './features/tasks/taskData';
+import { removeTaskAttachmentUpload, retryTaskAttachmentUpload, triggerTaskAttachmentUploads } from './features/tasks/taskFiles';
 import { emptyTaskRange, rescheduleTaskDay, timingPatch } from './features/tasks/taskTiming';
 import { createHabitViewIndex, createTaskViewIndex, dayKey, habitCheckin, habitView, priorities, recentDays, toTaskView } from './utils/viewData';
 import { encodeSchedule, type HabitSchedule } from './features/habits/habitSchedule';
 import type { DateTimeRangeValue } from './components/DateTimeRangeSheet';
 import type { ProjectPlacement } from './components/ProjectFormDialog';
-import { notifyTaskAttachmentUploads } from './features/tasks/taskFiles';
 import type { Habit, Task } from './types';
 import type { SyncEntities, SyncEntityType, Task as TaskRecord } from './types/domain';
 
@@ -47,6 +49,14 @@ export function useWorkspaceData(now: Date) {
   }
   function deleteEntity<T extends SyncEntityType>(entityType: T, entityId: string) {
     return sync.enqueueMutation({ entityType, entityId, op: 'delete' });
+  }
+  function restoreEntity<T extends SyncEntityType>(entityType: T, entityId: string, patch: Partial<SyncEntities[T]> = {}) {
+    return sync.enqueueMutation({
+      entityType,
+      entityId,
+      op: 'upsert',
+      payload: { ...patch, userId, restore: true } as Partial<SyncEntities[T]> & { restore?: true },
+    });
   }
   const { entities: taskEntities, ready: tasksReady } = useTaskEntities();
   const projectEntities = useEntities('project');
@@ -203,6 +213,20 @@ export function useWorkspaceData(now: Date) {
     }
   }
 
+  async function deleteSubtask(taskId: string, subtaskId: string): Promise<(() => Promise<void>) | null> {
+    const target = await database.subtasks.get(subtaskId);
+    if (!target || target.taskId !== taskId || target.userId !== userId || target.deletedAt) return null;
+    await deleteEntity('subtask', subtaskId);
+    return async () => {
+      await restoreEntity('subtask', subtaskId, {
+        taskId: target.taskId,
+        title: target.title,
+        isCompleted: target.isCompleted,
+        sortOrder: target.sortOrder,
+      });
+    };
+  }
+
   async function rescheduleTasks(ids: string[]) {
     const today = currentDate();
     const changes: { original: TaskRecord; patch: Partial<TaskRecord> }[] = [];
@@ -231,22 +255,44 @@ export function useWorkspaceData(now: Date) {
   }
 
   async function uploadAttachments(taskId: string, files: File[]) {
-    await database.taskAttachmentUploads.bulkPut(files.map((file) => ({
-      id: crypto.randomUUID(), userId, taskId, file, filename: file.name, createdAt: new Date().toISOString(),
-    })));
-    notifyTaskAttachmentUploads();
+    try {
+      await database.taskAttachmentUploads.bulkPut(files.map((file) => ({
+        id: crypto.randomUUID(), userId, taskId, file, filename: file.name, createdAt: new Date().toISOString(),
+      })));
+    } catch (error) {
+      const innerName = error && typeof error === 'object' && 'inner' in error
+        ? (error.inner as { name?: unknown } | undefined)?.name
+        : undefined;
+      const isQuotaError =
+        (error instanceof Error && (error.name === 'QuotaExceededError' || /quota/i.test(error.message))) ||
+        innerName === 'QuotaExceededError';
+      if (isQuotaError) {
+        throw new Error(t('tasks.attachmentQuotaExceeded'));
+      }
+      throw error;
+    }
+    if (files.length && workspace && (isDemoMode() || navigator.onLine)) {
+      triggerTaskAttachmentUploads();
+      const task = await database.tasks.get(taskId);
+      if (task && task.userId === userId && !task.deletedAt && !task.version) {
+        sync.syncNow();
+      }
+    }
+  }
+
+  async function retryAttachmentUpload(uploadId: string) {
+    await retryTaskAttachmentUpload(database, uploadId);
+  }
+
+  async function removeAttachmentUpload(uploadId: string) {
+    await removeTaskAttachmentUpload(database, uploadId);
   }
 
   async function openAttachment(_taskId: string, attachmentId: string) {
     const attachment = attachments.find(({ id }) => id === attachmentId);
     if (!attachment || workspace !== apiClient.getWorkspaceKey()) return;
     const blob = await apiClient.requestBlob(`/files/${encodeURIComponent(attachment.id)}`);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = attachment.filename;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    await downloadBlob(blob, attachment.filename, attachment.mimeType || blob.type || undefined);
   }
 
   async function upsertTag(name: string, colorHex: string | null, tagId?: string) {
@@ -374,6 +420,6 @@ export function useWorkspaceData(now: Date) {
 
   return {
     records, projects, tags, tasks, tasksReady, customLists, tagColors, filters, habits, allHabits, habitDays, checkins, notice, setNotice, report,
-    addTask, upsertTag, deleteTag, upsertProject, deleteProject, reorderProjects, toggleTask, abandonTask, reopenTask, updateTask, rescheduleTasks, uploadAttachments, openAttachment, toggleHabit, addHabit, toggleHabitDate, saveHabit, setHabitArchived, removeHabit,
+    addTask, upsertTag, deleteTag, upsertProject, deleteProject, reorderProjects, toggleTask, abandonTask, reopenTask, updateTask, deleteSubtask, rescheduleTasks, uploadAttachments, retryAttachmentUpload, removeAttachmentUpload, openAttachment, toggleHabit, addHabit, toggleHabitDate, saveHabit, setHabitArchived, removeHabit,
   };
 }

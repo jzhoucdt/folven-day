@@ -763,6 +763,92 @@ describe('SyncEngine', () => {
       remoteChange: protectedV6,
     });
   });
+
+  it('restores a soft-deleted entity locally and pushes restore: true after an in-flight delete', async () => {
+    await db.tags.put(tagRecord('tag-restore'));
+    api.setTokens({ accessToken: 'token', refreshToken: 'refresh' });
+
+    const deleteId = await engine.enqueueMutation({
+      entityType: 'tag',
+      entityId: 'tag-restore',
+      op: 'delete',
+    });
+    expect((await db.tags.get('tag-restore'))?.deletedAt).toBeTruthy();
+
+    const restoreId = await engine.enqueueMutation({
+      entityType: 'tag',
+      entityId: 'tag-restore',
+      op: 'upsert',
+      payload: { ...tagFields, restore: true },
+    });
+
+    const localAfterRestore = await db.tags.get('tag-restore');
+    expect(localAfterRestore?.deletedAt).toBeNull();
+    expect('restore' in (localAfterRestore ?? {})).toBe(false);
+
+    const pushedBodies: Array<{ mutations: Array<Record<string, unknown>> }> = [];
+    fetcher.mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { mutations: Array<Record<string, unknown>> };
+      pushedBodies.push(body);
+      const mutation = body.mutations[0]!;
+      if (mutation.client_mutation_id === deleteId) {
+        return Response.json({
+          results: [{
+            client_mutation_id: deleteId,
+            status: 'applied',
+            version: 4,
+            change: {
+              entity_type: 'tag',
+              entity_id: 'tag-restore',
+              op: 'delete',
+              version: 4,
+              deleted_at: '2026-12-01T10:00:00Z',
+            },
+          }],
+        });
+      }
+      return Response.json({
+        results: [{
+          client_mutation_id: restoreId,
+          status: 'applied',
+          version: 5,
+          entity: {
+            id: 'tag-restore',
+            user_id: 'user-1',
+            name: 'Planning',
+            color_hex: '#2DBE60',
+            opacity: 0.4,
+            sort_order: 0,
+            version: 5,
+            created_at: '2026-11-29T12:00:00Z',
+            updated_at: '2026-12-01T10:00:05Z',
+            deleted_at: null,
+          },
+        }],
+      });
+    });
+
+    await engine.pushOutbox();
+
+    expect(pushedBodies).toHaveLength(2);
+    expect(pushedBodies[0]?.mutations[0]).toMatchObject({
+      client_mutation_id: deleteId,
+      op: 'delete',
+      base_version: 3,
+    });
+    expect(pushedBodies[1]?.mutations[0]).toMatchObject({
+      client_mutation_id: restoreId,
+      op: 'upsert',
+      base_version: 4,
+      payload: expect.objectContaining({ restore: true }),
+    });
+    expect(await db.tags.get('tag-restore')).toMatchObject({
+      id: 'tag-restore',
+      version: 5,
+      deletedAt: null,
+    });
+    expect(await db.outbox.toArray()).toHaveLength(0);
+  });
 });
 
 describe('ApiClient refresh lock', () => {

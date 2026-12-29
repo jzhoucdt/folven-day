@@ -219,4 +219,105 @@ describe('FocusCompletionModal', () => {
 
     expect(onStartBreak).toHaveBeenCalledWith(5);
   });
+
+  it('should clamp dialog height with vertical scrolling and preserve ARIA dialog attributes', async () => {
+    await act(async () => {
+      root.render(
+        <FocusCompletionModal
+          title="Test Task"
+          duration="25 分钟"
+          onStartBreak={onStartBreak}
+          onSkipBreak={onSkipBreak}
+        />
+      );
+    });
+
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]');
+    expect(dialog).toBeTruthy();
+    expect(dialog?.getAttribute('aria-modal')).toBe('true');
+    expect(dialog?.className).toContain('max-h-[calc(100dvh-2rem)]');
+    expect(dialog?.className).toContain('overflow-y-auto');
+  });
+
+  it('should call onSkipBreak when pressing Escape and clean up listener on unmount', async () => {
+    await act(async () => {
+      root.render(
+        <FocusCompletionModal
+          title="Test Task"
+          duration="25 分钟"
+          onStartBreak={onStartBreak}
+          onSkipBreak={onSkipBreak}
+        />
+      );
+    });
+
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(onSkipBreak).toHaveBeenCalledTimes(1);
+
+    await act(async () => root.unmount());
+
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(onSkipBreak).toHaveBeenCalledTimes(1);
+  });
+
+  it('should call onSkipBreak when clicking the backdrop overlay but not when clicking inside the dialog', async () => {
+    await act(async () => {
+      root.render(
+        <FocusCompletionModal
+          title="Test Task"
+          duration="25 分钟"
+          onStartBreak={onStartBreak}
+          onSkipBreak={onSkipBreak}
+        />
+      );
+    });
+
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]');
+    const overlay = dialog?.parentElement;
+    expect(dialog).toBeTruthy();
+    expect(overlay).toBeTruthy();
+
+    // Clicking inside the dialog panel should not dismiss
+    await act(async () => {
+      dialog?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      dialog?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onSkipBreak).not.toHaveBeenCalled();
+
+    // PointerDown + click directly on the backdrop overlay should dismiss
+    await act(async () => {
+      overlay?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      overlay?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onSkipBreak).toHaveBeenCalledTimes(1);
+  });
+
+  it('should render an accessible close button with an X icon that calls onSkipBreak', async () => {
+    useI18nStore.getState().setLanguage('en-US');
+
+    await act(async () => {
+      root.render(
+        <FocusCompletionModal
+          title="Test Task"
+          duration="25 min"
+          onStartBreak={onStartBreak}
+          onSkipBreak={onSkipBreak}
+        />
+      );
+    });
+
+    const closeButton = container.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+    expect(closeButton).toBeTruthy();
+    expect(closeButton?.querySelector('svg')).toBeTruthy();
+
+    await act(async () => {
+      closeButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(onSkipBreak).toHaveBeenCalledTimes(1);
+  });
 });
