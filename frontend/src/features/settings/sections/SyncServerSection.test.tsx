@@ -1,18 +1,54 @@
+import 'fake-indexeddb/auto';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-  mode: 'cloud' as 'cloud' | 'self-hosted' | 'local',
-  configured: 'https://cloud.example.test',
-  setBaseUrl: vi.fn((value: string) => { mocks.configured = value || 'https://cloud.example.test'; }),
-  onSignIn: vi.fn(),
-  notify: vi.fn(),
-  counts: { outboxCount: 2, attachmentUploadCount: 1 },
-  disconnect: vi.fn((value: string) => { mocks.configured = value || 'https://cloud.example.test'; mocks.mode = 'local'; }),
-  stop: vi.fn(),
-  syncNow: vi.fn(),
-  pushOutbox: vi.fn(async () => undefined),
-}));
+const mocks = vi.hoisted(() => {
+  const healthListeners = new Set<() => void>();
+  let health = {
+    socketConnected: true,
+    socketState: 'connected' as 'disconnected' | 'connecting' | 'connected' | 'reconnecting',
+    syncing: false,
+    lastSyncedAt: '2026-12-28T07:00:00.000Z' as string | null,
+    retryAt: null as number | null,
+    retryCount: 0,
+    lastError: null as string | null,
+    lastErrorAt: null as string | null,
+  };
+  return {
+    mode: 'cloud' as 'cloud' | 'self-hosted' | 'local',
+    configured: 'https://cloud.example.test',
+    setBaseUrl: vi.fn((value: string) => { mocks.configured = value || 'https://cloud.example.test'; }),
+    onSignIn: vi.fn(),
+    notify: vi.fn(),
+    counts: { outboxCount: 2, attachmentUploadCount: 1 },
+    outboxEntries: [] as { status: 'pending' | 'conflict' | 'failed' }[],
+    disconnect: vi.fn((value: string) => { mocks.configured = value || 'https://cloud.example.test'; mocks.mode = 'local'; }),
+    stop: vi.fn(),
+    syncNow: vi.fn(),
+    pushOutbox: vi.fn(async () => undefined),
+    getSyncHealth: () => health,
+    setSyncHealth: (patch: Partial<typeof health>) => {
+      health = { ...health, ...patch };
+      for (const listener of healthListeners) listener();
+    },
+    resetSyncHealth: () => {
+      health = {
+        socketConnected: true,
+        socketState: 'connected',
+        syncing: false,
+        lastSyncedAt: '2026-12-28T07:00:00.000Z',
+        retryAt: null,
+        retryCount: 0,
+        lastError: null,
+        lastErrorAt: null,
+      };
+    },
+    subscribeSyncHealth: (listener: () => void) => {
+      healthListeners.add(listener);
+      return () => { healthListeners.delete(listener); };
+    },
+  };
+});
 
 vi.mock('../../../runtime', () => ({
   apiClient: {
@@ -24,9 +60,23 @@ vi.mock('../../../runtime', () => ({
     resolveUrl: (path: string) => new URL(path, mocks.configured),
     getUserId: () => 'account-a',
   },
-  getSyncEngine: () => ({ stop: mocks.stop, syncNow: mocks.syncNow, pushOutbox: mocks.pushOutbox, pullDelta: vi.fn() }),
+  getDb: () => ({
+    outbox: { toArray: async () => mocks.outboxEntries },
+  }),
+  getSyncEngine: () => ({
+    stop: mocks.stop,
+    syncNow: mocks.syncNow,
+    pushOutbox: mocks.pushOutbox,
+    pullDelta: vi.fn(),
+    getSyncHealth: mocks.getSyncHealth,
+    subscribeSyncHealth: mocks.subscribeSyncHealth,
+  }),
 }));
-vi.mock('../../../i18n', () => ({ useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key }) }));
+vi.mock('../../../i18n', () => ({
+  t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key,
+  formatDate: (date: Date) => date.toISOString(),
+  useI18n: () => ({ t: (key: string, params?: Record<string, unknown>) => params ? `${key}:${JSON.stringify(params)}` : key }),
+}));
 vi.mock('../../../sessionLifecycle', () => ({
   disconnectForServerSwitch: mocks.disconnect,
   getPendingSyncCounts: vi.fn(async () => mocks.counts),
@@ -56,6 +106,8 @@ describe('SyncServerSection cross-server switch', () => {
     mocks.notify.mockClear();
     mocks.pushOutbox.mockReset().mockResolvedValue(undefined);
     mocks.counts = { outboxCount: 2, attachmentUploadCount: 1 };
+    mocks.outboxEntries = [];
+    mocks.resetSyncHealth();
   });
 
   it('opens the centered confirmation with pending counts and continues to self-hosted sign-in', async () => {
@@ -151,5 +203,29 @@ describe('SyncServerSection cross-server switch', () => {
     fireEvent.click(dialog);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(mocks.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('displays live connection state, pending count, last sync time, and latest sync error for cloud and self-hosted modes', async () => {
+    mocks.mode = 'self-hosted';
+    mocks.configured = 'https://self.example.test';
+    mocks.outboxEntries = [{ status: 'pending' }, { status: 'pending' }, { status: 'conflict' }];
+    mocks.setSyncHealth({
+      socketConnected: false,
+      socketState: 'reconnecting',
+      lastSyncedAt: '2026-12-28T07:00:00.000Z',
+      lastError: 'Server returned 503',
+      lastErrorAt: '2026-12-28T07:05:00.000Z',
+    });
+
+    renderSection();
+    const card = document.getElementById('sync-server-connected')!;
+    expect(card.textContent).toContain('settings.sync.connection');
+    expect(card.textContent).toContain('settings.sync.connectionReconnecting');
+    expect(card.textContent).toContain('settings.sync.lastSynced');
+    expect(card.textContent).toContain('settings.sync.lastError');
+    expect(screen.getByRole('alert').textContent).toBe('Server returned 503');
+    await waitFor(() => {
+      expect(card.textContent).toContain('settings.sync.pendingWithConflicts:{"pending":2,"conflicts":1}');
+    });
   });
 });

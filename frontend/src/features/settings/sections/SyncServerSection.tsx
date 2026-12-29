@@ -1,17 +1,32 @@
+import { liveQuery } from 'dexie';
 import { Check, Cloud, Laptop, Server } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { useBackdropDismiss } from '../../../lib/useBackdropDismiss';
-import { apiClient, getSyncEngine } from '../../../runtime';
+import { apiClient, getDb, getSyncEngine, type SyncHealth } from '../../../runtime';
 import { disconnectForServerSwitch, getPendingSyncCounts } from '../../../sessionLifecycle';
 import { exportWorkspaceBackup, importLocalWorkspaceBackup, importWorkspaceBackupForAccount, type BackupFormat } from '../../../storage/workspaceBackup';
 import type { AuthUser } from '../admin/useCurrentUser';
-import { messageFor, type SettingsResult } from '../common';
+import { dateLabel, messageFor, type SettingsResult } from '../common';
 import { SettingsCard } from '../components/SettingsCard';
 import { SafeOfflineModal } from '../components/SafeOfflineModal';
+import { SyncConflictsPanel } from './SyncConflictsPanel';
 import { caption, field, heading, input, primaryButton, quietButton } from '../styles';
 import './sync-server.css';
+
+const FALLBACK_SYNC_HEALTH: SyncHealth = {
+  socketConnected: false,
+  socketState: 'disconnected',
+  syncing: false,
+  lastSyncedAt: null,
+  retryAt: null,
+  retryCount: 0,
+  lastError: null,
+  lastErrorAt: null,
+};
+const noopSubscribe = () => () => undefined;
+const getFallbackSyncHealth = () => FALLBACK_SYNC_HEALTH;
 
 const modes = [
   { id: 'local', label: 'settings.sync.local', description: 'settings.sync.localDescription', Icon: Laptop },
@@ -35,7 +50,57 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
   const [confirmOffline, setConfirmOffline] = useState(false);
   const [switchTarget, setSwitchTarget] = useState<string | null>(null);
   const [pendingCounts, setPendingCounts] = useState<{ outboxCount: number; attachmentUploadCount: number } | null>(null);
+  const [outboxCounts, setOutboxCounts] = useState({ pending: 0, conflicts: 0 });
+  const [online, setOnline] = useState(() => navigator.onLine);
   const picker = useRef<HTMLInputElement>(null);
+  const engine = getSyncEngine();
+  const hasHealthStore = typeof engine?.subscribeSyncHealth === 'function' && typeof engine?.getSyncHealth === 'function';
+  const syncHealth = useSyncExternalStore(
+    hasHealthStore ? engine.subscribeSyncHealth : noopSubscribe,
+    hasHealthStore ? engine.getSyncHealth : getFallbackSyncHealth,
+    getFallbackSyncHealth,
+  );
+
+  useEffect(() => {
+    const updateOnline = () => setOnline(navigator.onLine);
+    window.addEventListener('online', updateOnline);
+    window.addEventListener('offline', updateOnline);
+    return () => {
+      window.removeEventListener('online', updateOnline);
+      window.removeEventListener('offline', updateOnline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (local) return;
+    let database: ReturnType<typeof getDb> | undefined;
+    try {
+      if (typeof getDb !== 'function') return;
+      database = getDb();
+    } catch {
+      return;
+    }
+    if (!database?.outbox || typeof database.outbox.toArray !== 'function') return;
+    const subscription = liveQuery(() => database.outbox.toArray()).subscribe({
+      next: (entries) => setOutboxCounts({
+        pending: entries.filter((entry) => entry.status === 'pending').length,
+        conflicts: entries.filter((entry) => entry.status === 'conflict' || entry.status === 'failed').length,
+      }),
+    });
+    return () => subscription.unsubscribe();
+  }, [local, accountUserId]);
+
+  const connectionLabel = !online
+    ? t('settings.sync.connectionOffline')
+    : syncHealth.socketState === 'connected'
+      ? t('settings.sync.connectionLive')
+      : syncHealth.socketState === 'reconnecting' || syncHealth.socketState === 'connecting'
+        ? t('settings.sync.connectionReconnecting')
+        : t('settings.sync.connectionPaused');
+  const pendingLabel = outboxCounts.conflicts > 0
+    ? t('settings.sync.pendingWithConflicts', { pending: outboxCounts.pending, conflicts: outboxCounts.conflicts })
+    : t('settings.sync.pendingCountValue', { count: outboxCounts.pending });
+  const focusConflicts = window.location.hash === '#/settings/sync/conflicts';
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -142,16 +207,21 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
         <button type="submit" className={quietButton}>{t('settings.sync.saveAndSignIn')}</button>
       </form>
     </SettingsCard>}
+    {!local && <SyncConflictsPanel notify={notify} focusOnMount={focusConflicts} />}
     {!local && <SettingsCard id="sync-server-connected">
       <dl className="sync-server-details">
         {native && <><dt>{t('settings.sync.server')}</dt><dd>{apiClient.resolveUrl('').href}</dd></>}
         <dt>{t('settings.sync.account')}</dt><dd>{user?.email || user?.username || user?.nickname || user?.phone || apiClient.getUserId()}</dd>
+        <dt>{t('settings.sync.connection')}</dt><dd>{connectionLabel}</dd>
+        <dt>{t('settings.sync.pendingCount')}</dt><dd>{pendingLabel}</dd>
+        <dt>{t('settings.sync.lastSynced')}</dt><dd>{dateLabel(syncHealth.lastSyncedAt)}</dd>
+        {syncHealth.lastError && <><dt>{t('settings.sync.lastError')}</dt><dd role="alert" className="sync-server-error">{syncHealth.lastError}</dd></>}
       </dl>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={quietButton} disabled={busy} onClick={() => void run(async () => {
-          const engine = getSyncEngine();
-          await engine.pushOutbox();
-          await engine.pullDelta();
+        <button type="button" className={quietButton} disabled={busy || syncHealth.syncing} onClick={() => void run(async () => {
+          const currentEngine = getSyncEngine();
+          await currentEngine.pushOutbox();
+          await currentEngine.pullDelta();
           notify(t('settings.sync.syncDone'));
         })}>{t('settings.sync.syncNow')}</button>
         {native && mode === 'self-hosted' && <button type="button" className={quietButton} disabled={busy}
@@ -174,7 +244,7 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
         }} />
       </div>
     </SettingsCard>
-    {error && <p role="alert" className="text-xs text-[color:var(--priority-high)]">{error}</p>}
+    {error && error !== syncHealth.lastError && <p role="alert" className="text-xs text-[color:var(--priority-high)]">{error}</p>}
   </>;
 }
 
