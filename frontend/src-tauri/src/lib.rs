@@ -343,10 +343,23 @@ fn show_task_reminder(
         .map_err(|error| error.to_string())
 }
 
+fn select_reminder_monitor<T>(
+    primary: impl FnOnce() -> Option<T>,
+    main_current: impl FnOnce() -> Option<T>,
+    first_available: impl FnOnce() -> Option<T>,
+) -> Option<T> {
+    primary().or_else(main_current).or_else(first_available)
+}
+
 fn reminder_monitor<R: Runtime>(app: &AppHandle<R>) -> Option<Monitor> {
-    app.get_webview_window(MAIN_LABEL)
-        .and_then(|window| window.current_monitor().ok().flatten())
-        .or_else(|| app.primary_monitor().ok().flatten())
+    select_reminder_monitor(
+        || app.primary_monitor().ok().flatten(),
+        || {
+            app.get_webview_window(MAIN_LABEL)
+                .and_then(|window| window.current_monitor().ok().flatten())
+        },
+        || app.available_monitors().ok().and_then(|monitors| monitors.into_iter().next()),
+    )
 }
 
 /// Synthetic work-area rectangle in physical pixels; keeps the geometry math testable without a live Monitor.
@@ -423,15 +436,41 @@ fn apply_reminder_geometry<R: Runtime>(
     height_css: f64,
 ) -> Result<(PhysicalPosition<i32>, PhysicalSize<u32>, f64), String> {
     let monitor = reminder_monitor(app).ok_or_else(|| "找不到提醒窗口的显示器".to_string())?;
-    let work = reminder_work_area(&monitor);
-    let scale = monitor.scale_factor();
-    let (position, size) = reminder_rect(&work, scale, REMINDER_CARD_WIDTH, height_css);
-    window
-        .set_size(size)
-        .map_err(|error| format!("无法调整提醒窗口尺寸：{error}"))?;
-    window
-        .set_position(position)
-        .map_err(|error| format!("无法重贴提醒窗口位置：{error}"))?;
+    let geometry = |monitor: &Monitor| {
+        let scale = monitor.scale_factor();
+        let (position, size) =
+            reminder_rect(&reminder_work_area(monitor), scale, REMINDER_CARD_WIDTH, height_css);
+        (position, size, scale)
+    };
+    let set_size = |size| {
+        window.set_size(size).map_err(|error| format!("无法调整提醒窗口尺寸：{error}"))
+    };
+    let set_position = |position| {
+        window.set_position(position).map_err(|error| format!("无法重贴提醒窗口位置：{error}"))
+    };
+
+    let (mut position, mut size, mut scale) = geometry(&monitor);
+    let same_monitor_and_scale = window.is_visible().unwrap_or(false)
+        && window.current_monitor().ok().flatten().is_some_and(|current| {
+            current.position() == monitor.position()
+                && current.size() == monitor.size()
+                && (current.scale_factor() - scale).abs() < 1e-6
+        });
+    if same_monitor_and_scale && window.inner_size().ok().is_some_and(|cur| size.height <= cur.height) {
+        set_size(size)?;
+    } else {
+        // Move before sizing so a cross-DPI move can apply its suggested rectangle first.
+        set_position(position)?;
+        set_size(size)?;
+        if let Some(updated_monitor) = reminder_monitor(app) {
+            let (updated_position, updated_size, updated_scale) = geometry(&updated_monitor);
+            if updated_size != size {
+                set_size(updated_size)?;
+            }
+            (position, size, scale) = (updated_position, updated_size, updated_scale);
+        }
+    }
+    set_position(position)?;
     Ok((position, size, scale))
 }
 
@@ -451,7 +490,8 @@ fn ensure_reminder_window<R: Runtime>(
         .always_on_top(true)
         .skip_taskbar(true)
         .focused(false)
-        .focusable(false)
+        .focusable(true)
+        .inner_size(REMINDER_CARD_WIDTH, height_css)
         .resizable(false)
         .shadow(false)
         .visible(false)
@@ -474,6 +514,9 @@ fn ensure_reminder_window<R: Runtime>(
                 // the card lock, so the scale event must return before we acquire that lock.
                 tauri::async_runtime::spawn_blocking(move || {
                     if let Ok(stack) = reminder_stack(&app) {
+                        if stack.cards.is_empty() {
+                            return;
+                        }
                         let height_css = stack
                             .height_css
                             .unwrap_or_else(|| reminder_expected_height_css(stack.cards.len()));
@@ -484,6 +527,82 @@ fn ensure_reminder_window<R: Runtime>(
         }
     });
     Ok(window)
+}
+
+#[cfg(windows)]
+fn show_reminder_window<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
+    use windows_sys::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{
+            SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
+        },
+    };
+
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let result = target
+                .hwnd()
+                .map_err(|error| error.to_string())
+                .and_then(|hwnd| {
+                    let hwnd: HWND = hwnd.0;
+                    // Run on the UI thread after queued set_position/set_size calls so the
+                    // first visible frame is already anchored, without stealing keyboard focus.
+                    unsafe {
+                        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                        if SetWindowPos(
+                            hwnd,
+                            HWND_TOPMOST,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                        ) == 0
+                        {
+                            return Err(io::Error::last_os_error().to_string());
+                        }
+                    }
+                    Ok(())
+                });
+            let _ = tx.send(result);
+        })
+        .map_err(|error| error.to_string())?;
+    rx.recv().map_err(|error| error.to_string())?
+}
+
+#[cfg(not(windows))]
+fn show_reminder_window<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
+    window.show().map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+fn hide_reminder_window<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
+    use windows_sys::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{ShowWindow, SW_HIDE},
+    };
+
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let result = target.hwnd().map_err(|error| error.to_string()).map(|hwnd| {
+                let hwnd: HWND = hwnd.0;
+                // The native show leaves Tao's cached visibility flag unset; hide on the UI thread.
+                unsafe { ShowWindow(hwnd, SW_HIDE) };
+            });
+            let _ = tx.send(result);
+        })
+        .map_err(|error| error.to_string())?;
+    rx.recv().map_err(|error| error.to_string())?
+}
+
+#[cfg(not(windows))]
+fn hide_reminder_window<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
+    window.hide().map_err(|error| error.to_string())
 }
 
 fn reminder_stack<R: Runtime>(
@@ -514,10 +633,9 @@ fn remove_reminder_card(
 ) -> Result<bool, String> {
     // Serialize queue changes, their events and window visibility with show.
     let mut stack = reminder_stack(app)?;
-    let Some(last_card) = take_reminder_card(&mut stack.cards, id, task_id) else {
-        return Ok(false);
-    };
-    if last_card {
+    let removed = take_reminder_card(&mut stack.cards, id, task_id).is_some();
+    let stack_empty = stack.cards.is_empty();
+    if stack_empty {
         stack.height_css = None;
     }
     if let Some(window) = app.get_webview_window(REMINDER_LABEL) {
@@ -529,14 +647,19 @@ fn remove_reminder_card(
             )
             .map_err(|error| format!("无法发送提醒移除事件：{error}"));
         // With survivors, the frontend measures the stack after its exit animation.
-        if last_card {
-            window
-                .hide()
-                .map_err(|error| format!("无法隐藏提醒窗口：{error}"))?;
+        let hide = if stack_empty {
+            hide_reminder_window(&window).map_err(|error| format!("无法隐藏提醒窗口：{error}"))
+        } else {
+            Ok(())
+        };
+        let reconciled = hide.and(dismiss);
+        if removed {
+            reconciled?;
+        } else if let Err(error) = reconciled {
+            eprintln!("{error}");
         }
-        dismiss?;
     }
-    Ok(true)
+    Ok(removed)
 }
 
 #[tauri::command]
@@ -595,9 +718,7 @@ fn show_desktop_reminder_card(
     window
         .emit_to(REMINDER_LABEL, "dailyos://reminder-card", payload)
         .map_err(|error| format!("无法发送桌面提醒：{error}"))?;
-    window
-        .show()
-        .map_err(|error| format!("无法显示提醒窗口：{error}"))?;
+    show_reminder_window(&window).map_err(|error| format!("无法显示提醒窗口：{error}"))?;
     Ok(serde_json::json!({ "fallback": false }))
 }
 
@@ -1666,6 +1787,46 @@ mod desktop_oidc_tests {
 mod reminder_geometry_tests {
     use super::*;
 
+    #[test]
+    fn selects_primary_without_querying_fallbacks() {
+        assert_eq!(
+            select_reminder_monitor(
+                || Some("primary"),
+                || panic!("main monitor queried with a primary monitor available"),
+                || panic!("available monitors queried with a primary monitor available"),
+            ),
+            Some("primary"),
+        );
+    }
+
+    #[test]
+    fn selects_main_monitor_when_primary_is_missing() {
+        assert_eq!(
+            select_reminder_monitor(
+                || None,
+                || Some("main"),
+                || panic!("available monitors queried with a main monitor available"),
+            ),
+            Some("main"),
+        );
+    }
+
+    #[test]
+    fn selects_first_available_when_primary_and_main_are_missing() {
+        assert_eq!(
+            select_reminder_monitor(|| None, || None, || Some("first available")),
+            Some("first available"),
+        );
+    }
+
+    #[test]
+    fn returns_none_when_every_monitor_query_is_empty() {
+        assert_eq!(
+            select_reminder_monitor::<()>(|| None, || None, || None),
+            None,
+        );
+    }
+
     fn work_area(x: i32, y: i32, width: u32, height: u32) -> ReminderWorkArea {
         ReminderWorkArea {
             x,
@@ -1753,6 +1914,63 @@ mod reminder_geometry_tests {
     }
 
     #[test]
+    fn anchors_to_landscape_primary_with_mixed_dpi_portrait_secondary() {
+        let height_css = reminder_expected_height_css(4) + 0.25;
+        for (primary_width, primary_height, primary_scale, secondary_scale) in [
+            (1920, 1080, 1.0, 1.5),
+            (2560, 1440, 1.25, 2.0),
+            (3840, 2160, 1.5, 1.0),
+            (3840, 2160, 2.0, 1.25),
+        ] {
+            let measured_taskbar = (40.0_f64 * primary_scale).round() as u32;
+            let fallback_taskbar = (REMINDER_FALLBACK_TASKBAR * primary_scale).round() as u32;
+            let margin = (REMINDER_MARGIN * primary_scale).round() as i32;
+            let expected_size = PhysicalSize::new(
+                (REMINDER_CARD_WIDTH * primary_scale).round() as u32,
+                (height_css * primary_scale).ceil() as u32,
+            );
+
+            for (secondary_x, secondary_y) in [(-1440, -520), (primary_width as i32, 180)] {
+                let secondary = (
+                    work_area(secondary_x, secondary_y, 1440, 2560),
+                    secondary_scale,
+                );
+                for (primary, taskbar) in [
+                    (
+                        work_area(0, 0, primary_width, primary_height - measured_taskbar),
+                        measured_taskbar,
+                    ),
+                    (
+                        ReminderWorkArea {
+                            reserve_fallback_taskbar: true,
+                            ..work_area(0, 0, primary_width, primary_height)
+                        },
+                        fallback_taskbar,
+                    ),
+                ] {
+                    let (work, scale) = select_reminder_monitor(
+                        || Some((primary, primary_scale)),
+                        || Some(secondary),
+                        || Some(secondary),
+                    )
+                    .unwrap();
+                    let (position, size) =
+                        reminder_rect(&work, scale, REMINDER_CARD_WIDTH, height_css);
+                    let expected_position = PhysicalPosition::new(
+                        primary_width as i32 - expected_size.width as i32 - margin,
+                        (primary_height - taskbar) as i32 - expected_size.height as i32 - margin,
+                    );
+                    assert_eq!(
+                        (position, size),
+                        (expected_position, expected_size),
+                        "primary scale {primary_scale}, secondary at ({secondary_x}, {secondary_y}), taskbar {taskbar}px",
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn anchors_bottom_right_at_each_card_count() {
         let work = work_area(0, 0, 1920, 1080);
         for (count, visible, badge) in [(1, 1, false), (2, 2, false), (3, 3, false), (4, 3, true)] {
@@ -1832,6 +2050,35 @@ mod reminder_geometry_tests {
         assert_eq!(take_reminder_card(&mut cards, "third", None), Some(true));
         assert!(cards.is_empty());
         assert_eq!(take_reminder_card(&mut cards, "third", None), None);
+    }
+
+    #[test]
+    fn stale_removal_id_does_not_remove_a_new_card_for_the_same_task() {
+        let replacement = ReminderCardPayload {
+            id: "replacement".into(),
+            task_id: "same-task".into(),
+            entity_type: None,
+            entity_id: None,
+            title: String::new(),
+            body: String::new(),
+            due_at: None,
+            timing: None,
+        };
+        let mut cards = vec![replacement];
+
+        assert_eq!(
+            take_reminder_card(&mut cards, "expired", Some("same-task")),
+            None,
+        );
+        assert_eq!(take_reminder_card(&mut cards, "expired", None), None);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].id, "replacement");
+        assert_eq!(
+            take_reminder_card(&mut cards, "replacement", None),
+            Some(true),
+        );
+        assert_eq!(take_reminder_card(&mut cards, "replacement", None), None);
+        assert!(cards.is_empty());
     }
 }
 

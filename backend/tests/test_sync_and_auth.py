@@ -10,11 +10,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, update
 
 from app.core.config import Settings
-from app.db.models import Base, DeviceSession, Habit
+from app.db.models import Base, DeviceSession, Habit, SyncChangelog
 from app.db.session import create_db_engine
 from app.main import create_app
 from app.services.accounts import create_account
-from app.services.sync_engine import habit_checkin_id
+from app.services.sync_engine import compact_sync_changelog, habit_checkin_id
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 
@@ -1558,3 +1558,102 @@ def test_sync_push_batch_query_count_is_bounded(tmp_path):
         assert [result["status"] for result in mixed_results] == ["applied", "applied", "applied", "applied"]
         assert mixed_results[1]["entity"]["tag_ids_json"] == [ephemeral_tag_id]
         assert mixed_results[3]["entity"]["tag_ids_json"] == []
+
+
+def test_sync_compaction_floor_configurable_and_persisted_with_pruning(tmp_path):
+    import asyncio
+
+    # 1. Configurable sync_compaction_floor via Settings enforces 410 resync_required.
+    with _client(tmp_path / "configured", sync_compaction_floor=5) as client:
+        _, headers = _login(client)
+        stale = client.get("/api/v1/sync/pull?since_seq=4", headers=headers)
+        assert stale.status_code == 410
+        assert stale.json() == {"detail": "resync_required", "compaction_floor": 5}
+        current = client.get("/api/v1/sync/pull?since_seq=5", headers=headers)
+        assert current.status_code == 200
+        assert all(change["seq"] > 5 for change in current.json()["changes"])
+
+    # 2. Persisted compaction floor prunes seq <= floor, keeps seq > floor, and survives restart.
+    db_dir = tmp_path / "persisted"
+    with _client(db_dir) as client:
+        _, headers = _login(client)
+        seqs: list[int] = []
+        for idx in range(4):
+            resp = client.post(
+                "/api/v1/sync/push",
+                json={
+                    "mutations": [
+                        {
+                            "client_mutation_id": str(uuid4()),
+                            "entity_type": "task",
+                            "entity_id": str(uuid4()),
+                            "op": "upsert",
+                            "base_version": 0,
+                            "payload": {"title": f"Task {idx}"},
+                        }
+                    ]
+                },
+                headers=headers,
+            )
+            assert resp.status_code == 200, resp.text
+            seqs.append(resp.json()["results"][0]["seq"])
+
+        floor = seqs[1]
+
+        async def run_compaction():
+            async with client.app.state.session_factory.begin() as session:
+                return await compact_sync_changelog(session, floor)
+
+        persisted_floor, deleted_count = asyncio.run(run_compaction())
+        assert persisted_floor == floor
+        assert deleted_count >= 2
+
+        async def remaining_seqs():
+            async with client.app.state.session_factory() as session:
+                return list((await session.scalars(select(SyncChangelog.seq).order_by(SyncChangelog.seq))).all())
+
+        kept = asyncio.run(remaining_seqs())
+        assert all(seq > floor for seq in kept)
+        assert seqs[2] in kept and seqs[3] in kept
+
+        # Stale cursor below floor receives 410 resync_required.
+        stale = client.get(f"/api/v1/sync/pull?since_seq={floor - 1}", headers=headers)
+        assert stale.status_code == 410
+        assert stale.json() == {"detail": "resync_required", "compaction_floor": floor}
+
+        # Cursor at the floor pulls only rows strictly newer than floor.
+        ok = client.get(f"/api/v1/sync/pull?since_seq={floor}", headers=headers)
+        assert ok.status_code == 200
+        assert [c["seq"] for c in ok.json()["changes"]] == [seqs[2], seqs[3]]
+
+    # Restart a fresh app with default sync_compaction_floor=0 against the same DB:
+    # the persisted floor must still be enforced.
+    restarted_settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{(db_dir / 'dailyos-sync.sqlite3').as_posix()}",
+        jwt_secret="test-secret-long-enough",
+        files_root=db_dir / "files",
+    )
+    with TestClient(create_app(restarted_settings)) as restarted:
+        _, headers = _login(restarted)
+        stale_after_restart = restarted.get(f"/api/v1/sync/pull?since_seq={floor - 1}", headers=headers)
+        assert stale_after_restart.status_code == 410
+        assert stale_after_restart.json() == {"detail": "resync_required", "compaction_floor": floor}
+        fresh_after_restart = restarted.get(f"/api/v1/sync/pull?since_seq={floor}", headers=headers)
+        assert fresh_after_restart.status_code == 200
+        assert [c["seq"] for c in fresh_after_restart.json()["changes"]] == [seqs[2], seqs[3]]
+
+        async def prune_remaining():
+            async with restarted.app.state.session_factory.begin() as session:
+                await compact_sync_changelog(session, seqs[-1])
+                return await compact_sync_changelog(session, floor)
+
+        assert asyncio.run(prune_remaining()) == (seqs[-1], 0)
+        snapshot = restarted.get("/api/v1/sync/snapshot", headers=headers)
+        assert snapshot.status_code == 200, snapshot.text
+        assert snapshot.json()["latest_seq"] == seqs[-1]
+        assert len(snapshot.json()["entities"]["task"]) == 4
+        empty_delta = restarted.get(
+            f"/api/v1/sync/pull?since_seq={snapshot.json()['latest_seq']}", headers=headers
+        )
+        assert empty_delta.status_code == 200, empty_delta.text
+        assert empty_delta.json()["changes"] == []

@@ -70,6 +70,14 @@ it('announces all cards that become visible together', async () => {
   ));
 });
 
+it('anchors the desktop reminder stack to the bottom of its window', async () => {
+  render(<DesktopReminderApp />);
+  const card = await screen.findByRole('region', { name: `Task reminder: ${firstCard.title}` });
+  const stack = card.closest('.fixed');
+  expect(stack?.classList.contains('bottom-0')).toBe(true);
+  expect(stack?.classList.contains('justify-end')).toBe(true);
+});
+
 it('uses the task schedule for a desktop card even when the reminder fires earlier', async () => {
   useI18nStore.getState().setLanguage('zh-CN');
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -220,4 +228,42 @@ it('forwards entityType and entityId for desktop habit reminder cards', async ()
   expect(reminderCardAction).toHaveBeenCalledWith(habitCard.id, habitCard.taskId, 'complete', undefined, 'habit', 'h1');
   fireEvent.click(within(region).getByRole('button', { name: 'Open habit' }));
   expect(reminderCardAction).toHaveBeenCalledWith(habitCard.id, habitCard.taskId, 'open', undefined, 'habit', 'h1');
+});
+
+it.each([
+  { name: 'document mouseleave', target: document, type: 'mouseleave' },
+  { name: 'window blur', target: window, type: 'blur' },
+])('resumes the paused countdown after $name', async ({ target, type }) => {
+  vi.useFakeTimers();
+  vi.mocked(listDesktopReminderCards).mockResolvedValue([firstCard]);
+  render(<DesktopReminderApp />);
+  await act(async () => undefined);
+  const card = screen.getByRole('region');
+
+  act(() => vi.advanceTimersByTime(10_000));
+  fireEvent.mouseEnter(card);
+  act(() => vi.advanceTimersByTime(REMINDER_CARD_TTL_MS));
+  expect(dismissDesktopReminderCard).not.toHaveBeenCalled();
+
+  fireEvent(target, new Event(type));
+  act(() => vi.advanceTimersByTime(REMINDER_CARD_TTL_MS - 10_001));
+  expect(dismissDesktopReminderCard).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(1));
+  expect(dismissDesktopReminderCard).toHaveBeenCalledExactlyOnceWith(firstCard.id);
+  act(() => publishDismiss({ id: firstCard.id }));
+  expect(screen.queryByRole('region')).toBeNull();
+});
+
+it('clears hover when the last card is dismissed', async () => {
+  vi.useFakeTimers();
+  vi.mocked(listDesktopReminderCards).mockResolvedValue([firstCard]);
+  render(<DesktopReminderApp />);
+  await act(async () => undefined);
+  fireEvent.mouseEnter(screen.getByRole('region'));
+
+  act(() => publishDismiss({ id: firstCard.id }));
+  expect(screen.queryByRole('region')).toBeNull();
+  act(() => publishCard(secondCard));
+  act(() => vi.advanceTimersByTime(REMINDER_CARD_TTL_MS));
+  expect(dismissDesktopReminderCard).toHaveBeenCalledExactlyOnceWith(secondCard.id);
 });
