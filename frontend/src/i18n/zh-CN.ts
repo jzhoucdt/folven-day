@@ -1264,6 +1264,8 @@ export const zhCN = {
   'views.habits.monthCheckins': '月打卡',
   'views.habits.monthHistory': '本月打卡日志',
   'views.habits.monthRate': '月完成率',
+  'views.habits.moreOptions': '更多选项',
+  'views.habits.moreOptionsSummary': '开始日期、颜色、提醒',
   'views.habits.morning': '上午',
   'views.habits.multipleDaily': '每日多次',
   'views.habits.name': '习惯名称',

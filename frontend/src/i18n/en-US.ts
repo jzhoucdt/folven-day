@@ -1266,6 +1266,8 @@ export const enUS: Record<MessageKey, string> = {
   'views.habits.monthCheckins': 'Monthly check-ins',
   'views.habits.monthHistory': 'This month’s check-ins',
   'views.habits.monthRate': 'Monthly completion rate',
+  'views.habits.moreOptions': 'More options',
+  'views.habits.moreOptionsSummary': 'Start date, color, reminder',
   'views.habits.morning': 'Morning',
   'views.habits.multipleDaily': 'Multiple times per day',
   'views.habits.name': 'Habit name',

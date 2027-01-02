@@ -1139,23 +1139,30 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </header>
             <TaskCollapsiblePanel id={habitsRowsId} open={showHabits} reducedMotion={reducedMotion}>
               <div className="divide-y divide-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)] border-t border-[color:color-mix(in_srgb,var(--border-hairline)_80%,transparent)]">
-                {todayHabits.map((habit) => (
-                  <motion.button
-                    key={habit.id}
-                    type="button"
-                    onClick={() => onToggleHabit?.(habit.id)}
-                    aria-pressed={habit.completedToday}
-                    aria-label={t('tasks.checkInHabit', { name: habit.name })}
-                    initial={false}
-                    whileTap={reducedMotion ? undefined : 'pressed'}
-                    animate={habit.completedToday && !reducedMotion ? 'checked' : 'idle'}
-                    className="w-full px-4 py-2.5 flex items-center gap-3.5 text-left hover:bg-[#F5F6F8] dark:hover:bg-[#272623] transition-colors"
-                  >
-                    <HabitCheckCircle checked={habit.completedToday} color={habit.color} size="sm" />
-                    <span className={`flex-1 min-w-0 text-14 truncate ${habit.completedToday ? 'line-through text-[color:var(--text-muted)]' : 'text-[color:var(--text-primary)]'}`}>{habit.name}</span>
-                    {habit.note && <span className="text-xs text-[color:var(--text-muted)] tabular-nums shrink-0">{habit.note}</span>}
-                  </motion.button>
-                ))}
+                {todayHabits.map((habit) => {
+                  const todayProgress = habit.weekProgress?.at(-1);
+                  const state = habit.completedToday ? 'complete' : todayProgress?.state === 'partial' ? 'partial' : 'pending';
+                  const partial = state === 'partial';
+                  const fraction = partial && todayProgress ? Math.min(1, todayProgress.count / Math.max(1, todayProgress.target)) : 0;
+                  return (
+                    <motion.button
+                      key={habit.id}
+                      type="button"
+                      onClick={() => onToggleHabit?.(habit.id)}
+                      aria-pressed={habit.completedToday}
+                      data-checkin-state={state}
+                      aria-label={t('tasks.checkInHabit', { name: habit.name })}
+                      initial={false}
+                      whileTap={reducedMotion ? undefined : 'pressed'}
+                      animate={habit.completedToday && !reducedMotion ? 'checked' : 'idle'}
+                      className="w-full px-4 py-2.5 flex items-center gap-3.5 text-left hover:bg-[#F5F6F8] dark:hover:bg-[#272623] transition-colors"
+                    >
+                      <HabitCheckCircle checked={habit.completedToday} partial={partial} fraction={fraction} color={habit.color} size="sm" />
+                      <span className={`flex-1 min-w-0 text-14 truncate ${habit.completedToday ? 'line-through text-[color:var(--text-muted)]' : 'text-[color:var(--text-primary)]'}`}>{habit.name}</span>
+                      {habit.note && <span className="text-xs text-[color:var(--text-muted)] tabular-nums shrink-0">{habit.note}</span>}
+                    </motion.button>
+                  );
+                })}
               </div>
             </TaskCollapsiblePanel>
           </section>

@@ -89,6 +89,14 @@ export interface CalendarDayCell {
   events: { title: string; color: string }[];
 }
 
+export type HabitDayState = 'pending' | 'partial' | 'complete';
+
+export interface HabitDayProgress {
+  count: number;
+  target: number;
+  state: HabitDayState;
+}
+
 export interface Habit {
   id: string;
   name: string;
@@ -98,6 +106,7 @@ export interface Habit {
   streak: number;
   bestStreak: number;
   weekHistory: boolean[]; // 7 days: Mon -> Sun (index 2 is Today Wed, or last 7 days ending today)
+  weekProgress?: HabitDayProgress[];
   completedToday: boolean;
   targetCount?: number;
   reminderTime?: string | null;

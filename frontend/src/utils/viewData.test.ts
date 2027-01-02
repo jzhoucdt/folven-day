@@ -238,4 +238,43 @@ describe('habitView indexed parity', () => {
     expect(weekly.completedToday).toBe(false);
     expect(weekly.weekHistory).toEqual([true, false, false, false, false, true, false]);
   });
+
+  it('distinguishes pending, partial, and complete days for multi-daily habits', () => {
+    useI18nStore.getState().setLanguage('en-US');
+    const now = new Date('2026-06-17T12:00:00');
+    const days = recentDays(now, 7);
+    const hydrate: Habit = {
+      ...baseMeta,
+      id: 'h-hydrate',
+      name: 'Drink water',
+      colorHex: '#1E7E45',
+      icon: 'sparkles',
+      frequency: { type: 'daily' },
+      targetCount: 2,
+      reminderTime: null,
+      sortOrder: 0,
+      archivedAt: null,
+    };
+
+    const partialCheckins: HabitCheckin[] = [
+      { ...baseMeta, id: 'p1', habitId: 'h-hydrate', checkinDate: '2026-06-17', count: 1, timezone: 'UTC', note: null },
+    ];
+    const partialView = habitView(hydrate, partialCheckins, days);
+    expect(partialView.completedToday).toBe(false);
+    expect(partialView.streak).toBe(0);
+    expect(partialView.note).toBe('Today · 1/2 check-ins');
+    expect(partialView.weekHistory).toEqual([false, false, false, false, false, false, false]);
+    expect(partialView.weekProgress?.at(-1)).toEqual({ count: 1, target: 2, state: 'partial' });
+    expect(partialView.weekProgress?.[0]).toEqual({ count: 0, target: 2, state: 'pending' });
+
+    const completeCheckins: HabitCheckin[] = [
+      { ...baseMeta, id: 'p1', habitId: 'h-hydrate', checkinDate: '2026-06-17', count: 2, timezone: 'UTC', note: null },
+    ];
+    const completeView = habitView(hydrate, completeCheckins, days);
+    expect(completeView.completedToday).toBe(true);
+    expect(completeView.streak).toBe(1);
+    expect(completeView.note).toBe('Today · 2/2 check-ins');
+    expect(completeView.weekHistory).toEqual([false, false, false, false, false, false, true]);
+    expect(completeView.weekProgress?.at(-1)).toEqual({ count: 2, target: 2, state: 'complete' });
+  });
 });
