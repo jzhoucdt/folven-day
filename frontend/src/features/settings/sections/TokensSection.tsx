@@ -7,6 +7,7 @@ import { SettingsCard } from '../components/SettingsCard';
 import { useInlineConfirm } from '../components/useInlineConfirm';
 import { caption, heading, iconButton, input, primaryButton, quietButton, securityRow, subtleIcon, useIconScale } from '../styles';
 import { authPath, type CreatedPat, type Pat, type SecurityData } from '../security/useSecurityData';
+import { copyTextToClipboard } from '../../../lib/clipboard';
 import { apiClient } from '../../../runtime';
 
 const scopeTag = 'rounded-md bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_15%,transparent)] px-1.5 py-0.5 text-11 font-medium text-[color:var(--accent)]';
@@ -73,11 +74,10 @@ export function TokensSection({ data, notify }: { data: SecurityData; notify: Se
   }
 
   async function copyToken(token: string) {
-    try {
-      await navigator.clipboard.writeText(token);
+    if (await copyTextToClipboard(token)) {
       setCopyState('ok');
       notify(t('settings.tokens.copiedNotice'));
-    } catch {
+    } else {
       setCopyState('failed');
       notify(t('settings.tokens.clipboardUnavailable'));
     }

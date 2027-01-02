@@ -1,6 +1,7 @@
 import { useI18n } from '../../../i18n';
 import { Check, ChevronDown, ClipboardPaste, Copy, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
+import { copyTextToClipboard } from '../../../lib/clipboard';
 import { exportThemeJson, effectiveColors } from '../../../theme/customTheme';
 import { useCustomThemeStore } from '../../../theme/customThemeStore';
 import { normalizeHex } from '../../../theme/colorMath';
@@ -61,12 +62,12 @@ export function AppearanceColorPanel({ mode, notify }: { mode: ThemeMode; notify
   const customised = Object.keys(theme[mode]).length > 0;
 
   async function copyJson() {
-    try {
-      await navigator.clipboard.writeText(exportThemeJson(theme));
+    const json = exportThemeJson(theme);
+    if (await copyTextToClipboard(json)) {
       notify(t('settings.colors.copied'));
-    } catch {
+    } else {
       setImporting(true);
-      setText(exportThemeJson(theme));
+      setText(json);
       notify(t('settings.colors.copyFailed'));
     }
   }

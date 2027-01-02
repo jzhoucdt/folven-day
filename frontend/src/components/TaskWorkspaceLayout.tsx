@@ -46,7 +46,7 @@ export function TaskWorkspaceLayout({ viewport, selectedTaskId, detail, children
   const hasSelection = selectedTaskId !== null;
   // Keep the docked column while the panel animates out, then hand the full width back to the list.
   const [panelMounted, setPanelMounted] = useState(hasSelection);
-  const keepForExit = docked && !reducedMotion;
+  const keepForExit = docked && !reducedMotion && Boolean(detail);
   if (hasSelection ? !panelMounted : panelMounted && !keepForExit) setPanelMounted(hasSelection);
   const showPanel = docked && (hasSelection || panelMounted);
   const collapse = useCallback(() => setPanelMounted(false), []);

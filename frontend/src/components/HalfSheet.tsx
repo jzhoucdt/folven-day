@@ -7,6 +7,7 @@ import { useBackdropDismiss } from '../lib/useBackdropDismiss';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
 import { subscribeMediaQuery, useInertFallback } from '../lib/domCompat';
 import { getWindowsTitlebarWindow } from '../native/tauriBridge';
+import { safeReleasePointerCapture, safeSetPointerCapture } from '../utils/pointerCapture';
 
 interface Props {
   open: boolean;
@@ -228,7 +229,7 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
   function pointerDown(event: PointerEvent<HTMLButtonElement>) {
     skipClick.current = false;
     if (event.button === 0 && begin(event.pointerId, event.clientY, event.timeStamp, true)) {
-      event.currentTarget.setPointerCapture(event.pointerId);
+      safeSetPointerCapture(event.currentTarget, event.pointerId);
     }
   }
 
@@ -257,8 +258,14 @@ function Panel({ onDismiss, title, children, className, placement = 'side', init
         onPointerDown={pointerDown} onPointerMove={(event) => {
           if (drag.current && Math.abs(event.clientY - drag.current.startY) > 6) skipClick.current = true;
           move(event.pointerId, event.clientY, event.timeStamp);
-        }} onPointerUp={(event) => finish(event.pointerId, event.timeStamp)}
-        onPointerCancel={(event) => finish(event.pointerId, event.timeStamp, true)}
+        }} onPointerUp={(event) => {
+          safeReleasePointerCapture(event.currentTarget, event.pointerId);
+          finish(event.pointerId, event.timeStamp);
+        }}
+        onPointerCancel={(event) => {
+          safeReleasePointerCapture(event.currentTarget, event.pointerId);
+          finish(event.pointerId, event.timeStamp, true);
+        }}
         onLostPointerCapture={(event) => finish(event.pointerId, event.timeStamp, true)}>
         <span className="h-1 w-9 rounded-full bg-[#A9ADB6] dark:bg-[color:var(--text-muted)]" />
       </button>}

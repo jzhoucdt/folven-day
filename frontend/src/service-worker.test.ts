@@ -278,4 +278,70 @@ describe('service-worker selective precaching and runtime chunk caching', () => 
     expect(runtimeKeys).not.toContain('https://day.example.com/assets/CalendarView-cal11111.js');
     expect(runtimeKeys).toContain('https://day.example.com/assets/en-US-enu11111.js');
   });
+
+  it('uses browser HTTP cache (cache: default) for hashed assets on cold install and activate while reloading unhashed shell files', async () => {
+    const requestModes = new Map<string, RequestCache>();
+    const fetchMock = vi.fn<typeof globalThis.fetch>(async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      requestModes.set(req.url, req.cache);
+      return new Response(`body:${req.url}`, { status: 200 });
+    });
+
+    const recurrence = 'assets/taskRecurrence-rec11111.js';
+    const sw = createWorkerHarness({
+      revision: 'rev-cold',
+      buildFiles: shellFiles,
+      runtimeFiles: [...lazyFiles, recurrence],
+      offlineFiles: [recurrence],
+      fetchImpl: fetchMock,
+    });
+
+    await sw.dispatchLifecycle('install');
+    expect(requestModes.get('https://day.example.com/assets/index-aaa11111.js')).toBe('default');
+    expect(requestModes.get('https://day.example.com/assets/vendor-react-vvv11111.js')).toBe('default');
+    expect(requestModes.get('https://day.example.com/assets/index-ccc11111.css')).toBe('default');
+    expect(requestModes.get('https://day.example.com/index.html')).toBe('reload');
+    expect(requestModes.get('https://day.example.com/manifest.webmanifest')).toBe('reload');
+
+    await sw.dispatchLifecycle('activate');
+    expect(requestModes.get(`https://day.example.com/${recurrence}`)).toBe('default');
+  });
+
+  it('lazily runtime-caches non-critical icons on first fetch and serves them offline', async () => {
+    let online = true;
+    const fetchMock = vi.fn<typeof globalThis.fetch>(async (input) => {
+      if (!online) throw new TypeError('Offline');
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return new Response(`icon:${url}`, { status: 200 });
+    });
+
+    const runtimeIcons = [
+      'icons/png/folven-day/512.png',
+      'icons/folven-day-glyph-dark.svg',
+    ];
+    const sw = createWorkerHarness({
+      revision: 'rev-icons',
+      buildFiles: shellFiles,
+      runtimeFiles: [...lazyFiles, ...runtimeIcons],
+      fetchImpl: fetchMock,
+    });
+
+    await sw.dispatchLifecycle('install');
+    await sw.dispatchLifecycle('activate');
+
+    // Non-critical icons are not eagerly fetched on install.
+    const installUrls = fetchMock.mock.calls.map(([req]) => (typeof req === 'string' ? req : req instanceof URL ? req.href : req.url));
+    expect(installUrls).not.toContain('https://day.example.com/icons/png/folven-day/512.png');
+    expect(installUrls).not.toContain('https://day.example.com/icons/folven-day-glyph-dark.svg');
+
+    // First fetch online caches the icon for this shell revision.
+    const iconUrl = 'https://day.example.com/icons/folven-day-glyph-dark.svg';
+    const onlineIcon = await sw.dispatchFetch(iconUrl);
+    expect(await onlineIcon?.text()).toBe(`icon:${iconUrl}`);
+
+    // Subsequent fetch offline serves the cached icon without hitting the network.
+    online = false;
+    const offlineIcon = await sw.dispatchFetch(iconUrl);
+    expect(await offlineIcon?.text()).toBe(`icon:${iconUrl}`);
+  });
 });

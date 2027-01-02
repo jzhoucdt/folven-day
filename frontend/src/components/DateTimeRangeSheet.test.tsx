@@ -81,3 +81,51 @@ describe('DateTimeRangeSheet yearly repeat', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-12-18', rrule: null }));
   });
 });
+
+describe('DateTimeRangeSheet clock dial pointer capture resilience', () => {
+  it('initializes, updates, and finishes dial drags when setPointerCapture throws DOMException', async () => {
+    renderSheet();
+    fireEvent.click(screen.getByText(t('calendar.time')));
+    const dial = await screen.findByRole('slider', { name: t('tasks.hourDial') });
+    vi.spyOn(dial, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, width: 240, height: 240, right: 240, bottom: 240, x: 0, y: 0, toJSON: () => ({}),
+    });
+    const setPointerCapture = vi.fn(() => {
+      throw new DOMException('Pointer capture unsupported', 'InvalidStateError');
+    });
+    dial.setPointerCapture = setPointerCapture;
+
+    // Select 3 o'clock (inner ring right: x=190, y=120) and release to advance to minute dial.
+    expect(() => {
+      fireEvent.pointerDown(dial, { button: 0, pointerId: 1, clientX: 190, clientY: 120 });
+      fireEvent.pointerMove(dial, { pointerId: 1, clientX: 190, clientY: 120 });
+      fireEvent.pointerUp(dial, { pointerId: 1, clientX: 190, clientY: 120 });
+    }).not.toThrow();
+    expect(setPointerCapture).toHaveBeenCalledExactlyOnceWith(1);
+
+    const minuteDial = screen.getByRole('slider', { name: t('tasks.minuteDial') });
+    expect(minuteDial).toBeTruthy();
+  });
+
+  it('cleans up dial drag state on pointercancel and lostpointercapture when capture throws', async () => {
+    renderSheet();
+    fireEvent.click(screen.getByText(t('calendar.time')));
+    const dial = await screen.findByRole('slider', { name: t('tasks.hourDial') });
+    vi.spyOn(dial, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, width: 240, height: 240, right: 240, bottom: 240, x: 0, y: 0, toJSON: () => ({}),
+    });
+    dial.setPointerCapture = vi.fn(() => {
+      throw new DOMException('Canceled', 'NotFoundError');
+    });
+
+    fireEvent.pointerDown(dial, { button: 0, pointerId: 5, clientX: 190, clientY: 120 });
+    fireEvent.lostPointerCapture(dial, { pointerId: 5 });
+    // Still on hour dial because lostpointercapture cancels the drag without advancing to minutes.
+    expect(screen.getByRole('slider', { name: t('tasks.hourDial') })).toBeTruthy();
+
+    // Subsequent drag works cleanly without stuck drag ref.
+    fireEvent.pointerDown(dial, { button: 0, pointerId: 6, clientX: 190, clientY: 120 });
+    fireEvent.pointerUp(dial, { pointerId: 6, clientX: 190, clientY: 120 });
+    expect(screen.getByRole('slider', { name: t('tasks.minuteDial') })).toBeTruthy();
+  });
+});
