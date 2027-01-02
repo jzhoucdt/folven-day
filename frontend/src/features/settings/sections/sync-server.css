@@ -6,13 +6,56 @@
 
 .sync-mode-card {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  gap: 8px;
+  grid-template-rows: 1fr auto;
+  gap: 14px;
   min-width: 0;
-  padding: 16px;
+  padding: 18px;
   border: 1px solid var(--border-hairline);
   border-radius: var(--fv-r-md);
   background: var(--surface);
+}
+
+.sync-mode-card-body {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sync-mode-bullets {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.sync-mode-bullets li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.sync-mode-bullet-dot {
+  color: var(--text-muted);
+  opacity: 0.75;
+  user-select: none;
+}
+
+.sync-mcp-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 9999px;
+  background: var(--surface-inset);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .sync-mode-card[data-active="true"] {

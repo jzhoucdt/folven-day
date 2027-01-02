@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => {
   };
   return {
     mode: 'cloud' as 'cloud' | 'self-hosted' | 'local',
+    native: true,
+    userId: 'account-a' as string | undefined,
     configured: 'https://cloud.example.test',
     setBaseUrl: vi.fn((value: string) => { mocks.configured = value || 'https://cloud.example.test'; }),
     onSignIn: vi.fn(),
@@ -53,12 +55,12 @@ const mocks = vi.hoisted(() => {
 vi.mock('../../../runtime', () => ({
   apiClient: {
     getSyncMode: () => mocks.mode,
-    isNative: () => true,
+    isNative: () => mocks.native,
     getConfiguredBaseUrl: () => mocks.configured,
     getOfficialBaseUrl: () => 'https://cloud.example.test',
     setBaseUrl: mocks.setBaseUrl,
     resolveUrl: (path: string) => new URL(path, mocks.configured),
-    getUserId: () => 'account-a',
+    getUserId: () => mocks.userId,
   },
   getDb: () => ({
     outbox: { toArray: async () => mocks.outboxEntries },
@@ -99,6 +101,8 @@ describe('SyncServerSection cross-server switch', () => {
   afterEach(cleanup);
   beforeEach(() => {
     mocks.mode = 'cloud';
+    mocks.native = true;
+    mocks.userId = 'account-a';
     mocks.configured = 'https://cloud.example.test';
     mocks.setBaseUrl.mockClear();
     mocks.disconnect.mockClear();
@@ -172,6 +176,38 @@ describe('SyncServerSection cross-server switch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'settings.sync.exportJson' }));
     await waitFor(() => expect(mocks.notify).toHaveBeenCalledWith('settings.sync.exportMayBeStale'));
     expect(URL.createObjectURL).toHaveBeenCalled();
+    expect(document.getElementById('sync-server-mcp-preview')).toBeNull();
+  });
+
+  it('shows browser storage note, merge disclosure, and AI & MCP preview when signed out on web', () => {
+    mocks.mode = 'local';
+    mocks.native = false;
+    mocks.userId = undefined;
+    render(<SyncServerSection notify={mocks.notify} onSignIn={mocks.onSignIn} />);
+
+    expect(screen.getByText('settings.sync.localWebStorageBullet')).toBeTruthy();
+    expect(screen.queryByText('settings.sync.localNativeStorageBullet')).toBeNull();
+    expect(screen.getByText('settings.sync.localMcpOffBullet')).toBeTruthy();
+    expect(screen.getByText('settings.sync.cloudCapabilitiesBullet')).toBeTruthy();
+    expect(screen.getByText('settings.sync.cloudMergeBullet')).toBeTruthy();
+    expect(document.getElementById('sync-server-mcp-preview')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.sync.mcpPreviewAction' }));
+    expect(mocks.onSignIn).toHaveBeenCalledWith('');
+
+    mocks.onSignIn.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'settings.sync.signInWithFolvenId' }));
+    expect(mocks.onSignIn).toHaveBeenCalledWith('');
+  });
+
+  it('shows native storage note instead of web browser storage note when signed out on desktop/mobile', () => {
+    mocks.mode = 'local';
+    mocks.native = true;
+    mocks.userId = undefined;
+    render(<SyncServerSection notify={mocks.notify} onSignIn={mocks.onSignIn} />);
+
+    expect(screen.getByText('settings.sync.localNativeStorageBullet')).toBeTruthy();
+    expect(screen.queryByText('settings.sync.localWebStorageBullet')).toBeNull();
   });
 
   it('uses up-event backdrop dismissal with pointer cancellation on CrossServerSwitchDialog', async () => {

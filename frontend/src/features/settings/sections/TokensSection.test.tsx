@@ -63,6 +63,26 @@ describe('TokensSection', () => {
     container.remove();
   });
 
+  describe('signed-out preview', () => {
+    it('renders MCP setup preview and calls onSignIn without fetching tokens when disconnected', async () => {
+      useI18nStore.getState().setLanguage('en-US');
+      const onSignIn = vi.fn();
+      const data: SecurityData = {
+        sessions: [], tokens: [], sessionsStatus: 'loading', tokensStatus: 'loading',
+        setSessions: () => undefined, setTokens: () => undefined, revokeOtherSessions: async () => 0, retrySessions: () => undefined, retryTokens,
+      };
+      await act(async () => root.render(<TokensSection data={data} notify={notify} connected={false} onSignIn={onSignIn} />));
+      expect(container.textContent).toContain('AI & MCP Access');
+      expect(container.textContent).toContain('Requires Folven ID');
+      expect(container.textContent).toContain('Personal Access Token');
+      expect(container.textContent).toContain('merges them into your account');
+      expect(container.querySelector('form')).toBeNull();
+      await click(buttons('Sign in with Folven ID')[0]);
+      expect(onSignIn).toHaveBeenCalledExactlyOnceWith('');
+      expect(mocks.request).not.toHaveBeenCalled();
+    });
+  });
+
   describe('revoke confirmation (T6)', () => {
     it('filters revoked tokens and shows the existing empty text', async () => {
       await mount([pat('p1'), pat('p2', '2026-12-02T00:00:00Z')]);

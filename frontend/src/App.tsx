@@ -1215,7 +1215,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       </div>}
       {isMobile ? mobileView : desktopView}
       {authServer !== null && <LazyViewBoundary resetKey={authServer} onRetry={AuthView.reset} onDismiss={closeAuth} overlay>
-        <AuthView serverUrl={authServer} onClose={closeAuth} onAuthenticated={closeAuth} />
+        <AuthView serverUrl={authServer} fromLocalOnly={!connected} onClose={closeAuth} onAuthenticated={closeAuth} />
       </LazyViewBoundary>}
       {isMobile && mobileDrawerRequested && <LazyViewBoundary resetKey={mobileDrawerOpen ? 'open' : 'closed'} onRetry={MobileNavDrawer.reset} onDismiss={dismissMobileDrawerError} overlay silent={!mobileDrawerOpen}>
         <MobileNavDrawer open={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)}

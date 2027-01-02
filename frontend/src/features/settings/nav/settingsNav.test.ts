@@ -61,6 +61,15 @@ describe('getVisibleSections (T9)', () => {
     }
   });
 
+  it('keeps tokens visible when signed out while hiding connected-only sections', () => {
+    const visible = ids({ ...web, connected: false });
+    expect(visible).toContain('tokens');
+    expect(visible).toContain('syncServer');
+    expect(visible).not.toContain('sessions');
+    expect(visible).not.toContain('calendarSync');
+    expect(visible).not.toContain('dataManagement');
+  });
+
   it('groups visible sections in the designed order and drops empty groups', () => {
     expect(groupSections(getVisibleSections(android)).map((entry) => entry.group)).toEqual(['account', 'preferences', 'device', 'about']);
     expect(groupSections(getVisibleSections(webNoNotify)).map((entry) => entry.group)).toEqual(['account', 'preferences', 'about']);

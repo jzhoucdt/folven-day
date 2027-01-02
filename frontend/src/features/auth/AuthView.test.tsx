@@ -334,6 +334,40 @@ describe('AuthView single sign-on', () => {
     await act(async () => root.render(<AuthView />));
     expect(container.querySelector('[role=alert]')?.textContent).toBe('无法连接到行板服务器。');
     expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('button[type=submit]')).toBeNull();
+  });
+
+  it('shows local-merge reassurance and Retry/Continue offline recovery when /auth/config fails', async () => {
+    useI18nStore.getState().setLanguage('en-US');
+    const onClose = vi.fn();
+    let fail = true;
+    mocks.request.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/auth/config') {
+        if (fail) throw new SyntaxError('Unexpected token <');
+        return { auth_mode: 'password', allow_signup: true, provider: 'none', site_key: '' };
+      }
+      if (path.endsWith('/providers')) return { oidc: { enabled: false, display_name: '' } };
+      return undefined;
+    });
+
+    await act(async () => root.render(<AuthView fromLocalOnly onClose={onClose} />));
+    expect(container.textContent).toContain('Signing in creates a local safety backup and merges your existing local tasks into your account.');
+    expect(container.querySelector('[role=alert]')?.textContent).toBe('Could not connect to the Folven Day server.');
+    expect(container.querySelector('button[type=submit]')).toBeNull();
+
+    const buttons = [...container.querySelectorAll('button')];
+    const retryBtn = buttons.find((item) => item.textContent?.trim() === 'Retry connection');
+    const offlineBtn = buttons.find((item) => item.textContent?.trim() === 'Continue offline');
+    expect(retryBtn).toBeTruthy();
+    expect(offlineBtn).toBeTruthy();
+
+    await act(async () => offlineBtn?.click());
+    expect(onClose).toHaveBeenCalledOnce();
+
+    fail = false;
+    await act(async () => retryBtn?.click());
+    expect(container.querySelector('[autocomplete=current-password]')).toBeTruthy();
+    expect(container.querySelector('button[type=submit]')?.textContent?.trim()).toBe('Sign in');
   });
 
   it.each(['password', 'sms'])('preserves explicit %s config without probing Folven ID', async (auth_mode) => {
