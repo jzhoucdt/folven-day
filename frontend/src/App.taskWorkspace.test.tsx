@@ -130,7 +130,8 @@ it('shows the local welcome immediately while the local task read is pending', a
   fixtures.tasksReady = false;
   await renderWorkspace('tasks', 1280, 'zh-CN', []);
   expect(screen.getByText(localWelcome)).toBeTruthy();
-  expect(screen.getByRole('button', { name: '配置同步与 AI →' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '试试示例日程 →' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '配置同步与 AI →' })).toBeNull();
   expect(screen.queryByText(syncLoading)).toBeNull();
 });
 
