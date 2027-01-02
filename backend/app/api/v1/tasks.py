@@ -8,7 +8,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.crud_helpers import create_row, dump_model, owned, update_row
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_ws_hub
 from app.db.models import FocusSession, Project, Subtask, Tag, Task, TaskComment, UserPreference
 from app.db.session import get_session
 from app.schemas.tasks import (
@@ -21,6 +21,7 @@ from app.schemas.tasks import (
 from app.services.lunar_holiday import date_metadata
 from app.services.reminders import default_reminder_offsets
 from app.services.sync_engine import TaskStatus, commit_entity
+from app.ws.hub import WebSocketHub
 
 router = APIRouter(tags=["tasks"])
 
@@ -50,13 +51,18 @@ async def list_tasks(
 
 
 @router.post("/tasks", status_code=201, response_model=TaskResponse)
-async def create_task(data: TaskWrite, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def create_task(
+    data: TaskWrite,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     values = data.model_dump(exclude_unset=True)
     if not values.get("title"):
         raise HTTPException(422, "title is required")
     if "reminder_offsets_json" not in values:
         values["reminder_offsets_json"] = default_reminder_offsets(values.get("start_at"), values.get("due_at"))
-    return dump_model(await create_row(db, Task, user.id, values))
+    return dump_model(await create_row(db, Task, user.id, values, ws_hub=ws_hub))
 
 
 @router.get("/tasks/{task_id}", response_model=TaskDetailResponse)
@@ -69,41 +75,69 @@ async def get_task(task_id: UUID, user=Depends(get_current_user), db: AsyncSessi
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskResponse)
-async def patch_task(task_id: UUID, data: TaskWrite, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def patch_task(
+    task_id: UUID,
+    data: TaskWrite,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     row = await owned(db, Task, user.id, task_id, for_write=True)
     was_completed = row.status == "completed"
     update_row(row, data.model_dump(exclude_unset=True))
-    await commit_entity(db, row, repeat_task=row.status == "completed" and not was_completed)
+    await commit_entity(db, row, repeat_task=row.status == "completed" and not was_completed, ws_hub=ws_hub)
     return dump_model(row)
 
 
 @router.post("/tasks/{task_id}/abandon", response_model=TaskResponse)
-async def abandon_task(task_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def abandon_task(
+    task_id: UUID,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     row = await owned(db, Task, user.id, task_id, for_write=True)
     update_row(row, {"status": "abandoned"})
-    await commit_entity(db, row)
+    await commit_entity(db, row, ws_hub=ws_hub)
     return dump_model(row)
 
 
 @router.delete("/tasks/{task_id}", status_code=204)
-async def delete_task(task_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def delete_task(
+    task_id: UUID,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     row = await owned(db, Task, user.id, task_id, for_write=True)
     row.deleted_at, row.version = datetime.now(UTC), row.version + 1
-    await commit_entity(db, row, "delete")
+    await commit_entity(db, row, "delete", ws_hub=ws_hub)
 
 
 @router.post("/tasks/{task_id}/subtasks", status_code=201, response_model=SubtaskResponse)
-async def create_subtask(task_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def create_subtask(
+    task_id: UUID,
+    data: dict[str, Any],
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     await owned(db, Task, user.id, task_id)
     data["task_id"] = task_id
-    return dump_model(await create_row(db, Subtask, user.id, data))
+    return dump_model(await create_row(db, Subtask, user.id, data, ws_hub=ws_hub))
 
 
 @router.patch("/subtasks/{subtask_id}", response_model=SubtaskResponse)
-async def patch_subtask(subtask_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def patch_subtask(
+    subtask_id: UUID,
+    data: dict[str, Any],
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     row = await owned(db, Subtask, user.id, subtask_id, for_write=True)
     update_row(row, data)
-    await commit_entity(db, row)
+    await commit_entity(db, row, ws_hub=ws_hub)
     return dump_model(row)
 
 
@@ -113,33 +147,56 @@ async def get_subtask(subtask_id: UUID, user=Depends(get_current_user), db: Asyn
 
 
 @router.delete("/subtasks/{subtask_id}", status_code=204)
-async def delete_subtask(subtask_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def delete_subtask(
+    subtask_id: UUID,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     row = await owned(db, Subtask, user.id, subtask_id, for_write=True)
     row.deleted_at, row.version = datetime.now(UTC), row.version + 1
-    await commit_entity(db, row, "delete")
+    await commit_entity(db, row, "delete", ws_hub=ws_hub)
 
 
-async def _create_comment(task_id: UUID, data: dict[str, Any], kind: str, user, db: AsyncSession):
+async def _create_comment(task_id: UUID, data: dict[str, Any], kind: str, user, db: AsyncSession, ws_hub: WebSocketHub):
     await owned(db, Task, user.id, task_id)
     data.update(task_id=task_id, kind=kind)
-    return dump_model(await create_row(db, TaskComment, user.id, data))
+    return dump_model(await create_row(db, TaskComment, user.id, data, ws_hub=ws_hub))
 
 
 @router.post("/tasks/{task_id}/comments", status_code=201, response_model=TaskCommentResponse)
-async def create_comment(task_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    return await _create_comment(task_id, data, "comment", user, db)
+async def create_comment(
+    task_id: UUID,
+    data: dict[str, Any],
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
+    return await _create_comment(task_id, data, "comment", user, db, ws_hub)
 
 
 @router.post("/tasks/{task_id}/logs", status_code=201, response_model=TaskCommentResponse)
-async def create_task_log(task_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
-    return await _create_comment(task_id, data, "log", user, db)
+async def create_task_log(
+    task_id: UUID,
+    data: dict[str, Any],
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
+    return await _create_comment(task_id, data, "log", user, db, ws_hub)
 
 
 @router.patch("/task-comments/{comment_id}", response_model=TaskCommentResponse)
-async def patch_comment(comment_id: UUID, data: dict[str, Any], user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def patch_comment(
+    comment_id: UUID,
+    data: dict[str, Any],
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     row = await owned(db, TaskComment, user.id, comment_id, for_write=True)
     update_row(row, data)
-    await commit_entity(db, row)
+    await commit_entity(db, row, ws_hub=ws_hub)
     return dump_model(row)
 
 
@@ -149,10 +206,15 @@ async def get_comment(comment_id: UUID, user=Depends(get_current_user), db: Asyn
 
 
 @router.delete("/task-comments/{comment_id}", status_code=204)
-async def delete_comment(comment_id: UUID, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def delete_comment(
+    comment_id: UUID,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     row = await owned(db, TaskComment, user.id, comment_id, for_write=True)
     row.deleted_at, row.version = datetime.now(UTC), row.version + 1
-    await commit_entity(db, row, "delete")
+    await commit_entity(db, row, "delete", ws_hub=ws_hub)
 
 
 @router.get("/calendar/week", response_model=WeekViewResponse)

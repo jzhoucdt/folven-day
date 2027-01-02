@@ -15,6 +15,7 @@ from app.mcp_server.auth import AccountDisabledError, AuthenticationError, McpPr
 from app.mcp_server.modules import current_modules, parse_modules
 from app.mcp_server.server import create_mcp_server
 from app.mcp_server.tools.daily import current_principal
+from app.ws.hub import WebSocketHub
 
 VALID_OAUTH_SCOPES = frozenset({"read", "write"})
 
@@ -140,7 +141,12 @@ class PatAuthMiddleware:
             current_principal.reset(token)
 
 
-def create_mcp_asgi_app(session_factory: async_sessionmaker, settings):
+def create_mcp_asgi_app(
+    session_factory: async_sessionmaker,
+    settings,
+    *,
+    ws_hub: WebSocketHub | None = None,
+):
     """Create the MCP ASGI application to mount at ``/mcp`` in FastAPI."""
-    server = create_mcp_server(session_factory, settings)
+    server = create_mcp_server(session_factory, settings, ws_hub=ws_hub)
     return PatAuthMiddleware(server.streamable_http_app(), session_factory, settings, server=server)

@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import FormData, Headers, UploadFile as MultipartUploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_ws_hub
 from app.api.v1.preferences import avatar_storage_path, commit_profile
 from app.core.config import Settings
 from app.db.models import Attachment, DeviceSession, Task, User
@@ -67,6 +67,7 @@ from app.services.object_storage import (
     validate_attachment_metadata,
 )
 from app.services.sync_engine import acquire_user_sync_lock, commit_entity
+from app.ws.hub import WebSocketHub
 
 router = APIRouter(prefix="/files", tags=["files"])
 _SAFE_FILENAME = re.compile(r"[^A-Za-z0-9._-]+")
@@ -533,6 +534,7 @@ async def confirm_file_upload(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(_file_storage_settings),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ):
     claims = _decode_upload_token(settings, body.upload_token, _FILE_PRESIGN_PURPOSE, user.id)
     parsed = parse_storage_path(claims.storage_path)
@@ -579,7 +581,7 @@ async def confirm_file_upload(
     )
     try:
         session.add(attachment)
-        await commit_entity(session, attachment)
+        await commit_entity(session, attachment, ws_hub=ws_hub)
     except Exception:
         if session.in_transaction():
             with suppress(httpx.HTTPError, OSError, HTTPException):
@@ -596,6 +598,7 @@ async def upload_file(
     task_id: UUID | None = Form(None),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ):
     max_upload_bytes = request.app.state.settings.max_upload_bytes
     content_length = request.headers.get("content-length")
@@ -614,7 +617,7 @@ async def upload_file(
         await _check_user_storage_limit(session, settings, user_id, attachment.size_bytes)
         await _record_upload_activity(request, session)
         session.add(attachment)
-        await _finish_upload_write(commit_entity(session, attachment))
+        await _finish_upload_write(commit_entity(session, attachment, ws_hub=ws_hub))
     except (Exception, asyncio.CancelledError):
         await _discard_uncommitted_upload(session, settings, attachment)
         raise
@@ -746,8 +749,13 @@ async def presign_avatar_upload(
 
 
 @avatar_router.post("/avatar/confirm", response_model=AvatarUploadResponse, response_model_exclude_unset=True)
-async def confirm_avatar_upload(body: AvatarConfirmRequest, user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session), settings: Settings = Depends(_avatar_storage_settings)):
+async def confirm_avatar_upload(
+    body: AvatarConfirmRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(_avatar_storage_settings),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     claims = _decode_upload_token(settings, body.upload_token, _AVATAR_PRESIGN_PURPOSE, user.id)
     if claims.mime_type not in AVATAR_INPUT_MIME_TYPES:
         raise HTTPException(400, "Avatar must be a valid PNG, JPEG, or WebP image")
@@ -812,7 +820,7 @@ async def confirm_avatar_upload(body: AvatarConfirmRequest, user: User = Depends
         await session.flush()
         user.avatar_file_id = attachment.id
         user.version += 1
-        await commit_profile(session, user, avatar_url=avatar_url)
+        await commit_profile(session, user, avatar_url=avatar_url, ws_hub=ws_hub)
     except Exception:
         if session.in_transaction():
             with suppress(Exception):
@@ -837,6 +845,7 @@ async def upload_avatar(
     request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ):
     settings: Settings = request.app.state.settings
     user_id = user.id
@@ -863,7 +872,7 @@ async def upload_avatar(
         await session.flush()
         user.avatar_file_id = attachment.id
         user.version += 1
-        await _finish_upload_write(commit_profile(session, user, avatar_url=avatar_url))
+        await _finish_upload_write(commit_profile(session, user, avatar_url=avatar_url, ws_hub=ws_hub))
     except (Exception, asyncio.CancelledError):
         if attachment is not None:
             await _discard_uncommitted_upload(session, settings, attachment)

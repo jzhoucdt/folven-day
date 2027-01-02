@@ -16,12 +16,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, Upload
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_ws_hub
 from app.core.security import as_utc
 from app.db.models import CalendarFeedToken, Task, User
 from app.db.session import get_session
 from app.services.ical_service import parse_vcalendar, tasks_to_vcalendar
 from app.services.sync_engine import acquire_user_sync_lock, commit_changes, record_change
+from app.ws.hub import WebSocketHub
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
 MAX_ICS_BYTES = 5 * 1024 * 1024
@@ -157,6 +158,7 @@ async def import_ics(
     file: UploadFile,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ):
     try:
         if not (file.filename or "").lower().endswith(".ics"):
@@ -215,7 +217,7 @@ async def import_ics(
 
         await db.flush()
         changes = [record_change(db, "task", task) for task in changed_tasks]
-        await commit_changes(db, changes)
+        await commit_changes(db, changes, ws_hub=ws_hub)
 
     return {"created": created, "updated": updated, "skipped": result.skipped, "warnings": result.warnings}
 

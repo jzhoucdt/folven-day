@@ -11,7 +11,7 @@ from app.services.auth_verification import (
     InvalidSessionError,
     verify_access_session,
 )
-from app.ws.hub import hub
+from app.ws.hub import WebSocketHub
 
 router = APIRouter()
 
@@ -19,6 +19,7 @@ router = APIRouter()
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket, token: str):
     settings: Settings = websocket.app.state.settings
+    ws_hub: WebSocketHub = websocket.app.state.ws_hub
     try:
         payload = decode_access_token(token, settings)
         user_id = UUID(payload["sub"])
@@ -36,7 +37,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str):
                 return 4403
             return None
 
-    if not await hub.connect(user_id, session_id, websocket, authorization_close_code):
+    if not await ws_hub.connect(user_id, session_id, websocket, authorization_close_code):
         return
     try:
         while True:
@@ -49,8 +50,8 @@ async def websocket_endpoint(websocket: WebSocket, token: str):
                     message = None
                 is_ping = isinstance(message, dict) and message.get("type") == "ping"
             if is_ping and websocket.application_state == WebSocketState.CONNECTED:
-                await hub.send_text(user_id, websocket, "pong")
+                await ws_hub.send_text(user_id, websocket, "pong")
     except WebSocketDisconnect:
         pass
     finally:
-        await hub.disconnect(user_id, websocket)
+        await ws_hub.disconnect(user_id, websocket)
