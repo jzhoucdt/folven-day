@@ -1,14 +1,16 @@
 import json
-from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from sqlalchemy import select
 from starlette.websockets import WebSocketState
 
 from app.core.config import Settings
 from app.core.security import decode_access_token
-from app.db.models import DeviceSession, User
+from app.services.auth_verification import (
+    AccountDisabledError,
+    InvalidSessionError,
+    verify_access_session,
+)
 from app.ws.hub import WebSocketHub
 
 router = APIRouter()
@@ -27,18 +29,11 @@ async def websocket_endpoint(websocket: WebSocket, token: str):
         return
     async def authorization_close_code() -> int | None:
         async with websocket.app.state.session_factory() as db:
-            device = await db.scalar(
-                select(DeviceSession.id).where(
-                    DeviceSession.id == session_id,
-                    DeviceSession.user_id == user_id,
-                    DeviceSession.revoked_at.is_(None),
-                    DeviceSession.expires_at > datetime.now(UTC),
-                )
-            )
-            if device is None:
+            try:
+                await verify_access_session(db, user_id, session_id, touch_last_active=False)
+            except InvalidSessionError:
                 return 4401
-            user = await db.get(User, user_id)
-            if user is None or user.is_active is not True:
+            except AccountDisabledError:
                 return 4403
             return None
 

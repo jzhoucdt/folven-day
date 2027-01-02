@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import McpToken, User
-
-TOKEN_PATTERN = re.compile(r"^dos_pat_([A-Za-z0-9]{1,32})_([A-Za-z0-9_-]+)$")
+from app.core.security import PAT_TOKEN_PATTERN as TOKEN_PATTERN
+from app.services.auth_verification import (
+    AccountDisabledError as ServiceAccountDisabledError,
+    verify_pat,
+)
 
 
 @dataclass(frozen=True)
@@ -45,41 +42,22 @@ async def authenticate_token(
     if len(parts) != 2 or parts[0].lower() != "bearer":
         raise AuthenticationError("Missing bearer token")
     token = parts[1]
-    match = TOKEN_PATTERN.fullmatch(token)
-    if match is None:
+    try:
+        found = await verify_pat(
+            token,
+            session,
+            active_only=False,
+            raise_on_disabled=True,
+            record_usage=True,
+            client_ip=client_ip,
+            throttle_seconds=60,
+        )
+    except ServiceAccountDisabledError as exc:
+        raise AccountDisabledError(str(exc)) from None
+    if found is None:
         raise AuthenticationError("Invalid token")
-
-    prefix = match.group(1)
-    result = await session.execute(select(McpToken).where(McpToken.key_prefix == prefix))
-    candidates = result.scalars().all()
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    now = datetime.now(UTC)
-    found = next(
-        (
-            candidate
-            for candidate in candidates
-            if hmac.compare_digest(candidate.token_hash, token_hash)
-        ),
-        None,
-    )
-    if found is None or found.revoked_at is not None:
-        raise AuthenticationError("Invalid token")
-    if found.expires_at is not None:
-        expires_at = found.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-        if expires_at <= now:
-            raise AuthenticationError("Expired token")
-
-    if not await session.scalar(select(User.is_active).where(User.id == found.user_id)):
-        raise AccountDisabledError("Account is disabled")
     principal = McpPrincipal(found.user_id, found.id, frozenset(found.scopes_json or []))
-    last_used = found.last_used_at
-    if last_used is not None and last_used.tzinfo is None:
-        last_used = last_used.replace(tzinfo=UTC)
-    if last_used is None or (now - last_used).total_seconds() >= 60 or found.last_ip != client_ip:
-        found.last_used_at = now
-        found.last_ip = client_ip
+    if session.dirty:
         await session.commit()
     return principal
 
@@ -87,3 +65,14 @@ async def authenticate_token(
 def require_scope(principal: McpPrincipal, scope: str) -> None:
     if scope not in principal.scopes and "admin" not in principal.scopes:
         raise ScopeError(f"Token requires the {scope!r} scope")
+
+
+__all__ = [
+    "AccountDisabledError",
+    "AuthenticationError",
+    "McpPrincipal",
+    "ScopeError",
+    "TOKEN_PATTERN",
+    "authenticate_token",
+    "require_scope",
+]

@@ -39,11 +39,11 @@ describe('runVersionCheck + describeVersion', () => {
     expect(notice?.linkUrl).toBe('https://github.com/jzhoucdt/folven-day/releases/tag/v0.1.11');
   });
 
-  it('state 2: server already upgraded, client should download the latest', async () => {
+  it('state 2: offers a client update with generic release copy', async () => {
     const result = await checkVersion({ client: '0.1.9', request: serverAt('0.1.11'), fetcher: fetcherFor('v0.1.11') });
     expect(result.state).toBe('client-upgrade');
     const notice = describeVersion(result);
-    expect(notice?.message).toBe('服务端已升级至 v0.1.11，点击前往下载最新客户端');
+    expect(notice?.message).toBe('发现新版本 v0.1.11，点击更新客户端');
     expect(notice?.copyCommand).toBeNull();
     expect(notice?.linkUrl).toContain('/releases/tag/v0.1.11');
   });

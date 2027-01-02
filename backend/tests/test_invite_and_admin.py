@@ -13,11 +13,11 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import Settings
-from app.core.security import verify_pat
 from app.db.models import Base
 from app.db.session import create_db_engine
 from app.main import create_app
 from app.services.accounts import create_account
+from app.services.auth_verification import verify_pat
 
 AUTH = "/api/v1/auth"
 INVITES = "/api/v1/admin/invites"

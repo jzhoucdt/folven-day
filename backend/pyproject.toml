@@ -45,6 +45,7 @@ version = {attr = "app.APP_VERSION"}
 include = ["app", "app.*"]
 
 [tool.setuptools.package-data]
+"app.core" = ["release_policy.json"]
 "app.mcp_server" = ["assets/*.png", "assets/*.svg", "assets/*.ico"]
 
 [tool.pytest.ini_options]

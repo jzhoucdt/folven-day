@@ -11,9 +11,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_ws_hub
-from app.core.security import verify_pat
 from app.db.models import Task, User
 from app.db.session import get_session
+from app.services.auth_verification import verify_pat
 from app.services.ical_service import parse_vcalendar
 from app.services.sync_engine import acquire_user_sync_lock, commit_entity
 from app.ws.hub import WebSocketHub
@@ -62,12 +62,10 @@ async def authenticate(request: Request, db: AsyncSession = Depends(get_session)
         raise unauthorized
 
     with db.no_autoflush:
-        pat = await verify_pat(token, db)
+        pat = await verify_pat(token, db, record_usage=False)
         user = await db.get(User, pat.user_id) if pat is not None else None
     if user is None:
         raise unauthorized
-    # The shared verifier records usage for MCP callers. DAV discovery is read-only.
-    db.expunge(pat)
     names = [getattr(user, field, None) for field in ("email", "username")]
     phones = (getattr(user, "phone_e164", None), getattr(user, "phone", None))
     if not (

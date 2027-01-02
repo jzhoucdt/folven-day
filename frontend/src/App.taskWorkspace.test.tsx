@@ -482,3 +482,11 @@ it('scrolls the desktop navigation independently of the rail menus and footer', 
   fireEvent.click(within(footer).getByRole('button', { name: 'Open profile settings' }));
   expect(within(footer).getByRole('textbox', { name: 'Display name / username' })).toBeTruthy();
 });
+
+it('aligns the mobile Calendar quick-task FAB z-index with the Tasks FAB layer', async () => {
+  await renderWorkspace('calendar', 375, 'en-US', []);
+
+  const quickTaskFab = screen.getByRole('button', { name: 'Quick add task' });
+  expect(quickTaskFab.classList.contains('z-[40]')).toBe(true);
+  expect(quickTaskFab.classList.contains('z-20')).toBe(false);
+});

@@ -58,6 +58,7 @@ describe('Android OIDC sign-in', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup(); window.history.replaceState(null, '', '/'); localStorage.clear();
     listeners.clear(); pendingCallback = null; vi.unstubAllGlobals(); vi.restoreAllMocks();
   });
