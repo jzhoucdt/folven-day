@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Task, User
 from app.services.sync_engine import SYNC_MANAGED_FIELDS, acquire_user_sync_lock, commit_entity, serialize_entity
+from app.ws.hub import WebSocketHub
 
 SENSITIVE_MODEL_COLUMNS = frozenset({"password_hash"})
 
@@ -61,12 +62,19 @@ def _write_values(model, data: dict) -> dict:
     return values
 
 
-async def create_row(session: AsyncSession, model, user_id: UUID, data: dict):
+async def create_row(
+    session: AsyncSession,
+    model,
+    user_id: UUID,
+    data: dict,
+    *,
+    ws_hub: WebSocketHub | None = None,
+):
     await acquire_user_sync_lock(session, user_id)
     values = _write_values(model, data)
     row = model(user_id=user_id, **values)
     session.add(row)
-    await commit_entity(session, row)
+    await commit_entity(session, row, ws_hub=ws_hub)
     return row
 
 

@@ -12,6 +12,7 @@ from app import APP_VERSION
 from app.mcp_server import BRAND_ASSETS, SERVER_NAME
 from app.mcp_server.modules import module_enabled
 from app.mcp_server.tools.daily import register_daily_tools
+from app.ws.hub import WebSocketHub, get_default_hub
 
 ICON_DATA = b64encode((BRAND_ASSETS / "dailyos-logo.svg").read_bytes()).decode("ascii")
 
@@ -26,7 +27,12 @@ class _DailyFastMCP(FastMCP):
         return await super().call_tool(name, arguments)
 
 
-def create_mcp_server(session_factory: async_sessionmaker, settings) -> FastMCP:
+def create_mcp_server(
+    session_factory: async_sessionmaker,
+    settings,
+    *,
+    ws_hub: WebSocketHub | None = None,
+) -> FastMCP:
     server = _DailyFastMCP(
         SERVER_NAME,
         instructions="DailyOS task, project, habit, and focus tools.",
@@ -41,5 +47,5 @@ def create_mcp_server(session_factory: async_sessionmaker, settings) -> FastMCP:
     # FastMCP in mcp 1.30.0 has no version parameter: serverInfo.version otherwise
     # falls back to the installed SDK package version, so inject the app version explicitly.
     server._mcp_server.version = APP_VERSION
-    register_daily_tools(server, session_factory)
+    register_daily_tools(server, session_factory, ws_hub=ws_hub if ws_hub is not None else get_default_hub())
     return server

@@ -277,3 +277,7 @@ class WebSocketHub:
 
 
 hub = WebSocketHub()
+
+
+def get_default_hub() -> WebSocketHub:
+    return hub

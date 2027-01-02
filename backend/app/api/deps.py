@@ -15,6 +15,7 @@ from app.services.auth_verification import (
     InvalidSessionError,
     verify_access_session,
 )
+from app.ws.hub import WebSocketHub
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -44,4 +45,11 @@ async def get_current_user(
     return user
 
 
-__all__ = ["bearer", "get_current_user"]
+def get_ws_hub(request: Request) -> WebSocketHub:
+    ws_hub = getattr(request.app.state, "ws_hub", None)
+    if ws_hub is None:
+        raise RuntimeError("WebSocketHub is not initialized on application.state.ws_hub")
+    return ws_hub
+
+
+__all__ = ["bearer", "get_current_user", "get_ws_hub"]

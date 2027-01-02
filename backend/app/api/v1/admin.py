@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_ws_hub
 from app.api.v1.announcements import AnnouncementLevel, AnnouncementResponse, UtcTimestamp
 from app.core.security import as_utc
 from app.db.models import InviteCode, SystemAnnouncement, User
@@ -31,7 +31,7 @@ from app.services.accounts import (
     seat_limit_guard,
 )
 from app.services.sync_engine import acquire_user_sync_lock
-from app.ws.hub import hub
+from app.ws.hub import WebSocketHub
 
 INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 InviteStatus = Literal["active", "exhausted", "expired", "revoked"]
@@ -233,7 +233,12 @@ async def list_users(db: DbSession) -> list[AdminUserResponse]:
 
 @router.patch("/users/{user_id}")
 async def update_user(
-    user_id: UUID, payload: UserUpdate, request: Request, current_user: AdminUser, db: DbSession,
+    user_id: UUID,
+    payload: UserUpdate,
+    request: Request,
+    current_user: AdminUser,
+    db: DbSession,
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ) -> AdminUserResponse:
     if user_id == current_user.id and payload.get("is_active") is False:
         raise HTTPException(400, "Cannot disable your own account")
@@ -275,7 +280,7 @@ async def update_user(
         await db.rollback()
         raise HTTPException(403, "Seat limit reached") from None
     if disabling:
-        await hub.close_user(user.id)
+        await ws_hub.close_user(user.id)
     return _user_response(user, invite_code)
 
 
@@ -285,6 +290,7 @@ async def reset_user_password(
     payload: AdminResetPasswordRequest,
     current_user: AdminUser,
     db: DbSession,
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
 ) -> dict[str, str | int]:
     await acquire_user_sync_lock(db, user_id)
     await db.refresh(current_user)
@@ -295,7 +301,7 @@ async def reset_user_password(
     user.password_hash = await run_in_threadpool(hash_password, payload.new_password)
     revoked_ids, revoked_count = await revoke_user_sessions(db, user.id)
     await db.commit()
-    await hub.close_sessions(user.id, revoked_ids)
+    await ws_hub.close_sessions(user.id, revoked_ids)
     return {"status": "ok", "user_id": str(user.id), "revoked_count": revoked_count}
 
 

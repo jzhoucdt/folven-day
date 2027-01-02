@@ -2,17 +2,18 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, BeforeValidator, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.crud_helpers import create_row, dump_model, owned, update_row
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_ws_hub
 from app.db.models import FocusSession, Task
 from app.db.session import get_session
 from app.schemas.focus import FocusSessionResponse, FocusStatsResponse
 from app.services.sync_engine import ACTIVE_FOCUS_STATUSES, acquire_user_sync_lock, commit_entity, find_active_focus
+from app.ws.hub import WebSocketHub
 
 router = APIRouter(prefix="/focus", tags=["focus"])
 MAX_ACTUAL_SECONDS = 2_147_483_647  # PostgreSQL integer column limit.
@@ -53,16 +54,17 @@ class FocusLog(BaseModel):
     actual_seconds: FocusDuration = 0
 
 
-async def _broadcast(request: Request, user_id: UUID, session: FocusSession):
-    hub = getattr(request.app.state, "ws_hub", None)
-    if hub is None:
-        from app.ws.hub import hub as hub_instance
-        hub = hub_instance
-    await hub.broadcast(user_id, "focus_state_changed", dump_model(session))
+async def _broadcast(ws_hub: WebSocketHub, user_id: UUID, session: FocusSession):
+    await ws_hub.broadcast(user_id, "focus_state_changed", dump_model(session))
 
 
 @router.post("/start", status_code=201, response_model=FocusSessionResponse)
-async def start_focus(data: FocusStart, request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def start_focus(
+    data: FocusStart,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     await acquire_user_sync_lock(db, user.id)
     if await find_active_focus(db, user.id):
         raise HTTPException(409, "A focus session is already active")
@@ -72,13 +74,18 @@ async def start_focus(data: FocusStart, request: Request, user=Depends(get_curre
         ))
         if task_id is None:
             raise HTTPException(404, "Task not found")
-    session = await create_row(db, FocusSession, user.id, {**data.model_dump(), "status": "running"})
-    await _broadcast(request, user.id, session)
+    session = await create_row(db, FocusSession, user.id, {**data.model_dump(), "status": "running"}, ws_hub=ws_hub)
+    await _broadcast(ws_hub, user.id, session)
     return dump_model(session)
 
 
 @router.post("/{session_id}/pause", response_model=FocusSessionResponse)
-async def pause_focus(session_id: UUID, request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def pause_focus(
+    session_id: UUID,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     session = await owned(db, FocusSession, user.id, session_id, for_write=True)
     if session.status != "running":
         raise HTTPException(409, "Session is not running")
@@ -87,25 +94,36 @@ async def pause_focus(session_id: UUID, request: Request, user=Depends(get_curre
     session.actual_seconds += max(0, int((now - started).total_seconds()))
     session.status = "paused"
     session.version += 1
-    await commit_entity(db, session)
-    await _broadcast(request, user.id, session)
+    await commit_entity(db, session, ws_hub=ws_hub)
+    await _broadcast(ws_hub, user.id, session)
     return dump_model(session)
 
 
 @router.post("/{session_id}/resume", response_model=FocusSessionResponse)
-async def resume_focus(session_id: UUID, request: Request, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def resume_focus(
+    session_id: UUID,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     session = await owned(db, FocusSession, user.id, session_id, for_write=True)
     if session.status != "paused":
         raise HTTPException(409, "Session is not paused")
     session.status, session.started_at = "running", datetime.now(UTC)
     session.version += 1
-    await commit_entity(db, session)
-    await _broadcast(request, user.id, session)
+    await commit_entity(db, session, ws_hub=ws_hub)
+    await _broadcast(ws_hub, user.id, session)
     return dump_model(session)
 
 
 @router.post("/{session_id}/stop", response_model=FocusSessionResponse)
-async def stop_focus(session_id: UUID, request: Request, data: FocusStop | None = None, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def stop_focus(
+    session_id: UUID,
+    data: FocusStop | None = None,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     session = await owned(db, FocusSession, user.id, session_id, for_write=True)
     if session.status == "completed":
         return dump_model(session)
@@ -123,16 +141,22 @@ async def stop_focus(session_id: UUID, request: Request, data: FocusStop | None 
     if data and data.note:
         session.note = data.note
     session.version += 1
-    await commit_entity(db, session)
-    await _broadcast(request, user.id, session)
+    await commit_entity(db, session, ws_hub=ws_hub)
+    await _broadcast(ws_hub, user.id, session)
     return dump_model(session)
 
 
 @router.post("/{session_id}/log", status_code=201, response_model=FocusSessionResponse)
-async def log_focus(session_id: UUID, data: FocusLog, user=Depends(get_current_user), db: AsyncSession = Depends(get_session)):
+async def log_focus(
+    session_id: UUID,
+    data: FocusLog,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    ws_hub: WebSocketHub = Depends(get_ws_hub),
+):
     session = await owned(db, FocusSession, user.id, session_id, for_write=True)
     update_row(session, data.model_dump(exclude_unset=True))
-    await commit_entity(db, session)
+    await commit_entity(db, session, ws_hub=ws_hub)
     return dump_model(session)
 
 
