@@ -2,8 +2,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { t, useI18nStore } from '../i18n';
 import type { VersionCheckResult } from '../lib/versionCheck';
+import * as versionStatus from '../lib/versionStatus';
 import type { DesktopUpdateProgress, DesktopUpdateReady } from '../native/tauriBridge';
 import { VersionHintBanner } from './VersionHintBanner';
+
+const originalLanguage = useI18nStore.getState().preference;
 
 const updater = vi.hoisted(() => ({
   isTauri: vi.fn(),
@@ -40,6 +43,14 @@ const clientUpgrade: VersionCheckResult = {
   latest: { version: '1.0.4', url: releaseUrl, notes: '', source: 'github' },
   offline: false,
 };
+const serverUpgrade: VersionCheckResult = {
+  state: 'server-upgrade',
+  client: '1.0.3',
+  server: '1.0.0',
+  legacy: false,
+  latest: { version: '1.0.3', url: 'https://github.com/jzhoucdt/folven-day/releases/tag/v1.0.3', source: 'github', notes: '' },
+  offline: false,
+};
 const metadata = { version: '1.0.4', notes: '', pub_date: '', min_server_version: '1.0.3' };
 const ready: DesktopUpdateReady = { ...metadata, ready: true };
 const localizedCopy = [
@@ -62,7 +73,42 @@ describe('VersionHintBanner', () => {
     updater.subscribe.mockReset().mockResolvedValue(updater.unsubscribe);
   });
 
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    useI18nStore.getState().setLanguage(originalLanguage);
+    vi.restoreAllMocks();
+  });
+
+  it('shows copied feedback when copyText succeeds', async () => {
+    updater.isTauri.mockReturnValue(false);
+    updater.useVersionCheck.mockReturnValue({ result: serverUpgrade });
+    vi.spyOn(versionStatus, 'copyText').mockResolvedValueOnce(true);
+    render(<VersionHintBanner />);
+
+    fireEvent.click(screen.getByRole('button', { name: t('views.version.copyUpgrade') }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: t('views.version.copied') })).toBeTruthy();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows visible failure feedback and selectable command when copyText returns false', async () => {
+    updater.isTauri.mockReturnValue(false);
+    updater.useVersionCheck.mockReturnValue({ result: serverUpgrade });
+    vi.spyOn(versionStatus, 'copyText').mockResolvedValueOnce(false);
+    render(<VersionHintBanner />);
+
+    fireEvent.click(screen.getByRole('button', { name: t('views.version.copyUpgrade') }));
+
+    await waitFor(() => {
+      const alert = screen.getByRole('alert');
+      expect(alert.textContent).toContain(t('views.version.copyFailed'));
+      expect(alert.textContent).toContain(versionStatus.UPGRADE_COMMAND);
+    });
+    expect(screen.queryByRole('button', { name: t('views.version.copied') })).toBeNull();
+  });
 
   it.each(localizedCopy)('pre-downloads and installs in Tauri with %s copy and live progress', async (locale, copy, oldCopy) => {
     useI18nStore.getState().setLanguage(locale);

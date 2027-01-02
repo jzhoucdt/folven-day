@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
+import { useBackdropDismiss } from '../../../lib/useBackdropDismiss';
 import { completeLogout, flushPendingOutbox, getLocalTaskCount, getPendingSyncCounts } from '../../../sessionLifecycle';
 import { messageFor } from '../common';
 import { dangerButton, primaryButton, quietButton } from '../styles';
@@ -14,6 +15,9 @@ export function SafeOfflineModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const detaching = useRef(false);
+  const backdropDismiss = useBackdropDismiss(!busy, () => {
+    if (!detaching.current) onClose();
+  });
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -57,7 +61,7 @@ export function SafeOfflineModal({ onClose }: { onClose: () => void }) {
   const pendingCount = pending ? pending.outboxCount + pending.attachmentUploadCount : 0;
   return <dialog ref={dialog} className="safe-offline-dialog" aria-modal="true" aria-labelledby="safe-offline-title" aria-describedby="safe-offline-description"
     onCancel={(event) => { event.preventDefault(); if (!detaching.current) onClose(); }}
-    onMouseDown={(event) => { if (event.target === event.currentTarget && !detaching.current) onClose(); }}>
+    {...backdropDismiss}>
     <section className="safe-offline-modal">
       <h2 id="safe-offline-title">{t('settings.offline.title')}</h2>
       <p id="safe-offline-description">{clearCache ? t('settings.offline.reassuranceClear') : count > 0 ? t('settings.offline.reassuranceCount', { count }) : t('settings.offline.reassurance')}</p>

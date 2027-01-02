@@ -1,6 +1,7 @@
 import { Copy, Download, Link2, RefreshCw, Server, Trash2, Upload } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
+import { copyTextToClipboard } from '../../../lib/clipboard';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { apiClient } from '../../../runtime';
 import { dateLabel, messageFor, type SettingsResult } from '../common';
@@ -106,10 +107,9 @@ export function CalendarSyncSection({ notify }: { notify: SettingsResult }) {
   }
 
   async function copyUrl(url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
+    if (await copyTextToClipboard(url)) {
       setCopiedUrl(url);
-    } catch {
+    } else {
       notify(t('settings.calendarSync.copyFailed'));
     }
   }

@@ -1,5 +1,6 @@
 import { extractServerVersion } from '@folven/desktop-updater';
 import { compareSemver } from './appUpdater';
+import { copyTextToClipboard } from './clipboard';
 
 export type VersionState = 'server-upgrade' | 'client-upgrade' | 'client-ahead' | 'up-to-date' | 'unknown';
 
@@ -88,6 +89,6 @@ export function dismissHint(id: string): void {
 
 export const UPGRADE_COMMAND = 'git pull && docker compose up -d --build';
 
-export async function copyText(text: string): Promise<boolean> {
-  try { await globalThis.navigator.clipboard.writeText(text); return true; } catch { return false; }
+export function copyText(text: string): Promise<boolean> {
+  return copyTextToClipboard(text);
 }

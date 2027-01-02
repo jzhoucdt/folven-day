@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "trusted_hosts": {
+    "github.com": {
+      "allowed_path_prefixes": [
+        "/jzhoucdt/folven-day/releases",
+        "/jzhoucdt/dailyos/releases"
+      ],
+      "allow_exact_prefix": true,
+      "allow_query": false
+    },
+    "objects.githubusercontent.com": {
+      "allowed_path_prefixes": [],
+      "allow_exact_prefix": true,
+      "allow_query": true
+    },
+    "release-assets.githubusercontent.com": {
+      "allowed_path_prefixes": [],
+      "allow_exact_prefix": true,
+      "allow_query": true
+    },
+    "dl.jzhou.zj.cn": {
+      "allowed_path_prefixes": [
+        "/dailyos"
+      ],
+      "allow_exact_prefix": false,
+      "allow_query": true
+    },
+    "dl.folven.cn": {
+      "allowed_path_prefixes": [
+        "/folven-day",
+        "/dailyos"
+      ],
+      "allow_exact_prefix": false,
+      "allow_query": true
+    }
+  },
+  "blocked_path_substrings": [
+    "%2f",
+    "%5c",
+    "%2e",
+    ".."
+  ],
+  "desktop_update_endpoints": [
+    "https://dl.jzhou.zj.cn/dailyos/latest.json",
+    "https://github.com/jzhoucdt/folven-day/releases/latest/download/latest.json",
+    "https://dl.folven.cn/folven-day/latest.json"
+  ],
+  "release_check": {
+    "github": {
+      "api_url": "https://api.github.com/repos/jzhoucdt/folven-day/releases/latest",
+      "releases_page_url": "https://github.com/jzhoucdt/folven-day/releases",
+      "latest_page_url": "https://github.com/jzhoucdt/folven-day/releases/latest"
+    },
+    "mirror": {
+      "api_url": "https://dl.jzhou.zj.cn/dailyos/latest.json",
+      "releases_page_url": "https://www.znovel.xyz/zh/download/",
+      "latest_page_url": "https://www.znovel.xyz/zh/download/"
+    }
+  },
+  "manifest_field_aliases": {
+    "version": [
+      "version",
+      "version_name"
+    ],
+    "url": [
+      "url",
+      "download_url"
+    ],
+    "signature": [
+      "signature"
+    ],
+    "notes": [
+      "notes",
+      "changelog"
+    ],
+    "pub_date": [
+      "pub_date",
+      "pubDate",
+      "created_at",
+      "published_at"
+    ],
+    "min_server_version": [
+      "min_server_version",
+      "minServerVersion"
+    ],
+    "force": [
+      "is_mandatory",
+      "force"
+    ],
+    "sha256": [
+      "sha256"
+    ]
+  }
+}

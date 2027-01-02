@@ -1,6 +1,5 @@
 import {
   compareSemver as compareSharedSemver,
-  isTrustedReleaseUrl,
   parseReleaseManifest,
   parseSemver,
   resolveAppVersion,
@@ -10,6 +9,8 @@ import { t } from '../i18n';
 import { isDemoMode } from '../demo/demoMode';
 import { isAndroidCapacitor } from '../native/androidBridge';
 import { isTauri, openTrustedReleaseUrl } from '../native/tauriBridge';
+import { ApiClient, apiClient } from './apiClient';
+import releasePolicy from './release-policy.json';
 
 export { isTrustedReleaseUrl, parseReleaseManifest, probeServerVersion } from '@folven/desktop-updater';
 
@@ -28,33 +29,88 @@ export interface ReleaseInfo {
   min_server_version?: string;
 }
 
-const dismissedKey = 'dailyos-update-dismissed';
+interface TrustedHostRule {
+  readonly allowed_path_prefixes: readonly string[];
+  readonly allow_exact_prefix: boolean;
+  readonly allow_query: boolean;
+}
 
+const dismissedKey = 'dailyos-update-dismissed';
+const rawHttpsPattern = /^https:\/\/([^/?#]+)([^?#]*)/i;
+const trustedHosts: ReadonlyMap<string, TrustedHostRule> = new Map(
+  Object.entries(releasePolicy.trusted_hosts).map(([host, rule]) => [host.toLowerCase(), rule]),
+);
+const blockedPathSubstrings: readonly string[] = releasePolicy.blocked_path_substrings.map((token) => token.toLowerCase());
+const additionalReleaseHosts: readonly string[] = [...trustedHosts.keys()].filter(
+  (host) => host !== 'github.com' && host !== 'dl.folven.cn' && host !== 'dl.jzhou.zj.cn',
+);
 const trustedReleaseUrlOptions = {
-  additionalHosts: ['objects.githubusercontent.com', 'release-assets.githubusercontent.com'],
+  additionalHosts: [...additionalReleaseHosts],
 };
 
-// Keep in sync with trusted_release_url in the desktop shell.
-const trustedReleasePaths: ReadonlyMap<string, readonly string[]> = new Map([
-  ['github.com', ['/jzhoucdt/folven-day/releases', '/jzhoucdt/dailyos/releases']],
-  ['objects.githubusercontent.com', []],
-  ['release-assets.githubusercontent.com', []],
-  ['dl.jzhou.zj.cn', ['/dailyos']],
-  ['dl.folven.cn', ['/folven-day', '/dailyos']],
-]);
+function readStringAlias(record: Record<string, unknown>, aliases: readonly string[]): string | undefined {
+  for (const key of aliases) {
+    const value = record[key];
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return undefined;
+}
 
-function parseTrustedReleaseUrl(value: string): URL | null {
-  if (!isTrustedReleaseUrl(value, trustedReleaseUrlOptions)) return null;
+function readBooleanAlias(record: Record<string, unknown>, aliases: readonly string[]): boolean | undefined {
+  for (const key of aliases) {
+    const value = record[key];
+    if (typeof value === 'boolean') return value;
+  }
+  return undefined;
+}
 
-  const url = new URL(value);
-  const path = url.pathname.toLowerCase();
-  const allowedPaths = trustedReleasePaths.get(url.hostname);
-  if (!allowedPaths || path.includes('%2e')) return null;
-  if (allowedPaths.length === 0) return url;
+/**
+ * Validates a release URL against shared/release-policy.json.
+ * Enforces HTTPS, blocks credentials, non-default ports, fragments, traversal tokens,
+ * unauthorized query strings, and untrusted hosts/path prefixes.
+ */
+export function parseTrustedReleaseUrl(value: string): URL | null {
+  if (typeof value !== 'string' || !value || /[\s\x00-\x1f\x7f\\#]/.test(value)) return null;
 
-  const gitHost = url.hostname === 'github.com';
-  if (!gitHost && path.includes('..')) return null;
-  return allowedPaths.some((prefix) => path.startsWith(`${prefix}/`) || (gitHost && path === prefix))
+  const raw = rawHttpsPattern.exec(value);
+  if (!raw) return null;
+  const rawAuthority = raw[1]?.toLowerCase() ?? '';
+  const rawPath = raw[2]?.toLowerCase() ?? '';
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+
+  const host = url.hostname.toLowerCase();
+  if (
+    url.protocol !== 'https:'
+    || url.username
+    || url.password
+    || url.port
+    || url.hash
+    || (rawAuthority !== host && rawAuthority !== `${host}:443`)
+  ) {
+    return null;
+  }
+
+  const rule = trustedHosts.get(host);
+  if (!rule) return null;
+  if (!rule.allow_query && value.includes('?')) return null;
+
+  const parsedPath = url.pathname.toLowerCase();
+  if (blockedPathSubstrings.some((token) => rawPath.includes(token) || parsedPath.includes(token))) {
+    return null;
+  }
+
+  if (rule.allowed_path_prefixes.length === 0) return url;
+
+  return rule.allowed_path_prefixes.some((prefix) => {
+    const normalizedPrefix = prefix.toLowerCase();
+    return parsedPath.startsWith(`${normalizedPrefix}/`) || (rule.allow_exact_prefix && parsedPath === normalizedPrefix);
+  })
     ? url
     : null;
 }
@@ -68,55 +124,46 @@ export function detectUpdatePlatform(): UpdatePlatform | null {
   return null;
 }
 
-/** Returns the numeric version core accepted by both DailyOS and the shared updater. */
-export function parseUpdateVersionCore(value: string | null): string | null {
-  const version = parseSemver(value?.trim().split(/[-+]/, 1)[0]);
-  if (!version) return null;
-  const parts = [version.major, version.minor, version.patch];
-  return parts.every((part) => Number.isSafeInteger(Number(part))) ? parts.join('.') : null;
+/** Parses a semantic version using the shared rules (supports leading v, two-part, prerelease, and build metadata). */
+export function parseReleaseSemver(value: unknown): ReturnType<typeof parseSemver> {
+  if (typeof value !== 'string') return null;
+  return parseSemver(value);
 }
 
-/** Returns <0 when a<b, 0 when equal, >0 when a>b. Ignores a leading "v" and any pre-release/build suffix. */
+/**
+ * Compares two semantic versions using SemVer 2.0.0 ordering with leading "v" and two-part normalization.
+ * Prerelease versions sort below stable versions; malformed inputs return NaN instead of coercing to zero.
+ */
 export function compareSemver(a: string, b: string): number {
-  const leftCore = parseUpdateVersionCore(a);
-  const rightCore = parseUpdateVersionCore(b);
-  if (leftCore && rightCore) return compareSharedSemver(leftCore, rightCore);
-
-  // Keep the historical numeric comparison for extra components and other loose version strings.
-  const parseLegacy = (value: string) => value.trim().replace(/^v/i, '').split(/[-+]/)[0]!.split('.')
-    .map((part) => Number.parseInt(part, 10) || 0);
-  const left = parseLegacy(a);
-  const right = parseLegacy(b);
-  for (let index = 0; index < Math.max(left.length, right.length, 3); index += 1) {
-    const diff = (left[index] ?? 0) - (right[index] ?? 0);
-    if (diff !== 0) return diff < 0 ? -1 : 1;
-  }
-  return 0;
+  const left = parseReleaseSemver(a);
+  const right = parseReleaseSemver(b);
+  if (!left || !right) return Number.NaN;
+  return compareSharedSemver(a, b);
 }
 
 export function parseReleaseInfo(value: unknown, platform: UpdatePlatform): ReleaseInfo | null {
   if (!value || typeof value !== 'object') return null;
   const release = value as Record<string, unknown>;
-  const version = typeof release.version_name === 'string' && release.version_name
-    ? release.version_name
-    : release.version;
-  if (typeof version !== 'string' || !version || typeof release.download_url !== 'string') return null;
+  const aliases = releasePolicy.manifest_field_aliases;
+  const version = readStringAlias(release, aliases.version);
+  const downloadUrl = readStringAlias(release, aliases.url);
+  if (!version || !downloadUrl) return null;
 
-  const notes = typeof release.changelog === 'string' ? release.changelog : release.notes;
-  const publishedAt = typeof release.created_at === 'string' ? release.created_at : release.published_at;
-  const force = typeof release.is_mandatory === 'boolean' ? release.is_mandatory : release.force;
-  const minServerVersion = typeof release.min_server_version === 'string' ? release.min_server_version
-    : typeof release.minServerVersion === 'string' ? release.minServerVersion : undefined;
+  const notes = readStringAlias(release, aliases.notes);
+  const publishedAt = readStringAlias(release, aliases.pub_date);
+  const force = readBooleanAlias(release, aliases.force);
+  const minServerVersion = readStringAlias(release, aliases.min_server_version);
+  const sha256 = readStringAlias(release, aliases.sha256);
+
   const fields = {
     version,
-    notes: typeof notes === 'string' ? notes : undefined,
-    pub_date: typeof publishedAt === 'string' ? publishedAt : undefined,
-    url: release.download_url,
-    sha256: typeof release.sha256 === 'string' ? release.sha256 : undefined,
-    min_server_version: minServerVersion || undefined,
+    notes,
+    pub_date: publishedAt,
+    url: downloadUrl,
+    sha256,
+    min_server_version: minServerVersion,
   };
   const parsed = parseReleaseManifest(fields, trustedReleaseUrlOptions);
-  // Keep the API's original version strings and permissive fields for legacy responses.
   const manifest = parsed?.url !== undefined && parsed.version === fields.version
     && parsed.min_server_version === fields.min_server_version ? parsed : fields;
   return {
@@ -131,18 +178,25 @@ export function parseReleaseInfo(value: unknown, platform: UpdatePlatform): Rele
   };
 }
 
-/** Never throws: network errors, 404s and malformed bodies all resolve to null. */
-export async function checkLatestRelease(apiBaseUrl: string, platform: UpdatePlatform): Promise<ReleaseInfo | null> {
+/** Never throws: network errors, 404s, local-only mode, and malformed bodies all resolve to null. */
+export async function checkLatestRelease(
+  apiBaseUrlOrPlatform: string,
+  maybePlatform?: UpdatePlatform,
+): Promise<ReleaseInfo | null> {
   if (isDemoMode()) return null;
+  const platform = maybePlatform ?? (apiBaseUrlOrPlatform as UpdatePlatform);
+  const explicitBase = maybePlatform !== undefined ? apiBaseUrlOrPlatform.replace(/\/+$/, '') : '';
+  const defaultBase = apiClient.resolveUrl('').href.replace(/\/+$/, '');
+  const client = explicitBase && explicitBase !== defaultBase
+    ? new ApiClient({ baseUrl: explicitBase, persistSession: false })
+    : apiClient;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const base = apiBaseUrl.replace(/\/+$/, '');
-    const response = await fetch(`${base}/api/v1/releases/latest?platform=${encodeURIComponent(platform)}`, {
-      signal: controller.signal, cache: 'no-store', headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) return null;
-    const body: unknown = await response.json();
+    const body = await client.request<unknown>(
+      `/api/v1/releases/latest?platform=${encodeURIComponent(platform)}`,
+      { auth: false, cache: 'no-store', headers: { Accept: 'application/json' }, signal: controller.signal },
+    );
     return parseReleaseInfo(body, platform);
   } catch {
     return null;
@@ -182,7 +236,4 @@ export async function openUpdateDownload(release: ReleaseInfo): Promise<{ ok: bo
   return { ok, message: t(ok ? 'settings.updater.linkOpened' : 'settings.updater.linkFailed') };
 }
 
-export async function downloadAndInstallUpdate(release: ReleaseInfo): Promise<{ ok: boolean; message: string }> {
-  const ok = await openDownloadUrl(release.download_url);
-  return { ok, message: t(ok ? 'settings.updater.linkOpened' : 'settings.updater.linkFailed') };
-}
+export const downloadAndInstallUpdate = openUpdateDownload;

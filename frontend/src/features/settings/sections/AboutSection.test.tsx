@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { t, useI18nStore } from '../../../i18n';
+import * as versionMessages from '../../../lib/versionMessages';
+import * as versionStatus from '../../../lib/versionStatus';
 import { isTauri, openExternalActionUrl } from '../../../native/tauriBridge';
 import { AboutSection } from './AboutSection';
 
@@ -114,5 +116,24 @@ describe('About acknowledgments', () => {
       expect(link.hasAttribute('onclick')).toBe(false);
     }
     expect(openExternalActionUrl).not.toHaveBeenCalled();
+  });
+
+  it('notifies when copying the upgrade command fails', async () => {
+    vi.spyOn(versionMessages, 'describeVersion').mockReturnValue({
+      state: 'client-ahead',
+      id: 'client-ahead:0.1.9',
+      tone: 'info',
+      message: 'Server is behind client.',
+      copyCommand: versionStatus.UPGRADE_COMMAND,
+      linkLabel: null,
+      linkUrl: null,
+    });
+    vi.spyOn(versionStatus, 'copyText').mockResolvedValueOnce(false);
+
+    render(<AboutSection notify={notify} connected={false} />);
+    fireEvent.click(screen.getByRole('button', { name: t('settings.about.copyCommand') }));
+
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(t('settings.about.copyFailed')));
+    expect(screen.queryByRole('button', { name: t('settings.about.copied') })).toBeNull();
   });
 });

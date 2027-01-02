@@ -279,7 +279,7 @@ export type DateFormatPreset = 'day' | 'shortDateTime' | 'monthYear' | 'weekdayL
 
 const datePresetOptions: Record<DateFormatPreset, Intl.DateTimeFormatOptions> = {
   day: { month: 'long', day: 'numeric', weekday: 'short' },
-  shortDateTime: { dateStyle: 'short', timeStyle: 'short' },
+  shortDateTime: { year: '2-digit', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' },
   monthYear: { year: 'numeric', month: 'long' },
   weekdayLong: { weekday: 'long' },
   weekdayShort: { weekday: 'short' },
@@ -330,6 +330,58 @@ export function formatMonthYear(date: Date | number): string {
   return formatDatePreset(date, 'monthYear');
 }
 
+const zhRelativeUnits: Record<string, string> = {
+  year: '年',
+  quarter: '个季度',
+  month: '个月',
+  week: '周',
+  day: '天',
+  hour: '小时',
+  minute: '分钟',
+  second: '秒',
+};
+
+const zhRelativeAuto: Record<string, Partial<Record<number, string>>> = {
+  year: { [-1]: '去年', 0: '今年', 1: '明年' },
+  quarter: { [-1]: '上季度', 0: '本季度', 1: '下季度' },
+  month: { [-1]: '上个月', 0: '本月', 1: '下个月' },
+  week: { [-1]: '上周', 0: '本周', 1: '下周' },
+  day: { [-2]: '前天', [-1]: '昨天', 0: '今天', 1: '明天', 2: '后天' },
+  hour: { 0: '这一小时' },
+  minute: { 0: '此刻' },
+  second: { 0: '现在' },
+};
+
+const enRelativeAuto: Record<string, Partial<Record<number, string>>> = {
+  year: { [-1]: 'last year', 0: 'this year', 1: 'next year' },
+  quarter: { [-1]: 'last quarter', 0: 'this quarter', 1: 'next quarter' },
+  month: { [-1]: 'last month', 0: 'this month', 1: 'next month' },
+  week: { [-1]: 'last week', 0: 'this week', 1: 'next week' },
+  day: { [-1]: 'yesterday', 0: 'today', 1: 'tomorrow' },
+  hour: { 0: 'this hour' },
+  minute: { 0: 'this minute' },
+  second: { 0: 'now' },
+};
+
+function formatRelativeDateFallback(locale: ResolvedLocale, value: number, unit: Intl.RelativeTimeFormatUnit): string {
+  const baseUnit = unit.endsWith('s') ? unit.slice(0, -1) : unit;
+  const autoMap = locale === 'zh-CN' ? zhRelativeAuto : enRelativeAuto;
+  const special = autoMap[baseUnit]?.[value];
+  if (special) return special;
+
+  const abs = Math.abs(value);
+  if (locale === 'zh-CN') {
+    const unitLabel = zhRelativeUnits[baseUnit] ?? baseUnit;
+    return value < 0 ? `${abs}${unitLabel}前` : `${abs}${unitLabel}后`;
+  }
+  const unitLabel = abs === 1 ? baseUnit : `${baseUnit}s`;
+  return value < 0 ? `${abs} ${unitLabel} ago` : `in ${abs} ${unitLabel}`;
+}
+
 export function formatRelativeDate(value: number, unit: Intl.RelativeTimeFormatUnit): string {
-  return new Intl.RelativeTimeFormat(getIntlLocale(), { numeric: 'auto' }).format(value, unit);
+  const locale = getIntlLocale();
+  if (typeof Intl !== 'undefined' && typeof Intl.RelativeTimeFormat === 'function') {
+    return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(value, unit);
+  }
+  return formatRelativeDateFallback(locale, value, unit);
 }
