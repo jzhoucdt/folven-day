@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyPolyfills, sha256Digest, sha256Fallback, structuredClonePolyfill } from './polyfills';
+import { applyPolyfills, blobArrayBufferPolyfill, blobTextPolyfill, sha256Digest, sha256Fallback, structuredClonePolyfill } from './polyfills';
 import { habitCheckin } from './utils/viewData';
 import { demoFetch } from './demo/demoApi';
 
@@ -367,5 +367,109 @@ describe('polyfills', () => {
     expect(httpCheckin.id).toBe(httpsCheckin.id);
 
     expect(await uploadHash()).toBe(expectedUploadSha);
+  });
+
+  it('installs Blob.prototype.text and Blob.prototype.arrayBuffer when missing and supports File inheritance', async () => {
+    const nativeArrayBuffer = Blob.prototype.arrayBuffer;
+    const textEncodings: Array<string | undefined> = [];
+
+    class MockFileReader {
+      result: string | ArrayBuffer | null = null;
+      error: DOMException | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+
+      readAsText(blob: Blob, encoding?: string): void {
+        textEncodings.push(encoding);
+        void nativeArrayBuffer.call(blob).then((buffer) => {
+          this.result = new TextDecoder(encoding ?? 'utf-8').decode(buffer);
+          this.onload?.();
+        });
+      }
+
+      readAsArrayBuffer(blob: Blob): void {
+        void nativeArrayBuffer.call(blob).then((buffer) => {
+          this.result = buffer;
+          this.onload?.();
+        });
+      }
+    }
+
+    saved.push({ target: globalThis, key: 'FileReader', descriptor: Object.getOwnPropertyDescriptor(globalThis, 'FileReader') });
+    Object.defineProperty(globalThis, 'FileReader', { value: MockFileReader, writable: true, configurable: true });
+    hide(Blob.prototype, 'text');
+    hide(Blob.prototype, 'arrayBuffer');
+
+    applyPolyfills();
+
+    expect(Blob.prototype.text).toBe(blobTextPolyfill);
+    expect(Blob.prototype.arrayBuffer).toBe(blobArrayBufferPolyfill);
+
+    const jsonText = '{"title":"行板 Folven Day"}';
+    const blob = new Blob([jsonText], { type: 'application/json' });
+    expect(await blob.text()).toBe(jsonText);
+    expect(textEncodings).toEqual(['utf-8']);
+
+    const bytes = new Uint8Array([0, 1, 127, 255]);
+    const binaryBlob = new Blob([bytes], { type: 'application/octet-stream' });
+    expect(Array.from(new Uint8Array(await binaryBlob.arrayBuffer()))).toEqual([0, 1, 127, 255]);
+
+    const file = new File(['backup-json'], 'backup.json', { type: 'application/json' });
+    expect(await file.text()).toBe('backup-json');
+    expect(Array.from(new Uint8Array(await file.arrayBuffer()))).toEqual(Array.from(new TextEncoder().encode('backup-json')));
+  });
+
+  it('rejects blobTextPolyfill and blobArrayBufferPolyfill on FileReader error and abort', async () => {
+    let mode: 'error-with-reason' | 'error-without-reason' | 'abort' = 'error-with-reason';
+    const readError = new DOMException('Unreadable file', 'NotReadableError');
+
+    class FailingFileReader {
+      result: string | ArrayBuffer | null = null;
+      error: DOMException | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+
+      private trigger(): void {
+        queueMicrotask(() => {
+          if (mode === 'error-with-reason') {
+            this.error = readError;
+            this.onerror?.();
+          } else if (mode === 'error-without-reason') {
+            this.error = null;
+            this.onerror?.();
+          } else {
+            this.error = null;
+            this.onabort?.();
+          }
+        });
+      }
+
+      readAsText(): void {
+        this.trigger();
+      }
+
+      readAsArrayBuffer(): void {
+        this.trigger();
+      }
+    }
+
+    saved.push({ target: globalThis, key: 'FileReader', descriptor: Object.getOwnPropertyDescriptor(globalThis, 'FileReader') });
+    Object.defineProperty(globalThis, 'FileReader', { value: FailingFileReader, writable: true, configurable: true });
+
+    const blob = new Blob(['data']);
+
+    mode = 'error-with-reason';
+    await expect(blobTextPolyfill.call(blob)).rejects.toBe(readError);
+    await expect(blobArrayBufferPolyfill.call(blob)).rejects.toBe(readError);
+
+    mode = 'error-without-reason';
+    await expect(blobTextPolyfill.call(blob)).rejects.toThrow('Failed to read Blob as text');
+    await expect(blobArrayBufferPolyfill.call(blob)).rejects.toThrow('Failed to read Blob as ArrayBuffer');
+
+    mode = 'abort';
+    await expect(blobTextPolyfill.call(blob)).rejects.toThrow('Reading Blob as text was aborted');
+    await expect(blobArrayBufferPolyfill.call(blob)).rejects.toThrow('Reading Blob as ArrayBuffer was aborted');
   });
 });

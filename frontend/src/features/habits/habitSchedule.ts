@@ -131,6 +131,15 @@ export function isScheduledOn(schedule: HabitSchedule, date: Date): boolean {
   }
 }
 
+function formatWeekdayList(days: number[]): string {
+  const labels = days.map((day) => weekdayLabel(day));
+  const locale = getIntlLocale();
+  if (typeof Intl !== 'undefined' && typeof Intl.ListFormat === 'function') {
+    return new Intl.ListFormat(locale, { style: 'short', type: 'unit' }).format(labels);
+  }
+  return labels.join(locale === 'zh-CN' ? '、' : ', ');
+}
+
 export function formatSchedule(schedule: HabitSchedule, targetCount = 1): string {
   const base = schedule.type === 'daily' ? t('views.habits.daily')
     : schedule.type === 'weekdays' ? t('views.habits.weekdays')
@@ -138,8 +147,7 @@ export function formatSchedule(schedule: HabitSchedule, targetCount = 1): string
     : schedule.type === 'weekly_count' ? formatWeeklyFrequency(schedule.weeklyDays)
     : schedule.type === 'interval' ? t('views.habits.everyDays', { count: schedule.intervalDays })
     : schedule.days.length ? t('views.habits.everyWeek', {
-      days: new Intl.ListFormat(getIntlLocale(), { style: 'short', type: 'unit' })
-        .format(schedule.days.map((day) => weekdayLabel(day))),
+      days: formatWeekdayList(schedule.days),
     }) : t('views.habits.customDays');
   return targetCount > 1 ? `${base} · ${t('views.habits.timesDaily', { count: targetCount })}` : base;
 }

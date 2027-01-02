@@ -32,7 +32,7 @@ describe('formatDatePreset parity', () => {
       formatDate(sample, { month: 'long', day: 'numeric', weekday: 'short' }),
     );
     expect(formatDatePreset(sample, 'shortDateTime')).toBe(
-      formatDate(sample, { dateStyle: 'short', timeStyle: 'short' }),
+      formatDate(sample, { year: '2-digit', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
     );
     expect(formatDatePreset(sample, 'monthYear')).toBe(
       formatDate(sample, { year: 'numeric', month: 'long' }),
