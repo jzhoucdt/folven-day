@@ -7,7 +7,6 @@ import { ActionMenu } from './components/ActionMenu';
 import { AddTagDialog } from './components/AddTagDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HalfSheet } from './components/HalfSheet';
-import { MobileNavContent, MobileNavDrawer } from './components/MobileNavDrawer';
 import { SuiteSwitcher } from './components/SuiteSwitcher';
 import { WindowControls } from './components/WindowControls';
 import { useBackdropDismiss } from './lib/useBackdropDismiss';
@@ -16,7 +15,6 @@ import { fileToAvatarDataUrl, readLocalAvatar, writeLocalAvatar } from './lib/av
 import { createLazyView, LazyViewBoundary } from './components/LazyViewBoundary';
 import type { DateTimeRangeValue } from './components/DateTimeRangeSheet';
 import { defaultSchedule, isScheduledOn } from './features/habits/habitSchedule';
-import { TaskDetailDrawer } from './components/TaskDetailDrawer';
 import { TaskWorkspaceLayout, useTaskWorkspaceViewport } from './components/TaskWorkspaceLayout';
 import { TasksView } from './components/TasksView';
 import { UndoSnackbar, type UndoSnackbarNotice } from './components/UndoSnackbar';
@@ -49,7 +47,6 @@ import { CloudSyncRestrictedBanner } from './components/CloudSyncRestrictedBanne
 import type { CloudSyncRestriction } from './lib/serverActionError';
 import { useActiveAnnouncements } from './lib/useActiveAnnouncements';
 import { ReminderLayer } from './components/ReminderLayer';
-import { DesktopUpdatePill } from './components/DesktopUpdatePill';
 import { LiveAnnouncer, announce } from './components/LiveAnnouncer';
 import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useFlipList } from './lib/useFlipList';
@@ -67,6 +64,10 @@ const HabitsView = createLazyView(() => import('./components/HabitsView').then((
 const StatsView = createLazyView(() => import('./components/StatsView').then((m) => ({ default: m.StatsView })));
 const SettingsView = createLazyView(() => import('./features/settings/SettingsView').then((m) => ({ default: m.SettingsView })));
 const AuthView = createLazyView(() => import('./features/auth/AuthView').then((m) => ({ default: m.AuthView })));
+const TaskDetailDrawer = createLazyView(() => import('./components/TaskDetailDrawer').then((m) => ({ default: m.TaskDetailDrawer })));
+const MobileNavDrawer = createLazyView(() => import('./components/MobileNavDrawer').then((m) => ({ default: m.MobileNavDrawer })));
+const MobileNavContent = createLazyView(() => import('./components/MobileNavDrawer').then((m) => ({ default: m.MobileNavContent })));
+const DesktopUpdatePill = createLazyView(() => import('./components/DesktopUpdatePill').then((m) => ({ default: m.DesktopUpdatePill })));
 
 const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ className?: string }> }[] = [
   { id: 'tasks', labelKey: 'app.nav.tasks', icon: CheckCircle2 },
@@ -193,7 +194,10 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const connected = syncMode !== 'local';
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileDrawerRequested, setMobileDrawerRequested] = useState(false);
+  if (mobileDrawerOpen && !mobileDrawerRequested) setMobileDrawerRequested(true);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [taskDetailRequested, setTaskDetailRequested] = useState(false);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const [quickAdd, setQuickAdd] = useState<{ request: number; schedule?: DateTimeRangeValue }>({ request: 0 });
   const clearQuickAdd = useCallback(() => setQuickAdd({ request: 0 }), []);
@@ -357,7 +361,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     if (!platform || sessionUpdateChecked || !connected) return;
     sessionUpdateChecked = true;
     void checkLatestRelease(apiClient.resolveUrl('').href, platform).then((latest) => {
-      if (!latest || compareSemver(latest.version, APP_VERSION) <= 0 || (!latest.force && isUpdateDismissed(latest.version))) return;
+      if (!latest || !(compareSemver(latest.version, APP_VERSION) > 0) || (!latest.force && isUpdateDismissed(latest.version))) return;
       setUpdate(latest);
       const version = latest.version.replace(/^v/i, '');
       const title = t('app.update.released', { version });
@@ -445,6 +449,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     } catch (error) { report(error); throw error; }
   };
   const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null;
+  if (selectedTask && !taskDetailRequested) setTaskDetailRequested(true);
   const selectedRecord = records.find(({ id }) => id === selectedTaskId);
   const { uploads: selectedTaskUploads, uploadingIds: uploadingAttachmentIds } = useTaskAttachmentUploads(selectedTaskId);
   const today = dayKey(now);
@@ -616,27 +621,44 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     setDeleteUndo({ id: crypto.randomUUID(), label, undo });
   }, []);
 
-  const taskDetail = (isTaskWorkspace || activeTab === 'calendar') && (
-    <TaskDetailDrawer task={selectedTask} onClose={() => setSelectedTaskId(null)}
-      customLists={customLists} onUpdateTask={data.updateTask} availableTags={tagItems} onUpsertTag={data.upsertTag}
-      schedule={selectedRecord ? taskRange(selectedRecord, true) : undefined}
-      blockSchedule={selectedRecord ? taskRange(selectedRecord) : undefined}
-      onDeleteTask={async (id) => {
-        await deleteEntity('task', id);
-        showDeleteUndo(t('tasks.taskDeleted'), async () => { await restoreEntity('task', id); });
-      }}
-      onDeleteSubtask={async (taskId, subtaskId) => {
-        const undo = await data.deleteSubtask(taskId, subtaskId);
-        if (undo) showDeleteUndo(t('tasks.subtaskDeleted'), undo);
-      }}
-      onStartFocusWithTask={startFocus} onUploadAttachments={data.uploadAttachments} onOpenAttachment={data.openAttachment}
-      onRemoveAttachment={async (_taskId, id) => { await deleteEntity('attachment', id); }}
-      pendingUploads={selectedTaskUploads}
-      uploadingAttachmentIds={uploadingAttachmentIds}
-      syncMode={syncMode}
-      onRetryAttachmentUpload={data.retryAttachmentUpload}
-      onRemoveAttachmentUpload={data.removeAttachmentUpload}
-      presentation={isTaskWorkspace ? taskViewport : 'mobile'} />
+  const dismissTaskDetailError = () => {
+    setSelectedTaskId(null);
+    setTaskDetailRequested(false);
+  };
+  const dismissMobileDrawerError = () => {
+    setMobileDrawerOpen(false);
+    setMobileDrawerRequested(false);
+  };
+  const taskDetail = (isTaskWorkspace || activeTab === 'calendar') && taskDetailRequested && (
+    <LazyViewBoundary
+      resetKey={selectedTask?.id ?? 'closed'}
+      onRetry={TaskDetailDrawer.reset}
+      onDismiss={dismissTaskDetailError}
+      onLoadError={() => { if (!selectedTask) setTaskDetailRequested(false); }}
+      overlay={!isTaskWorkspace || taskViewport !== 'docked'}
+      silent={!selectedTask}
+    >
+      <TaskDetailDrawer task={selectedTask} onClose={() => setSelectedTaskId(null)}
+        customLists={customLists} onUpdateTask={data.updateTask} availableTags={tagItems} onUpsertTag={data.upsertTag}
+        schedule={selectedRecord ? taskRange(selectedRecord, true) : undefined}
+        blockSchedule={selectedRecord ? taskRange(selectedRecord) : undefined}
+        onDeleteTask={async (id) => {
+          await deleteEntity('task', id);
+          showDeleteUndo(t('tasks.taskDeleted'), async () => { await restoreEntity('task', id); });
+        }}
+        onDeleteSubtask={async (taskId, subtaskId) => {
+          const undo = await data.deleteSubtask(taskId, subtaskId);
+          if (undo) showDeleteUndo(t('tasks.subtaskDeleted'), undo);
+        }}
+        onStartFocusWithTask={startFocus} onUploadAttachments={data.uploadAttachments} onOpenAttachment={data.openAttachment}
+        onRemoveAttachment={async (_taskId, id) => { await deleteEntity('attachment', id); }}
+        pendingUploads={selectedTaskUploads}
+        uploadingAttachmentIds={uploadingAttachmentIds}
+        syncMode={syncMode}
+        onRetryAttachmentUpload={data.retryAttachmentUpload}
+        onRemoveAttachmentUpload={data.removeAttachmentUpload}
+        presentation={isTaskWorkspace ? taskViewport : 'mobile'} />
+    </LazyViewBoundary>
   );
 
   const navItem = (id: NavTab) => railItems.find((item) => item.id === id)!;
@@ -738,26 +760,28 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                 <p className="text-xs text-[color:var(--text-secondary)] mt-0.5 truncate">{greeting.subtitle}</p>
               </div>
             </button>
-            <MobileNavContent
-              variant="page"
-              smartItems={mobileSmartItems}
-              tags={tagItems}
-              projects={mobileProjects}
-              abandonedCount={abandonedCount}
-              activeList={activeList}
-              activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined}
-              onSelectList={(id) => { setActiveList(id); setActiveTab('tasks'); }}
-              onAddTag={() => setTagDialogOpen(true)}
-              onAddProject={() => setProjectDialog({})}
-              navItems={mobileMoreNavItems}
-              syncConflictAction={mobileSyncConflictAction}
-              activeTab={activeTab}
-              onSelectNav={setActiveTab}
-              onNewTask={() => requestTask()}
-              isDark={isDark}
-              onToggleDark={toggleDark}
-              suiteSwitcher={<SuiteSwitcher variant="inline" connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />}
-            />
+            <LazyViewBoundary resetKey="mobile-more" onRetry={MobileNavContent.reset}>
+              <MobileNavContent
+                variant="page"
+                smartItems={mobileSmartItems}
+                tags={tagItems}
+                projects={mobileProjects}
+                abandonedCount={abandonedCount}
+                activeList={activeList}
+                activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined}
+                onSelectList={(id) => { setActiveList(id); setActiveTab('tasks'); }}
+                onAddTag={() => setTagDialogOpen(true)}
+                onAddProject={() => setProjectDialog({})}
+                navItems={mobileMoreNavItems}
+                syncConflictAction={mobileSyncConflictAction}
+                activeTab={activeTab}
+                onSelectNav={setActiveTab}
+                onNewTask={() => requestTask()}
+                isDark={isDark}
+                onToggleDark={toggleDark}
+                suiteSwitcher={<SuiteSwitcher variant="inline" connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />}
+              />
+            </LazyViewBoundary>
           </div>
         ) : workspaceView}
       </main>
@@ -1193,14 +1217,16 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       {authServer !== null && <LazyViewBoundary resetKey={authServer} onRetry={AuthView.reset} onDismiss={closeAuth} overlay>
         <AuthView serverUrl={authServer} onClose={closeAuth} onAuthenticated={closeAuth} />
       </LazyViewBoundary>}
-      {isMobile && <MobileNavDrawer open={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)}
-        userName={userName} avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onOpenSettings={() => setActiveTab('settings')}
-        smartItems={mobileSmartItems}
-        tags={tagItems}
-        projects={mobileProjects}
-        abandonedCount={abandonedCount} activeList={activeList} activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined}
-        onSelectList={(id) => { setActiveList(id); setActiveTab('tasks'); }}
-        onAddTag={() => setTagDialogOpen(true)} onAddProject={() => setProjectDialog({})} />}
+      {isMobile && mobileDrawerRequested && <LazyViewBoundary resetKey={mobileDrawerOpen ? 'open' : 'closed'} onRetry={MobileNavDrawer.reset} onDismiss={dismissMobileDrawerError} overlay silent={!mobileDrawerOpen}>
+        <MobileNavDrawer open={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)}
+          userName={userName} avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onOpenSettings={() => setActiveTab('settings')}
+          smartItems={mobileSmartItems}
+          tags={tagItems}
+          projects={mobileProjects}
+          abandonedCount={abandonedCount} activeList={activeList} activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined}
+          onSelectList={(id) => { setActiveList(id); setActiveTab('tasks'); }}
+          onAddTag={() => setTagDialogOpen(true)} onAddProject={() => setProjectDialog({})} />
+      </LazyViewBoundary>}
       <AddTagDialog open={tagDialogOpen} onClose={() => setTagDialogOpen(false)}
         onSave={async (name, color) => { const id = await data.upsertTag(name, color); void id; }} />
       <AddTagDialog open={Boolean(editingTag)} onClose={() => setEditingTagId(null)}
@@ -1308,7 +1334,9 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
         <span className="min-w-0 break-words line-clamp-2">{data.notice}</span><button type="button" aria-label={t('app.notice.dismiss')} className="shrink-0" onClick={() => data.setNotice('')}><X className="w-4 h-4" /></button>
       </div>}
       {updateToast && <div role="status" className={`fixed z-[75] right-4 max-w-[calc(100%-2rem)] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3.5 py-2 text-xs text-[color:var(--text-primary)] shadow-[var(--card-shadow)] animate-fade-in ${isMobile ? 'bottom-52' : 'bottom-44'}`}>{updateToast}</div>}
-      {isTauri() && <DesktopUpdatePill syncMode={syncMode} onHandledChange={setDesktopUpdateHandled} />}
+      {isTauri() && <LazyViewBoundary resetKey={syncMode} onLoadError={() => setDesktopUpdateHandled(false)} silent>
+        <DesktopUpdatePill syncMode={syncMode} onHandledChange={setDesktopUpdateHandled} />
+      </LazyViewBoundary>}
       {update && (!isTauri() || !desktopUpdateHandled || update.force) && <div role="dialog" aria-label={t('app.update.available')} className={`fixed z-[70] right-4 w-[min(22rem,calc(100%-2rem))] rounded-2xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-4 shadow-[var(--card-shadow)] animate-fade-in ${isMobile ? 'bottom-20' : 'bottom-5'}`}>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">

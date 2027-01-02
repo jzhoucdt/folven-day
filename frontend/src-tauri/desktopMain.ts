@@ -3,7 +3,11 @@ import './nativeFetch';
 import './nativeEvents';
 import * as bridge from '../src/native/tauriBridge';
 
-if (bridge.isTauri()) bridge.setTauriDesktopWindow(getCurrentWindow());
+if (bridge.isTauri()) {
+  bridge.setTauriDesktopWindow(getCurrentWindow());
+  // Load the updater UI alongside desktop boot so its listeners can attach on the first render.
+  void import('../src/components/DesktopUpdatePill').catch(() => undefined);
+}
 
 async function mountDesktop() {
   const { appReady } = await import('../src/main');

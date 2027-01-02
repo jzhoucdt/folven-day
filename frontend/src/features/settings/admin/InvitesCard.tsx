@@ -1,6 +1,7 @@
 import { useI18n } from '../../../i18n';
 import { Ban, Check, Copy, Link2, LoaderCircle, Plus, Ticket } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { copyTextToClipboard } from '../../../lib/clipboard';
 import { apiClient } from '../../../runtime';
 import { dateLabel, messageFor, type SettingsResult } from '../common';
 import { InlineConfirm } from '../components/InlineConfirm';
@@ -69,12 +70,11 @@ export function InvitesCard({ notify }: { notify: SettingsResult }) {
   }
 
   async function copy(key: string, text: string, notice: string) {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextToClipboard(text)) {
       setCopied(key);
       setCopyFailed(false);
       notify(notice);
-    } catch {
+    } else {
       setCopyFailed(true);
     }
   }

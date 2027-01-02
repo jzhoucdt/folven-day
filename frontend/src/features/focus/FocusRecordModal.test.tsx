@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useI18nStore } from '../../i18n';
 import type { FocusSession } from '../../types/domain';
@@ -76,5 +76,78 @@ describe('FocusRecordModal', () => {
     expect(picker).toBeDefined();
     expect(mainDialog.contains(picker ?? null)).toBe(true);
     expect(picker?.className).toContain('max-w-full');
+  });
+});
+
+describe('FocusRecordModal backdrop pointer cancellation (WCAG 2.2 SC 2.5.2)', () => {
+  it('does not save dirty notes or close on pointerDown/mouseDown alone, pointerCancel, or drag-in', () => {
+    const onClose = vi.fn();
+    const onSaveNote = vi.fn(async () => true);
+
+    render(
+      <FocusRecordModal
+        session={sampleSession}
+        target={null}
+        tasks={[]}
+        habits={[]}
+        onClose={onClose}
+        onSaveNote={onSaveNote}
+        onRelink={vi.fn()}
+        onDelete={vi.fn(async () => true)}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    const backdrop = dialog.parentElement as HTMLElement;
+    const textarea = screen.getByRole('textbox');
+    fireEvent.change(textarea, { target: { value: 'Unsaved note' } });
+
+    // Down-event only must not persist or close
+    fireEvent.mouseDown(backdrop);
+    fireEvent.pointerDown(backdrop);
+    expect(onSaveNote).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Pointer cancel aborts dismissal
+    fireEvent.pointerCancel(backdrop);
+    fireEvent.click(backdrop);
+    expect(onSaveNote).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Dragging from backdrop into dialog panel aborts dismissal
+    fireEvent.pointerDown(backdrop);
+    fireEvent.click(dialog);
+    expect(onSaveNote).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('saves dirty notes and closes once on pointerDown followed by click on the backdrop', async () => {
+    const onClose = vi.fn();
+    const onSaveNote = vi.fn(async () => true);
+
+    render(
+      <FocusRecordModal
+        session={sampleSession}
+        target={null}
+        tasks={[]}
+        habits={[]}
+        onClose={onClose}
+        onSaveNote={onSaveNote}
+        onRelink={vi.fn()}
+        onDelete={vi.fn(async () => true)}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    const backdrop = dialog.parentElement as HTMLElement;
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Saved on up-event' } });
+
+    fireEvent.pointerDown(backdrop);
+    fireEvent.click(backdrop);
+
+    await waitFor(() => {
+      expect(onSaveNote).toHaveBeenCalledExactlyOnceWith('Saved on up-event');
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
   });
 });

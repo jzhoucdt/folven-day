@@ -3,6 +3,7 @@ import { Check, Cloud, Laptop, Server } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
 import { downloadBlob } from '../../../lib/downloadBlob';
+import { useBackdropDismiss } from '../../../lib/useBackdropDismiss';
 import { apiClient, getDb, getSyncEngine, type SyncHealth } from '../../../runtime';
 import { disconnectForServerSwitch, getPendingSyncCounts } from '../../../sessionLifecycle';
 import { exportWorkspaceBackup, importLocalWorkspaceBackup, importWorkspaceBackupForAccount, type BackupFormat } from '../../../storage/workspaceBackup';
@@ -256,6 +257,7 @@ function CrossServerSwitchDialog({ target, counts, onBackup, onContinue, onCance
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
+  const backdropDismiss = useBackdropDismiss(true, onCancel);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -267,7 +269,7 @@ function CrossServerSwitchDialog({ target, counts, onBackup, onContinue, onCance
   }, []);
   return <dialog ref={dialog} className="cross-server-dialog" aria-modal="true" aria-labelledby="cross-server-title"
     onCancel={(event) => { event.preventDefault(); onCancel(); }}
-    onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
+    {...backdropDismiss}>
     <section className="cross-server-modal">
       <h2 id="cross-server-title" className={heading}>{t('settings.sync.switchTitle')}</h2>
       <p className={caption}>{t('settings.sync.switchDescription')}</p>

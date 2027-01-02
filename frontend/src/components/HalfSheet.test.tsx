@@ -128,6 +128,47 @@ describe('HalfSheet viewport height fallback', () => {
   });
 });
 
+describe('HalfSheet handle pointer capture resilience', () => {
+  it('completes handle drag and cleans up state when setPointerCapture throws DOMException', () => {
+    const { onDismiss } = renderSheet();
+    const handle = screen.getByRole('button', { expanded: false });
+    const setPointerCapture = vi.fn(() => {
+      throw new DOMException('Invalid pointerId', 'InvalidStateError');
+    });
+    handle.setPointerCapture = setPointerCapture;
+
+    expect(() => {
+      fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientY: 100 });
+      fireEvent.pointerMove(handle, { pointerId: 1, clientY: 140 });
+      fireEvent.pointerCancel(handle, { pointerId: 1, clientY: 140 });
+    }).not.toThrow();
+    expect(setPointerCapture).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    // Drag ref must be cleared so a subsequent downward drag can dismiss the sheet.
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 2, clientY: 100 });
+    fireEvent.pointerMove(handle, { pointerId: 2, clientY: 420 });
+    fireEvent.pointerUp(handle, { pointerId: 2, clientY: 420 });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets drag state on lostpointercapture even when setPointerCapture throws', () => {
+    const { onDismiss } = renderSheet();
+    const handle = screen.getByRole('button', { expanded: false });
+    handle.setPointerCapture = vi.fn(() => {
+      throw new DOMException('Pointer lost', 'NotFoundError');
+    });
+
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 7, clientY: 100 });
+    fireEvent.lostPointerCapture(handle, { pointerId: 7 });
+
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 8, clientY: 100 });
+    fireEvent.pointerMove(handle, { pointerId: 8, clientY: 420 });
+    fireEvent.pointerUp(handle, { pointerId: 8, clientY: 420 });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('HalfSheet Windows titlebar clearance', () => {
   it.each([
     { name: 'Windows Tauri side sheets', tauri: true, width: 1024, placement: 'side', offset: true },

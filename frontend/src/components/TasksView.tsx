@@ -37,8 +37,9 @@ import { useFlipList } from '../lib/useFlipList';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { TaskCollapsiblePanel } from './TaskCollapsiblePanel';
 import { ActionMenu } from './ActionMenu';
-import { DateTimeRangeSheet, type DateTimeRangeValue } from './DateTimeRangeSheet';
+import type { DateTimeRangeValue } from './DateTimeRangeSheet';
 import { HalfSheet } from './HalfSheet';
+import { createLazyView, LazyViewBoundary } from './LazyViewBoundary';
 import { PRIORITY_CONFIG } from './taskPresentation';
 import { TaskCheckbox } from './TaskCheckbox';
 import { HabitCheckCircle } from '../features/habits/HabitMotion';
@@ -47,6 +48,8 @@ import { TaskFilterBar } from './TaskFilterBar';
 import { FormField } from './ui/FormField';
 import { applyTaskFilter, defaultTaskFilter, type TaskFilterState } from '../features/tasks/taskFilters';
 import { compareTaskPins } from '../features/tasks/taskPinning';
+
+const DateTimeRangeSheet = createLazyView(() => import('./DateTimeRangeSheet').then((m) => ({ default: m.DateTimeRangeSheet })));
 
 interface TasksViewProps {
   tasks: Task[];
@@ -162,6 +165,11 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [quickPriority, setQuickPriority] = useState<Priority>('none');
   const [quickSchedule, setQuickSchedule] = useState<DateTimeRangeValue>();
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [datePickerRequested, setDatePickerRequested] = useState(false);
+  const openDatePicker = () => {
+    setDatePickerRequested(true);
+    setShowDatePicker(true);
+  };
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const tagMenuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -715,7 +723,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
       )}
       {error && <p role='alert' className='text-xs text-[color:var(--priority-high)]'>{error}</p>}
       <div className='flex items-center gap-0.5'>
-        <button type='button' onClick={() => setShowDatePicker(true)} aria-label={t('tasks.selectDateTime')}
+        <button type='button' onClick={openDatePicker} aria-label={t('tasks.selectDateTime')}
           className='inline-flex h-10 max-w-[38%] items-center rounded-xl px-2.5 text-13 font-medium text-[color:var(--accent)] active:bg-[color:var(--surface-hover)] whitespace-nowrap truncate'>{formatTaskRange(schedule, t('tasks.date'))}</button>
         <button type='button' aria-label={t('tasks.changePriority')} onClick={() => { const order: Priority[] = ['none', 'low', 'medium', 'high']; setQuickPriority(order[(order.indexOf(quickPriority) + 1) % order.length] ?? 'none'); }}
           className='grid size-10 shrink-0 place-items-center rounded-xl active:bg-[color:var(--surface-hover)]' style={{ color: PRIORITY_CONFIG[quickPriority].color }}><Flag className='w-[calc(18*var(--u))] h-[calc(18*var(--u))]' /></button>
@@ -819,7 +827,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
         <button
           type="button"
-          onClick={() => setShowDatePicker(true)}
+          onClick={openDatePicker}
           title={t('tasks.selectDateTime')}
           className="px-2 py-1 rounded-lg text-xs text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
         >
@@ -1024,7 +1032,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
       {!isMobile && renderQuickAddForm(false)}
 
       {!isMobile && error && <p role="alert" className="mb-2 text-xs text-[color:var(--priority-high)]">{error}</p>}
-      <DateTimeRangeSheet open={showDatePicker} value={schedule} onChange={setQuickSchedule} onDismiss={() => setShowDatePicker(false)} />
+      {datePickerRequested && (
+        <LazyViewBoundary resetKey={showDatePicker ? 'open' : 'closed'} onRetry={DateTimeRangeSheet.reset}
+          onDismiss={() => { setShowDatePicker(false); setDatePickerRequested(false); }} overlay silent={!showDatePicker}>
+          <DateTimeRangeSheet open={showDatePicker} value={schedule} onChange={setQuickSchedule} onDismiss={() => setShowDatePicker(false)} />
+        </LazyViewBoundary>
+      )}
       {isMobile && !showQuickAdd && (
         <button type="button" onClick={() => setShowQuickAdd(true)} aria-label={t('tasks.quickAdd')}
           className="fixed right-5 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-[40] w-14 h-14 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] shadow-lg flex items-center justify-center active:scale-95 transition-transform">

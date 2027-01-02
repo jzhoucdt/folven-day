@@ -15,10 +15,10 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from sqlalchemy import select, update
 
 from app.api.request_body import read_body_limited
-from app.core.security import verify_pat
 from app.db.models import McpOAuthAuthorizationCode, McpOAuthGrant, User
 from app.mcp_server import BRAND_ASSETS, MCP_ORIGIN, SERVER_NAME
 from app.services.accounts import authenticate_password
+from app.services.auth_verification import AccountDisabledError, verify_pat
 from app.services.password_login import verify_login_password
 
 router = APIRouter(tags=["mcp-oauth"])
@@ -260,13 +260,21 @@ async def authorize_post(request: Request):
     scopes = SCOPES
     async with factory() as session:
         if credential.startswith("dos_pat_"):
-            pat = await verify_pat(credential, session, active_only=False)
+            try:
+                pat = await verify_pat(
+                    credential,
+                    session,
+                    active_only=False,
+                    raise_on_disabled=True,
+                    record_usage=True,
+                )
+            except AccountDisabledError as exc:
+                raise HTTPException(403, str(exc)) from None
             if pat is not None:
-                if not await session.scalar(select(User.is_active).where(User.id == pat.user_id)):
-                    raise HTTPException(403, "Account is disabled")
                 user_id = pat.user_id
                 scopes = list(pat.scopes_json or [])
-                await session.commit()
+                if session.dirty:
+                    await session.commit()
         if user_id is None and identifier:
             user = await verify_login_password(
                 request, identifier, lambda: authenticate_password(session, identifier, credential)

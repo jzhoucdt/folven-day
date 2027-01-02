@@ -158,7 +158,8 @@ export function useHashTagAutocomplete<T extends Field>({ value, tags, onValueCh
           key={item.kind === 'tag' ? item.tag.id : 'create'}
           role="option"
           aria-selected={i === index}
-          onMouseDown={(event) => { event.preventDefault(); select(item); }}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => select(item)}
           onMouseEnter={() => setActive(i)}
           className={`flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs transition-colors ${
             item.kind === 'create' ? 'text-[color:var(--accent)]' : 'text-[color:var(--text-primary)]'

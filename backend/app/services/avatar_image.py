@@ -7,17 +7,22 @@ import pillow_avif  # noqa: F401
 
 
 AVATAR_MAX_BYTES = 5 * 1024 * 1024
+AVATAR_MAX_OUTPUT_DIMENSION = 512
+AVATAR_WEBP_QUALITY = 82
+AVATAR_OUTPUT_FORMAT = "WEBP"
+AVATAR_OUTPUT_MIME = "image/webp"
 _MAX_DIMENSION = 4096
 _MAX_PIXELS = _MAX_DIMENSION ** 2
 Image.MAX_IMAGE_PIXELS = min(Image.MAX_IMAGE_PIXELS or _MAX_PIXELS, _MAX_PIXELS)
 
-_FORMATS = {
-    "PNG": ("PNG", "image/png"),
-    "JPEG": ("JPEG", "image/jpeg"),
-    "WEBP": ("WEBP", "image/webp"),
-    "GIF": ("PNG", "image/png"),
-    "AVIF": ("PNG", "image/png"),
+_INPUT_FORMAT_MIMES = {
+    "PNG": "image/png",
+    "JPEG": "image/jpeg",
+    "WEBP": "image/webp",
+    "GIF": "image/gif",
+    "AVIF": "image/avif",
 }
+AVATAR_INPUT_MIME_TYPES = frozenset(_INPUT_FORMAT_MIMES.values())
 _JPEG_MARKER = re.compile(rb"\xff+([^\xff])")
 
 
@@ -65,29 +70,39 @@ def _complete_container(data: bytes, image_format: str) -> bool:
     return int.from_bytes(data[4:8], "little") + 8 == len(data)
 
 
-def sanitize_avatar(data: bytes) -> tuple[bytes, str]:
+def sanitize_avatar_with_source(data: bytes) -> tuple[bytes, str, str]:
     try:
-        with Image.open(BytesIO(data), formats=list(_FORMATS)) as image:
+        with Image.open(BytesIO(data), formats=list(_INPUT_FORMAT_MIMES)) as image:
             image_format = image.format
             if (
-                image_format not in _FORMATS
+                image_format not in _INPUT_FORMAT_MIMES
                 or max(image.size) > _MAX_DIMENSION
                 or getattr(image, "is_animated", False)
                 or not _complete_container(data, image_format)
             ):
                 raise ValueError("Invalid avatar image")
             image.verify()
+        source_mime = _INPUT_FORMAT_MIMES[image_format]
         with Image.open(BytesIO(data), formats=[image_format]) as image:
             ImageOps.exif_transpose(image, in_place=True)
             has_alpha = "A" in image.getbands() or "transparency" in image.info
-            output_format, mime_type = _FORMATS[image_format]
-            mode = "RGBA" if has_alpha and output_format != "JPEG" else "RGB"
+            mode = "RGBA" if has_alpha else "RGB"
             with image.convert(mode) as clean:
+                if max(clean.size) > AVATAR_MAX_OUTPUT_DIMENSION:
+                    clean.thumbnail(
+                        (AVATAR_MAX_OUTPUT_DIMENSION, AVATAR_MAX_OUTPUT_DIMENSION),
+                        Image.Resampling.LANCZOS,
+                    )
                 clean.info.clear()
                 with BytesIO() as output:
-                    clean.save(output, format=output_format)
+                    clean.save(output, format=AVATAR_OUTPUT_FORMAT, quality=AVATAR_WEBP_QUALITY)
                     if output.tell() > AVATAR_MAX_BYTES:
                         raise HTTPException(413, "Avatar exceeds the 5 MiB size limit")
-                    return output.getvalue(), mime_type
+                    return output.getvalue(), AVATAR_OUTPUT_MIME, source_mime
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise HTTPException(400, "Avatar must be a valid PNG, JPEG, or WebP image up to 4096 × 4096") from None
+
+
+def sanitize_avatar(data: bytes) -> tuple[bytes, str]:
+    clean, mime_type, _ = sanitize_avatar_with_source(data)
+    return clean, mime_type

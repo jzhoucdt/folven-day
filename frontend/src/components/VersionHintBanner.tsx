@@ -121,6 +121,7 @@ export function VersionHintBanner({ only, serverOnly = false, bottomClass = 'bot
   const { result } = useVersionCheck(true, serverOnly);
   const [hidden, setHidden] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [failedCopy, setFailedCopy] = useState<string | null>(null);
   const notice = describeVersion(result);
   if (!notice || (only && !only.includes(notice.state)) || hidden === notice.id || isHintDismissed(notice.id)) return null;
   if (desktopUpdaterHandled && notice.state === 'client-upgrade') return null;
@@ -128,7 +129,12 @@ export function VersionHintBanner({ only, serverOnly = false, bottomClass = 'bot
 
   const close = () => { dismissHint(notice.id); setHidden(notice.id); };
   const copy = async () => {
-    if (!notice.copyCommand || !(await copyText(notice.copyCommand))) return;
+    if (!notice.copyCommand) return;
+    if (!(await copyText(notice.copyCommand))) {
+      setFailedCopy(notice.id);
+      return;
+    }
+    setFailedCopy(null);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };
@@ -143,6 +149,14 @@ export function VersionHintBanner({ only, serverOnly = false, bottomClass = 'bot
           {notice.copyCommand && <button type="button" className={actionClass} onClick={() => void copy()}>{copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}{copied ? t('views.version.copied') : t('views.version.copyUpgrade')}</button>}
           {notice.linkUrl && <DownloadButton key={notice.id} url={notice.linkUrl} label={notice.linkLabel} />}
         </div>}
+      {!nativeUpdate && failedCopy === notice.id && (
+        <div className="mt-2 grid gap-1" role="alert">
+          <p className="text-xs text-[color:var(--priority-high)]">{t('views.version.copyFailed')}</p>
+          {notice.copyCommand && (
+            <code className="select-all rounded-md bg-[color:var(--surface-inset)] px-2 py-1 font-mono text-xs text-[color:var(--text-primary)]">{notice.copyCommand}</code>
+          )}
+        </div>
+      )}
     </div>
   );
 }

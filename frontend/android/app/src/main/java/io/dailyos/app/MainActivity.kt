@@ -13,6 +13,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewCompat
@@ -59,7 +60,7 @@ class MainActivity : BridgeActivity() {
                 initialPaddingRight + systemBars.right,
                 initialPaddingBottom + maxOf(systemBars.bottom, ime.bottom),
             )
-            insets
+            consumeSystemBarInsets(insets)
         }
         ViewCompat.requestApplyInsets(contentView)
 
@@ -174,6 +175,12 @@ class MainActivity : BridgeActivity() {
         private const val DEFAULT_WEBVIEW_PACKAGE = "com.google.android.webview"
         private const val NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
         private const val NOTIFICATION_PERMISSION_DENIED = "notification_permission_permanently_denied"
+
+        internal fun consumeSystemBarInsets(insets: WindowInsetsCompat): WindowInsetsCompat =
+            WindowInsetsCompat.Builder(insets)
+                .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.NONE)
+                .setInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars(), Insets.NONE)
+                .build()
 
         internal fun parseWebViewMajorVersion(versionName: String?): Int? {
             if (versionName.isNullOrBlank()) return null

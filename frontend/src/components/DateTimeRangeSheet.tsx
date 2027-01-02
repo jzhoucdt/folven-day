@@ -12,6 +12,7 @@ import { useSheetFocus } from './sheetFocus';
 import { useBackdropDismiss } from '../lib/useBackdropDismiss';
 import { useCloseTopOverlay } from '../lib/useCloseTopOverlay';
 import { useInertFallback } from '../lib/domCompat';
+import { safeReleasePointerCapture, safeSetPointerCapture } from '../utils/pointerCapture';
 
 const UI_SCALE = 1.1;
 
@@ -427,7 +428,7 @@ function ClockDial({ minutes, unit, onUnitChange, onChange }: {
     if (event.button !== 0) return;
     const svg = event.currentTarget;
     window.clearTimeout(drag.current?.timer);
-    svg.setPointerCapture(event.pointerId);
+    safeSetPointerCapture(svg, event.pointerId);
     const state: DialDrag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, fine: false };
     drag.current = state;
     apply(svg, event.clientX, event.clientY, false);
@@ -454,6 +455,7 @@ function ClockDial({ minutes, unit, onUnitChange, onChange }: {
     if (!state || state.id !== event.pointerId) return;
     window.clearTimeout(state.timer);
     drag.current = null;
+    safeReleasePointerCapture(event.currentTarget, event.pointerId);
     if (cancelled) return;
     apply(event.currentTarget, event.clientX, event.clientY, state.fine);
     if (unit === 'hour') onUnitChange('minute');
@@ -467,6 +469,7 @@ function ClockDial({ minutes, unit, onUnitChange, onChange }: {
       onPointerMove={dialMove}
       onPointerUp={(event) => dialFinish(event, false)}
       onPointerCancel={(event) => dialFinish(event, true)}
+      onLostPointerCapture={(event) => dialFinish(event, true)}
       onKeyDown={(event) => {
         if (!['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) return;
         event.preventDefault();

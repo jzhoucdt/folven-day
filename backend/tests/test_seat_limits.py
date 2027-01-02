@@ -40,6 +40,8 @@ def _create_tables(client):
 
 
 def test_seat_limit_environment_aliases_and_empty_defaults(tmp_path, monkeypatch):
+    from app.core.config import DEFAULT_MAX_UPLOAD_BYTES, DEFAULT_MAX_USER_STORAGE_BYTES
+
     monkeypatch.setenv("MAX_SEATS", "2")
     assert _settings(tmp_path).max_seats == 2
     monkeypatch.delenv("MAX_SEATS")
@@ -47,6 +49,10 @@ def test_seat_limit_environment_aliases_and_empty_defaults(tmp_path, monkeypatch
     assert _settings(tmp_path).max_seats == 2
     monkeypatch.setenv("SEAT_LIMIT", "")
     assert _settings(tmp_path).max_seats is None
+    assert _settings(tmp_path).max_upload_bytes == DEFAULT_MAX_UPLOAD_BYTES
+    assert _settings(tmp_path).max_user_storage_bytes == DEFAULT_MAX_USER_STORAGE_BYTES
+    monkeypatch.setenv("MAX_UPLOAD_BYTES", "")
+    monkeypatch.setenv("MAX_USER_STORAGE_BYTES", "")
     assert _settings(tmp_path).max_upload_bytes is None
     assert _settings(tmp_path).max_user_storage_bytes is None
 

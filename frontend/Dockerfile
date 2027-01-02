@@ -5,7 +5,9 @@ RUN npm ci --no-audit --no-fund
 COPY index.html tsconfig.json vite.config.ts vite.analytics.ts vite.cssCompat.ts vite.cssFallbacks.ts vite.demoMeta.ts vite.themeBoot.ts ./
 COPY public/ ./public/
 COPY src/ ./src/
-RUN npm run build
+RUN npm run build \
+    && find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' -o -name '*.webmanifest' \) -size +255c \
+       -exec sh -c 'for f in "$@"; do gzip -9 -c "$f" > "$f.gz"; done' _ {} +
 
 FROM nginx:1.28-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf

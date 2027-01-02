@@ -9,10 +9,12 @@ const runtimeAssets = new Set(
   (typeof runtimeFiles !== 'undefined' ? runtimeFiles : []).map((file) => new URL(file, scope).href),
 );
 const hashedAssetPattern = /^assets\/.*-[A-Za-z0-9_-]{6,}\.(?:js|css)$/;
+const iconAssetPattern = /^icons\/.+\.(?:svg|png|ico|webp)$/i;
 
 async function cacheAsset(cache, url, requestCache = 'reload') {
-  const reused = isHashedAsset(new URL(url)) && await caches.match(url);
-  const response = reused || await fetch(new Request(url, { cache: requestCache }));
+  const hashed = isHashedAsset(new URL(url));
+  const reused = hashed && await caches.match(url);
+  const response = reused || await fetch(new Request(url, { cache: hashed ? 'default' : requestCache }));
   if (!response.ok) throw new Error(`Failed to precache ${url}: ${response.status}`);
   await cache.put(url, response);
 }
@@ -104,8 +106,10 @@ self.addEventListener('fetch', (event) => {
       if (response.ok) await cache.put(request, response.clone());
       return response;
     }));
-  } else if (runtimeAssets.has(url.href) || hashedAssetPattern.test(route)) {
-    event.respondWith(caches.open(runtimeCacheName).then(async (cache) => {
+  } else if (runtimeAssets.has(url.href) || hashedAssetPattern.test(route) || iconAssetPattern.test(route)) {
+    // Icon URLs are not hashed, so their cached responses must expire with the shell revision.
+    const cacheKey = iconAssetPattern.test(route) ? cacheName : runtimeCacheName;
+    event.respondWith(caches.open(cacheKey).then(async (cache) => {
       const cached = await cache.match(request);
       if (cached) return cached;
       const response = await fetch(request);

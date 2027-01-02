@@ -165,6 +165,31 @@ export function responseJsonPolyfill(data: unknown, init: ResponseInit = {}): Re
   return new Response(body, { ...init, headers });
 }
 
+/** Blob.prototype.text() arrived in Safari 14.1 and Chrome 76. */
+export function blobTextPolyfill(this: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read Blob as text'));
+    reader.onabort = () => reject(reader.error ?? new Error('Reading Blob as text was aborted'));
+    reader.readAsText(this, 'utf-8');
+  });
+}
+
+/** Blob.prototype.arrayBuffer() arrived in Safari 14.1 and Chrome 76. */
+export function blobArrayBufferPolyfill(this: Blob): Promise<ArrayBuffer> {
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) resolve(reader.result);
+      else reject(new Error('Failed to read Blob as ArrayBuffer'));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read Blob as ArrayBuffer'));
+    reader.onabort = () => reject(reader.error ?? new Error('Reading Blob as ArrayBuffer was aborted'));
+    reader.readAsArrayBuffer(this);
+  });
+}
+
 function rotr(value: number, bits: number): number {
   return (value >>> bits) | (value << (32 - bits));
 }
@@ -285,6 +310,10 @@ export function applyPolyfills(): void {
     define(g.AbortSignal.prototype, 'throwIfAborted', throwIfAbortedPolyfill);
   }
   if (typeof g.Response === 'function' && typeof g.Response.json !== 'function') define(g.Response, 'json', responseJsonPolyfill);
+  if (typeof g.Blob === 'function' && g.Blob.prototype) {
+    if (typeof g.Blob.prototype.text !== 'function') define(g.Blob.prototype, 'text', blobTextPolyfill);
+    if (typeof g.Blob.prototype.arrayBuffer !== 'function') define(g.Blob.prototype, 'arrayBuffer', blobArrayBufferPolyfill);
+  }
 }
 
 applyPolyfills();

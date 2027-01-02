@@ -1,4 +1,5 @@
 import { act } from 'react';
+import { fireEvent } from '@testing-library/react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ManualLogModal } from './ManualLogModal';
@@ -108,6 +109,55 @@ describe('ManualLogModal default times', () => {
     expect(endInput?.value).toBe('08:45');
 
     vi.useRealTimers();
+  });
+
+  it('uses up-event backdrop dismissal with pointer cancellation', async () => {
+    const onClose = vi.fn();
+    await act(async () => {
+      root.render(
+        <ManualLogModal
+          tasks={[]}
+          habits={[]}
+          initialTarget={null}
+          onClose={onClose}
+          onSubmit={async () => true}
+        />,
+      );
+    });
+
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]');
+    const backdrop = dialog?.parentElement;
+    expect(dialog).toBeTruthy();
+    expect(backdrop).toBeTruthy();
+    if (!dialog || !backdrop) return;
+
+    // Down-event only must not dismiss
+    await act(async () => {
+      fireEvent.mouseDown(backdrop);
+      fireEvent.pointerDown(backdrop);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Pointer cancel aborts dismissal
+    await act(async () => {
+      fireEvent.pointerCancel(backdrop);
+      fireEvent.click(backdrop);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Dragging from backdrop into dialog panel aborts dismissal
+    await act(async () => {
+      fireEvent.pointerDown(backdrop);
+      fireEvent.click(dialog);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Full pointerDown + click on backdrop dismisses once
+    await act(async () => {
+      fireEvent.pointerDown(backdrop);
+      fireEvent.click(backdrop);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('should clamp dialog height with internal vertical scrolling and keep target picker usable', async () => {

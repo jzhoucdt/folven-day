@@ -120,6 +120,12 @@ export function TaskDetailDrawer({ task, presentation, ...props }: TaskDetailDra
 function DockedDetail({ children }: { children: ReactNode }) {
   const reducedMotion = useReducedMotion();
   const onExitComplete = useContext(DockedDetailExitContext);
+  const hasOpened = useRef(false);
+  useLayoutEffect(() => {
+    if (children) hasOpened.current = true;
+    // The selection may have closed while the chunk was loading, before there was anything to animate.
+    else if (!hasOpened.current) onExitComplete?.();
+  }, [children, onExitComplete]);
   const panelClass = 'relative h-full w-full overflow-hidden bg-[color:var(--surface-inset)]';
   if (reducedMotion) return children && <div className={panelClass}>{children}</div>;
   // The workspace grid owns the column width. The column mounts with the first selected task, so the panel

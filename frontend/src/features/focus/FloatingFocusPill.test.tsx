@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { t } from '../../i18n';
 import type { FocusSession } from '../../types/domain';
 import { FloatingFocusPill } from './FloatingFocusPill';
 
@@ -89,13 +90,14 @@ function parseTranslate(element: HTMLElement): { x: number; y: number } {
   };
 }
 
-describe('FloatingFocusPill', () => {
-  afterEach(() => {
-    cleanup();
-    restoreBoxSizes();
-    vi.unstubAllGlobals();
-  });
+afterEach(() => {
+  cleanup();
+  restoreBoxSizes();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
+describe('FloatingFocusPill', () => {
   it.each([375, 767.5])('defaults to the bottom-left edge at %spx', async (width) => {
     stubViewport(width);
     stubBoxSizes({ width: 351, height: 515 }, { width: 100, height: 40 });
@@ -164,5 +166,54 @@ describe('FloatingFocusPill', () => {
     });
 
     await waitFor(() => expect(parseTranslate(pill)).toEqual({ x: 200, y: 320 }));
+  });
+});
+
+describe('FloatingFocusPill pointer capture resilience', () => {
+  it('completes drag and allows subsequent tap when setPointerCapture throws DOMException', () => {
+    const onReturn = vi.fn();
+    render(<FloatingFocusPill session={runningSession} onReturn={onReturn} />);
+
+    const button = screen.getByRole('button', { name: t('views.focus.returnToTimer') });
+    const setPointerCapture = vi.fn(() => {
+      throw new DOMException('Pointer capture failed', 'InvalidStateError');
+    });
+    button.setPointerCapture = setPointerCapture;
+
+    expect(() => {
+      fireEvent.pointerDown(button, { button: 0, isPrimary: true, pointerId: 1, clientX: 20, clientY: 20 });
+      fireEvent.pointerMove(button, { pointerId: 1, clientX: 60, clientY: 20 });
+      fireEvent.pointerUp(button, { pointerId: 1, clientX: 60, clientY: 20 });
+    }).not.toThrow();
+    expect(setPointerCapture).toHaveBeenCalledExactlyOnceWith(1);
+
+    // Dragged gesture suppresses click, while a subsequent clean tap triggers onReturn.
+    fireEvent.click(button, { detail: 1 });
+    expect(onReturn).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(button, { button: 0, isPrimary: true, pointerId: 2, clientX: 60, clientY: 20 });
+    fireEvent.pointerUp(button, { pointerId: 2, clientX: 60, clientY: 20 });
+    fireEvent.click(button, { detail: 1 });
+    expect(onReturn).toHaveBeenCalledTimes(1);
+  });
+
+  it('cleans up gesture state on pointercancel and lostpointercapture even when capture throws', () => {
+    const onReturn = vi.fn();
+    render(<FloatingFocusPill session={runningSession} onReturn={onReturn} />);
+
+    const button = screen.getByRole('button', { name: t('views.focus.returnToTimer') });
+    button.setPointerCapture = vi.fn(() => {
+      throw new DOMException('Canceled by scroll', 'NotFoundError');
+    });
+
+    fireEvent.pointerDown(button, { button: 0, isPrimary: true, pointerId: 3, clientX: 10, clientY: 10 });
+    fireEvent.pointerCancel(button, { pointerId: 3, clientX: 10, clientY: 10 });
+    fireEvent.lostPointerCapture(button, { pointerId: 3 });
+
+    // A subsequent clean tap should work without stale gesture state.
+    fireEvent.pointerDown(button, { button: 0, isPrimary: true, pointerId: 4, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(button, { pointerId: 4, clientX: 10, clientY: 10 });
+    fireEvent.click(button, { detail: 1 });
+    expect(onReturn).toHaveBeenCalledTimes(1);
   });
 });

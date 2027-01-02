@@ -191,7 +191,7 @@ describe.each(['tasks', 'filters'])('#/%s responsive layout', (route) => {
     fireEvent.click(within(list).getByText(firstTitle));
     const panel = screen.getByRole('complementary', { name: detailName });
     expect(workspace.classList.contains('task-workspace-docked')).toBe(true);
-    expect(within(panel).getByDisplayValue(firstTitle)).toBeTruthy();
+    expect(await within(panel).findByDisplayValue(firstTitle)).toBeTruthy();
     expect(within(panel).getByTitle('关闭详情')).toBeTruthy();
 
     fireEvent.click(within(list).getByText(secondTitle));
@@ -221,7 +221,7 @@ describe.each(['tasks', 'filters'])('#/%s responsive layout', (route) => {
     expect(drawerQuery()).toBeNull();
 
     fireEvent.click(within(list).getByText(firstTitle));
-    const drawer = screen.getByRole('dialog', { name: detailName });
+    const drawer = await screen.findByRole('dialog', { name: detailName });
     expect(drawer.classList.contains('task-detail-overlay')).toBe(true);
     expect(within(drawer).getByDisplayValue(firstTitle)).toBeTruthy();
     expect(panelQuery()).toBeNull();
@@ -252,7 +252,7 @@ describe.each(['tasks', 'filters'])('#/%s responsive layout', (route) => {
     expect(panelQuery()).toBeNull();
 
     fireEvent.click(within(list).getByText(firstTitle));
-    const drawer = screen.getByRole('dialog', { name: detailName });
+    const drawer = await screen.findByRole('dialog', { name: detailName });
     expect(drawer.classList.contains('task-detail-overlay')).toBe(false);
     expect(within(drawer).getByDisplayValue(firstTitle)).toBeTruthy();
     const handle = within(drawer).getByRole('button', { name: '展开详情' });
@@ -264,6 +264,19 @@ describe.each(['tasks', 'filters'])('#/%s responsive layout', (route) => {
     expect(taskList()).toBe(list);
     expect(screen.getByRole('navigation', { name: '移动端底部导航' })).toBe(navigation);
   });
+});
+
+it('opens the lazy date and time picker from mobile quick-add', async () => {
+  await renderWorkspace('tasks', 767, 'en-US');
+  const datePicker = { name: 'Date and time range' };
+  expect(screen.queryByRole('dialog', datePicker)).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Quick-add task' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Choose date and time' }));
+  const dialog = await screen.findByRole('dialog', datePicker);
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', datePicker)).toBeNull());
+  expect(screen.getByRole('button', { name: 'Choose date and time' })).toBeTruthy();
 });
 
 it('filters tasks using the toolbar in the middle column', async () => {
@@ -301,7 +314,7 @@ it('exposes Smart Lists, Custom Lists, Tags, and Settings from mobile More on Ca
   fireEvent.click(bottomBar.getByRole('button', { name: 'More' }));
 
   const moreView = within(screen.getByRole('main'));
-  expect(moreView.getByRole('button', { name: /Today/ })).toBeTruthy();
+  expect(await moreView.findByRole('button', { name: /Today/ })).toBeTruthy();
   expect(moreView.getByRole('button', { name: /Inbox/ })).toBeTruthy();
   expect(moreView.getByRole('button', { name: 'Add list' })).toBeTruthy();
   expect(moreView.getByRole('button', { name: 'Add tag' })).toBeTruthy();
@@ -341,7 +354,7 @@ it.each([
   fireEvent.click(within(bottomBar).getByRole('button', { name: more }));
 
   const moreView = within(screen.getByRole('main'));
-  expect(moreView.getByRole('button', { name: newTask })).toBeTruthy();
+  expect(await moreView.findByRole('button', { name: newTask })).toBeTruthy();
   expect(moreView.getByRole('button', { name: stats })).toBeTruthy();
   expect(moreView.getByRole('button', { name: filters })).toBeTruthy();
   expect(moreView.getByText(settings)).toBeTruthy();
@@ -393,7 +406,7 @@ describe('mobile quick-task button scoping', () => {
     expect(moreButton.getAttribute('aria-expanded')).toBe('true');
 
     const moreView = within(screen.getByRole('main'));
-    fireEvent.click(moreView.getByRole('button', { name: newTask }));
+    fireEvent.click(await moreView.findByRole('button', { name: newTask }));
 
     await waitFor(() => expect(window.location.hash).toBe('#/tasks'));
     await waitFor(() => expect(moreButton.getAttribute('aria-expanded')).toBe('false'));
@@ -421,7 +434,7 @@ it.each(['browser', 'Android overlay handler', 'Capacitor backButton', 'in-app']
     const moreButton = bottomBar.getByRole('button', { name: 'More' });
     const main = within(screen.getByRole('main'));
     fireEvent.click(moreButton);
-    fireEvent.click(main.getByRole('button', { name: /^Settings/ }));
+    fireEvent.click(await main.findByRole('button', { name: /^Settings/ }));
     await main.findByRole('heading', { name: 'Settings', level: 1 }, { timeout: 10_000 });
     fireEvent.click(main.getByRole('button', { name: /^Signed-in devices/ }));
     await main.findByRole('heading', { name: 'Signed-in devices', level: 2 });
@@ -450,7 +463,7 @@ it('returns to the previous tab when mobile Settings is opened from the drawer',
   await renderWorkspace('filters', 767, 'en-US');
 
   fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
-  const drawer = within(screen.getByRole('dialog', { name: 'Navigation menu' }));
+  const drawer = within(await screen.findByRole('dialog', { name: 'Navigation menu' }));
   fireEvent.click(drawer.getByRole('button', { name: 'Settings' }));
   await screen.findByRole('heading', { name: 'Settings', level: 1 });
 

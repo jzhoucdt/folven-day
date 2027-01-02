@@ -9,6 +9,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ensureLocaleLoaded, initializeI18n, useI18nStore } from './i18n';
 import { startLanguageSync } from './i18n/languageSync';
 import { apiClient, ensureApiClientReady } from './lib/apiClient';
+import { registerServiceWorkerWhenLoaded } from './lib/serviceWorkerRegistration';
 import { getSyncEngine } from './storage/syncEngine';
 import { startCustomThemeSync } from './theme/customThemeSync';
 import { ensureCacheOwner } from './sessionLifecycle';
@@ -80,11 +81,12 @@ if (import.meta.hot) {
   });
 }
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then(async () => {
-    const registration = await navigator.serviceWorker.ready;
-    registration.active?.postMessage({ type: 'cache-locale', locale: useI18nStore.getState().locale });
-  }).catch((error: unknown) => {
-    console.warn('DailyOS could not enable offline app loading.', error);
+if (import.meta.env.PROD) {
+  registerServiceWorkerWhenLoaded({
+    swUrl: `${import.meta.env.BASE_URL}sw.js`,
+    getLocale: () => useI18nStore.getState().locale,
+    onError: (error) => {
+      console.warn('DailyOS could not enable offline app loading.', error);
+    },
   });
 }
