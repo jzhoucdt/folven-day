@@ -34,6 +34,7 @@ for (const vendor of ['vendor-react', 'vendor-dexie', 'vendor-motion']) {
 }
 
 const lazyChunks = ['CalendarView', 'FocusView', 'HabitsView', 'StatsView', 'SettingsView', 'AuthView', 'TaskDetailDrawer', 'MobileNavDrawer', 'DesktopUpdatePill', 'DateTimeRangeSheet'];
+const deferredOfflineChunks = ['taskRecurrence', 'DateTimeRangeSheet', 'ReminderLayer'];
 for (const prefix of lazyChunks) {
   assert(Boolean(findChunk(prefix)), `Expected lazy chunk assets/${prefix}-*.js`);
 }
@@ -73,16 +74,16 @@ const offlineFiles = JSON.parse(offlineFilesMatch[1]);
 assert(buildFiles.includes('index.html'), 'sw.js buildFiles must include index.html');
 assert(buildFiles.includes(`assets/${entryChunk}`), `sw.js buildFiles must include entry chunk assets/${entryChunk}`);
 
-for (const excluded of [...lazyChunks, 'en-US', 'zh-CN']) {
+for (const excluded of [...new Set([...lazyChunks, ...deferredOfflineChunks]), 'en-US', 'zh-CN']) {
   const chunk = findChunk(excluded);
   assert(!buildFiles.includes(`assets/${chunk}`), `sw.js buildFiles must NOT precache lazy chunk assets/${chunk}`);
   assert(runtimeFiles.includes(`assets/${chunk}`), `sw.js runtimeFiles must track lazy chunk assets/${chunk}`);
-  if (excluded !== 'DateTimeRangeSheet') {
+  if (!deferredOfflineChunks.includes(excluded)) {
     assert(!offlineFiles.includes(`assets/${chunk}`), `sw.js offlineFiles must not eagerly cache assets/${chunk}`);
   }
 }
 
-for (const prefix of ['taskRecurrence', 'DateTimeRangeSheet']) {
+for (const prefix of deferredOfflineChunks) {
   const chunk = findChunk(prefix);
   assert(chunk && offlineFiles.includes(`assets/${chunk}`), `Expected deferred offline caching for ${prefix}`);
 }

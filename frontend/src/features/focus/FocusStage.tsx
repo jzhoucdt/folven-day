@@ -2,7 +2,7 @@ import { useI18n } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { useReducedMotion } from '../../lib/useReducedMotion';
-import { CheckCircle2, ChevronRight, Pause, Play, Plus, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Link2, Pause, Play, Plus, X } from 'lucide-react';
 import type { Habit, Task } from '../../types';
 import { FocusDial } from './FocusDial';
 import { FocusTargetPicker, type FocusTarget } from './FocusTargetPicker';
@@ -22,6 +22,8 @@ interface Props {
   habits: Habit[];
   target: FocusTarget;
   onPickTarget: (target: FocusTarget) => void;
+  onCreateTask?: (title: string) => Promise<string>;
+  onCreateHabit?: (name: string) => Promise<string>;
   onToggleRun: () => void;
   onFinish: () => void;
   onAbandon: () => void;
@@ -33,11 +35,12 @@ const spring = { type: 'spring', stiffness: 420, damping: 32 } as const;
 
 export function FocusStage({
   mode, onChangeMode, seconds, plannedMinutes, onChangeMinutes, hasSession, running, busy, notice, toast,
-  tasks, habits, target, onPickTarget, onToggleRun, onFinish, onAbandon, onAddManual, isMobile = false,
+  tasks, habits, target, onPickTarget, onCreateTask, onCreateHabit, onToggleRun, onFinish, onAbandon, onAddManual, isMobile = false,
 }: Props) {
   const { t } = useI18n();
   const reduced = useReducedMotion();
   const [picking, setPicking] = useState(false);
+  const pickerTriggerRef = useRef<HTMLButtonElement>(null);
   const [confirmingAbandon, setConfirmingAbandon] = useState(false);
   const abandonTimeoutRef = useRef<number | undefined>(undefined);
 
@@ -100,11 +103,13 @@ export function FocusStage({
 
       <div className="flex-1 flex flex-col items-center justify-center py-8">
       <div className="relative mb-6">
-        <button type="button" disabled={busy} onClick={() => setPicking((open) => !open)} aria-haspopup="dialog" aria-expanded={picking}
-          className="inline-flex items-center gap-0.5 max-w-[240px] rounded-full bg-[color:var(--surface-subtle)] px-3.5 py-1.5 text-13 font-medium text-[color:var(--text-primary)] hover:bg-[#ECE9E2] dark:hover:bg-[#262421] motion-safe:active:scale-[0.97] transition-all disabled:opacity-60">
-          <span className="truncate">{label ?? t('views.nav.focus')}</span><ChevronRight className="w-3.5 h-3.5 shrink-0 text-[color:var(--text-muted)]" />
+        <button ref={pickerTriggerRef} type="button" disabled={busy} onClick={() => setPicking((open) => !open)} aria-haspopup="dialog" aria-expanded={picking}
+          className="inline-flex items-center gap-1.5 max-w-[260px] rounded-full bg-[color:var(--surface-subtle)] border border-[color:var(--border-hairline)] px-3.5 py-1.5 text-13 font-medium text-[color:var(--text-primary)] hover:bg-[#ECE9E2] dark:hover:bg-[#262421] fv-focus-ring motion-safe:active:scale-[0.97] transition-all disabled:opacity-60">
+          <Link2 className="w-3.5 h-3.5 shrink-0 text-[color:var(--text-muted)]" aria-hidden="true" />
+          <span className="truncate">{label ?? t('views.focus.linkTarget')}</span>
+          <ChevronDown className={`w-3.5 h-3.5 shrink-0 text-[color:var(--text-muted)] transition-transform ${picking ? 'rotate-180' : ''}`} aria-hidden="true" />
         </button>
-        {picking && <FocusTargetPicker className="absolute left-1/2 -translate-x-1/2 top-full mt-2" tasks={tasks} habits={habits} target={target} onPick={onPickTarget} onClose={() => setPicking(false)} />}
+        {picking && <FocusTargetPicker className="absolute left-1/2 -translate-x-1/2 top-full mt-2" tasks={tasks} habits={habits} target={target} onPick={onPickTarget} onCreateTask={onCreateTask} onCreateHabit={onCreateHabit} triggerRef={pickerTriggerRef} onClose={() => setPicking(false)} />}
       </div>
 
       <FocusDial mode={mode} seconds={seconds} plannedMinutes={plannedMinutes} active={hasSession} paused={hasSession && !running} busy={busy} size={isMobile ? 232 : 256} onChangeMinutes={onChangeMinutes} />

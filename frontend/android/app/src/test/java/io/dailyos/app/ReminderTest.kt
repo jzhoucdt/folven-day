@@ -71,5 +71,64 @@ class ReminderTest {
         assertTrue(ReminderSchedule.matchesDelivery(reminder, "corrected", 67_000L, 67_000L))
     }
 
+    @Test
+    fun habitCheckinIdMatchesDeterministicUuidContract() {
+        val id = NotificationActionReceiver.habitCheckinId("habit-1", "2026-12-25")
+        val same = NotificationActionReceiver.habitCheckinId("habit-1", "2026-12-25")
+        val otherDay = NotificationActionReceiver.habitCheckinId("habit-1", "2026-12-26")
+        assertEquals(id, same)
+        assertFalse(id == otherDay)
+        assertTrue(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$").matches(id))
+    }
+
+    @Test
+    fun completionMutationsRouteHabitCheckinsSeparatelyFromTasks() {
+        val nowIso = "2026-12-25T09:00:00.000Z"
+        val habitMutation = NotificationActionReceiver.buildHabitCheckinMutation(
+            habitId = "habit-42",
+            checkinDate = "2026-12-25",
+            timezone = "Asia/Shanghai",
+            version = 0,
+            currentCount = 0,
+            nowIso = nowIso,
+            mutationId = "mut-habit",
+        )
+        assertEquals("habit_checkin", habitMutation.getString("entity_type"))
+        assertEquals(
+            NotificationActionReceiver.habitCheckinId("habit-42", "2026-12-25"),
+            habitMutation.getString("entity_id"),
+        )
+        assertEquals("upsert", habitMutation.getString("op"))
+        assertTrue(habitMutation.isNull("base_version"))
+        val habitPayload = habitMutation.getJSONObject("payload")
+        assertEquals("habit-42", habitPayload.getString("habit_id"))
+        assertEquals("2026-12-25", habitPayload.getString("checkin_date"))
+        assertEquals("Asia/Shanghai", habitPayload.getString("timezone"))
+        assertEquals(1, habitPayload.getInt("count"))
+
+        val partialHabitMutation = NotificationActionReceiver.buildHabitCheckinMutation(
+            habitId = "habit-42",
+            checkinDate = "2026-12-25",
+            timezone = "Asia/Shanghai",
+            version = 3,
+            currentCount = 2,
+            nowIso = nowIso,
+            mutationId = "mut-habit-2",
+        )
+        assertEquals(3, partialHabitMutation.getInt("base_version"))
+        assertEquals(3, partialHabitMutation.getJSONObject("payload").getInt("count"))
+
+        val taskMutation = NotificationActionReceiver.buildTaskCompletionMutation(
+            taskId = "task-7",
+            version = 5,
+            nowIso = nowIso,
+            mutationId = "mut-task",
+        )
+        assertEquals("task", taskMutation.getString("entity_type"))
+        assertEquals("task-7", taskMutation.getString("entity_id"))
+        assertEquals(5, taskMutation.getInt("base_version"))
+        assertEquals("completed", taskMutation.getJSONObject("payload").getString("status"))
+    }
+
     private fun millis(iso: String): Long = Instant.parse(iso).toEpochMilli()
 }

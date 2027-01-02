@@ -2,12 +2,13 @@ import { formatDate, useI18n } from '../../i18n';
 import { useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { useReducedMotion } from '../../lib/useReducedMotion';
-import { Archive, Check, ChevronDown, Plus, Sparkles } from 'lucide-react';
+import { Archive, Bell, Check, ChevronDown, Plus, Sparkles } from 'lucide-react';
 import { ActionMenu } from '../../components/ActionMenu';
+import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
 import type { Habit } from '../../types';
 import type { HabitCheckin } from '../../types/domain';
 import { dayKey } from '../../utils/viewData';
-import { checkinDates } from './habitStats';
+import { checkinDates, checkinRowsByDate, habitDayState } from './habitStats';
 import { isScheduledOn } from './habitSchedule';
 import { HabitCheckCircle, NumericPulse } from './HabitMotion';
 
@@ -126,12 +127,14 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
   const { t } = useI18n();
   const reduced = useReducedMotion();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  usePopoverDismiss(menuOpen, () => setMenuOpen(false), menuContainerRef);
   const todayIndex = days.length - 1;
 
   return (
     <div className="flex flex-col gap-3 min-w-0">
-      <div className="relative flex items-center justify-between">
+      <div ref={menuContainerRef} className="relative flex items-center justify-between">
         <h1 className="m-0 flex">
           <button ref={menuTriggerRef} type="button" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}
             className="inline-flex items-center gap-1 text-22 font-semibold tracking-tight text-[color:var(--text-primary)]">
@@ -205,38 +208,63 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
           )}
         </div>
       ) : habits.map((habit) => {
-        const total = checkinDates(checkins, habit.id).size;
+        const target = Math.max(1, habit.targetCount ?? 1);
+        const total = checkinDates(checkins, habit.id, target).size;
+        const rowsByDate = checkinRowsByDate(checkins, habit.id);
         const selected = habit.id === selectedId;
+        const reminderTime = habit.reminderTime?.slice(0, 5);
         return (
           <div key={habit.id} onClick={() => onSelect(habit.id)}
             className={`rounded-2xl border px-3 py-3 space-y-2.5 cursor-pointer transition-colors ${selected ? 'bg-[color:color-mix(in_srgb,var(--accent)_6%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)] dark:border-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]' : 'bg-[color:var(--surface)] border-[color:var(--border-hairline)] hover:border-[#DEE0E3] dark:hover:border-[#423F39]'}`}>
             <button type="button" onClick={() => onSelect(habit.id)} aria-pressed={selected} className="w-full flex items-center gap-3 text-left">
               <span className="w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-semibold shrink-0" style={{ backgroundColor: habit.color }}>{habit.name.slice(0, 1)}</span>
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block text-14 font-semibold text-[color:var(--text-primary)] truncate">{habit.name}</span>
-                <span className="block text-11 text-[color:var(--text-muted)] tabular-nums">
+                <span className="flex flex-wrap items-center gap-1 text-11 text-[color:var(--text-muted)] tabular-nums">
                   <NumericPulse value={`${total}-${habit.streak}`} className="inline-block origin-left">
                     {t('views.habits.streakSummary', { total, streak: habit.streak })}
                   </NumericPulse>
+                  {reminderTime && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-0.5 shrink-0">
+                        <Bell className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>{reminderTime}</span>
+                      </span>
+                    </>
+                  )}
                 </span>
               </span>
+              {habit.note && (
+                <span className="ml-auto shrink-0 rounded-full bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-2 py-0.5 text-11 font-medium tabular-nums text-[color:var(--text-secondary)]">
+                  {habit.note}
+                </span>
+              )}
             </button>
             <div className="grid grid-cols-7 gap-1">
               {days.map((date, index) => {
-                const done = habit.weekHistory[index] === true;
+                const key = dayKey(date);
+                const progress = habit.weekProgress?.[index];
+                const dayTarget = progress?.target ?? target;
+                const count = progress?.count ?? rowsByDate.get(key)?.count ?? (habit.weekHistory[index] ? dayTarget : 0);
+                const state = progress?.state ?? habitDayState(count, dayTarget);
+                const done = state === 'complete';
+                const partial = state === 'partial';
+                const fraction = partial ? Math.min(1, count / Math.max(1, dayTarget)) : 0;
                 return (
                   <motion.button
-                    key={dayKey(date)}
+                    key={key}
                     type="button"
                     aria-pressed={done}
+                    data-checkin-state={state}
                     aria-label={t('views.habits.checkinNamedDate', { name: habit.name, date: formatDate(date, { month: 'short', day: 'numeric' }) })}
                     initial={false}
                     whileTap={reduced ? undefined : 'pressed'}
                     animate={done && !reduced ? 'checked' : 'idle'}
-                    onClick={(event) => { event.stopPropagation(); onToggleDate(habit.id, dayKey(date)); }}
+                    onClick={(event) => { event.stopPropagation(); onToggleDate(habit.id, key); }}
                     className="flex items-center justify-center py-0.5"
                   >
-                    <HabitCheckCircle checked={done} color={habit.color} size="md" />
+                    <HabitCheckCircle checked={done} partial={partial} fraction={fraction} color={habit.color} size="md" />
                   </motion.button>
                 );
               })}

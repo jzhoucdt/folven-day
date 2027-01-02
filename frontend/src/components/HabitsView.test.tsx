@@ -71,6 +71,54 @@ describe('HabitsView adaptive empty states', () => {
     expect(screen.getAllByText('Read 20 minutes').length).toBeGreaterThanOrEqual(2);
   });
 
+  it('closes HabitFrequencyPicker on Escape and outside mousedown while keeping HabitFormDialog open', () => {
+    renderHabits([]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'New habit' })[0]!);
+    const formDialog = screen.getByRole('dialog', { name: 'New habit' });
+    expect(formDialog).toBeTruthy();
+
+    const freqTrigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+    expect(freqTrigger).not.toBeNull();
+    fireEvent.click(freqTrigger!);
+    expect(screen.getByRole('dialog', { name: /Repeat frequency/i })).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: /Repeat frequency/i })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'New habit' })).toBeTruthy();
+
+    fireEvent.click(freqTrigger!);
+    expect(screen.getByRole('dialog', { name: /Repeat frequency/i })).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('textbox'));
+    expect(screen.queryByRole('dialog', { name: /Repeat frequency/i })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'New habit' })).toBeTruthy();
+  });
+
+  it('displays saved reminders in both panes and selects the requested habit', async () => {
+    const onConsume = vi.fn();
+    render(
+      <HabitsView
+        habits={[
+          makeHabit({ id: 'habit-1', name: 'Read 20 minutes', reminderTime: '21:00' }),
+          makeHabit({ id: 'habit-2', name: 'Plan the day', reminderTime: '09:00:00' }),
+        ]}
+        days={DAYS}
+        checkins={[]}
+        now={NOW}
+        requestedHabitId="habit-2"
+        onConsumeRequestedHabit={onConsume}
+        onToggleDate={vi.fn()}
+        onSaveHabit={vi.fn()}
+        onSetArchived={vi.fn()}
+        onDeleteHabit={vi.fn()}
+      />,
+    );
+    expect(onConsume).toHaveBeenCalledOnce();
+    await waitFor(() => {
+      expect(screen.getAllByText('09:00')).toHaveLength(2);
+      expect(screen.getAllByText('21:00')).toHaveLength(1);
+    });
+  });
+
   it.each([false, true])('switches the desktop detail pane with reduced motion = %s', async (reduced) => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(min-width: 1024px)' || (reduced && query === '(prefers-reduced-motion: reduce)'),

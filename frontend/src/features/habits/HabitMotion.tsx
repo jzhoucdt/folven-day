@@ -15,17 +15,28 @@ interface HabitCheckCircleProps {
   checked: boolean;
   color: string;
   size?: 'sm' | 'md';
+  partial?: boolean;
+  fraction?: number;
 }
+
+const RING_GEOMETRY = {
+  sm: { box: 20, center: 10, radius: 8, strokeWidth: 2 },
+  md: { box: 24, center: 12, radius: 9.5, strokeWidth: 2.5 },
+} as const;
 
 /**
  * Shared habit check-in visual indicator matching TaskCheckbox's motion vocabulary
  * (press scale 0.88, spring pop [0.82, 1.12, 1], 0.22s SVG checkmark pathLength draw)
  * without rendering an inner <button> so parent interactive buttons stay semantically valid.
  */
-export function HabitCheckCircle({ checked, color, size = 'md' }: HabitCheckCircleProps) {
+export function HabitCheckCircle({ checked, color, size = 'md', partial = false, fraction = 0 }: HabitCheckCircleProps) {
   const reduced = useReducedMotion();
   const dim = size === 'sm' ? 'w-5 h-5' : 'w-6 h-6';
   const iconDim = size === 'sm' ? 'w-3 h-3' : 'w-3.5 h-3.5';
+  const showPartial = !checked && partial;
+  const geom = RING_GEOMETRY[size];
+  const circumference = 2 * Math.PI * geom.radius;
+  const clampedFraction = Math.min(1, Math.max(0, fraction));
 
   return (
     <motion.span
@@ -33,9 +44,34 @@ export function HabitCheckCircle({ checked, color, size = 'md' }: HabitCheckCirc
       initial={false}
       variants={CHECK_CIRCLE_VARIANTS}
       transition={{ duration: reduced ? 0 : 0.22, ease: CHECK_EASE }}
-      className={`${dim} rounded-full flex items-center justify-center shrink-0 transition-colors duration-150 ${checked ? '' : 'border border-[#DCD8CE] dark:border-[#33353B]'}`}
+      className={`relative ${dim} rounded-full flex items-center justify-center shrink-0 transition-colors duration-150 ${checked || showPartial ? '' : 'border border-[#DCD8CE] dark:border-[#33353B]'}`}
       style={checked ? { backgroundColor: color } : undefined}
     >
+      {showPartial && (
+        <svg viewBox={`0 0 ${geom.box} ${geom.box}`} className="absolute inset-0 size-full" aria-hidden="true">
+          <g transform={`rotate(-90 ${geom.center} ${geom.center})`}>
+            <circle
+              cx={geom.center}
+              cy={geom.center}
+              r={geom.radius}
+              fill="none"
+              strokeWidth={geom.strokeWidth}
+              className="stroke-[color:var(--border-hairline)]"
+            />
+            <circle
+              cx={geom.center}
+              cy={geom.center}
+              r={geom.radius}
+              fill="none"
+              strokeWidth={geom.strokeWidth}
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * (1 - clampedFraction)}
+              stroke={color}
+            />
+          </g>
+        </svg>
+      )}
       {checked && (
         <svg
           viewBox="0 0 14 14"

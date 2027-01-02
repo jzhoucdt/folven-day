@@ -3,6 +3,7 @@ import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { DockedDetailExitContext } from './TaskWorkspaceLayout';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useFlipList } from '../lib/useFlipList';
+import { usePopoverDismiss } from '../lib/usePopoverDismiss';
 import {
   AlertTriangle,
   Bell,
@@ -68,10 +69,10 @@ function ScheduleRow({ icon: Icon, label, value, subtitle, onClick }: {
 }) {
   return (
     <button type="button" onClick={onClick}
-      className="w-full flex items-start gap-2.5 text-left py-1 rounded-lg hover:bg-[color:var(--surface-hover)] px-2 -mx-2 transition-colors">
+      className="w-full flex items-start gap-2.5 text-left py-1 rounded-lg hover:bg-[color:var(--surface-hover)] fv-focus-ring px-2 -mx-2 transition-colors">
       <Icon className="w-4 h-4 mt-0.5 shrink-0 text-[color:var(--accent)]" />
-      <span className="w-12 shrink-0 whitespace-nowrap text-sm font-medium text-[color:var(--text-secondary)]">{label}</span>
-      <span className="min-w-0 flex-1 text-sm font-medium text-[color:var(--text-primary)] tabular-nums">
+      <span className="w-[5.5rem] shrink-0 text-13 font-medium leading-snug text-[color:var(--text-secondary)]">{label}</span>
+      <span className="min-w-0 flex-1 text-13 font-medium text-[color:var(--text-primary)] tabular-nums">
         {value}
         {subtitle && <span className="block mt-0.5 text-xs font-normal text-[color:var(--text-secondary)]">{subtitle}</span>}
       </span>
@@ -337,6 +338,8 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   const [dragTag, setDragTag] = useState<string | null>(null);
   const [dragOrder, setDragOrder] = useState<string[] | null>(null);
   const tagRow = useRef<HTMLDivElement>(null);
+  const listPickerRef = useRef<HTMLDivElement>(null);
+  const priorityPickerRef = useRef<HTMLDivElement>(null);
   const moveTagFocus = useRef<HTMLButtonElement>(null);
   // While dragging, pills re-order locally on dragover (FLIP glide); the order is persisted once on drop/dragend.
   const shownTags = dragOrder ?? task.tags;
@@ -383,22 +386,11 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
     next?.focus({ preventScroll: true });
   }, [task.tags]);
 
-  // Close the tag popover on outside click or Escape.
-  useEffect(() => {
-    if (!showTagPicker) return;
-    const onMouseDown = (event: MouseEvent) => {
-      if (!tagRow.current?.contains(event.target as Node)) setShowTagPicker(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setShowTagPicker(false);
-    };
-    document.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [showTagPicker]);
+  // Close nested popovers and lightbox on Escape, outside click (where applicable), or Android Back.
+  usePopoverDismiss(showTagPicker, () => setShowTagPicker(false), tagRow);
+  usePopoverDismiss(showListPicker, () => setShowListPicker(false), listPickerRef);
+  usePopoverDismiss(showPriorityPicker, () => setShowPriorityPicker(false), priorityPickerRef);
+  usePopoverDismiss(Boolean(previewImage), () => setPreviewImage(null));
 
   // Docked panel: Escape closes it, unless something inside (popover, sheet, lightbox, autocomplete) already consumed the key.
   const overlayOpen = showTagPicker || showPriorityPicker || showListPicker || moreMenuOpen || !!showDatePicker || !!previewImage;
@@ -626,9 +618,10 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
 
           {/* Schedule, Lunar Tag, List & Priority Metadata Rows */}
           <div className="border-y border-[color:var(--border-hairline)] py-3.5 space-y-3">
-            <ScheduleRow icon={Calendar} label={t('tasks.date')} value={dateLabel} subtitle={task.lunarTag}
+            <ScheduleRow icon={Calendar} label={t('tasks.dueDate')} value={dateLabel} subtitle={task.lunarTag}
               onClick={() => openSchedule('due')} />
-            <ScheduleRow icon={CalendarClock} label={t('tasks.time')} value={timeLabel}
+            <ScheduleRow icon={CalendarClock} label={t('tasks.timeBlockCalendar')} value={timeLabel}
+              subtitle={t('tasks.timeBlockCalendarHint')}
               onClick={() => openSchedule('block')} />
             <ScheduleRow icon={Bell} label={t('tasks.drawerReminder')}
               value={reminderSummary((blockSchedule ?? schedule).reminderOffsets)}
@@ -636,7 +629,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
 
             {/* Priority & List Row */}
             <div className="flex items-center justify-between gap-2 pt-1">
-              <div className="relative">
+              <div ref={listPickerRef} className="relative">
                 <button
                   type="button"
                   onClick={() => {
@@ -680,7 +673,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                 )}
               </div>
 
-              <div className="relative">
+              <div ref={priorityPickerRef} className="relative">
                 <button
                   type="button"
                   onClick={() => {

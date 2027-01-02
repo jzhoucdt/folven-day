@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useI18nStore } from '../i18n';
-import type { Task } from '../types/domain';
-import { deliverReminder, reconcileAndroidReminders, scheduleForegroundReminders, taskReminders } from './taskReminders';
+import type { Habit, HabitCheckin, Task } from '../types/domain';
+import { deliverReminder, habitReminders, reconcileAndroidReminders, scheduleForegroundReminders, taskReminders } from './taskReminders';
 import { END_REMINDER } from '../features/tasks/reminderMeta';
-import { clearReminderCardsForTask, dismissReminderCard, getReminderCards, snoozeReminderCard } from './reminderBus';
+import { clearReminderCardsForEntity, clearReminderCardsForTask, dismissReminderCard, getReminderCards, snoozeReminderCard } from './reminderBus';
 import { getReminderDiagnostic, setReminderDiagnostic } from './reminderDiagnostics';
 import { formatReminderTime } from './reminderTiming';
 
@@ -278,5 +278,163 @@ describe('reminder delivery channel', () => {
     clearReminderCardsForTask('task');
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(getReminderCards()).toEqual([]);
+  });
+
+  it('delivers habit reminders with entityType and entityId to app cards and desktop cards', async () => {
+    const habit = {
+      id: 'h1',
+      userId: 'u1',
+      name: 'Plan the day',
+      icon: 'sparkles',
+      colorHex: '#4F78C8',
+      frequency: { type: 'daily', schedule: 'daily' },
+      targetCount: 1,
+      reminderTime: '21:30',
+      sortOrder: 0,
+      archivedAt: null,
+      version: 1,
+      createdAt: '2026-11-01T00:00:00Z',
+      updatedAt: '2026-11-01T00:00:00Z',
+      deletedAt: null,
+    } as Habit;
+    const [slot] = habitReminders([habit], [], workday.getTime(), 1);
+    expect(slot).toBeDefined();
+
+    await deliverReminder(slot!, false, 'card');
+    expect(getReminderCards()).toMatchObject([{
+      entityType: 'habit',
+      entityId: 'h1',
+      taskId: 'h1',
+      title: 'Plan the day',
+    }]);
+    clearReminderCardsForEntity('habit', 'h1');
+    expect(getReminderCards()).toEqual([]);
+
+    invoke.mockImplementation(async (command: string) => (
+      command === 'show_desktop_reminder_card' ? { fallback: false } : undefined
+    ));
+    await deliverReminder(slot!, true, 'card');
+    expect(invoke).toHaveBeenCalledWith('show_desktop_reminder_card', expect.objectContaining({
+      payload: expect.objectContaining({
+        entityType: 'habit',
+        entityId: 'h1',
+        taskId: 'h1',
+        title: 'Plan the day',
+      }),
+    }));
+
+    invoke.mockClear();
+    await deliverReminder(slot!, true, 'toast');
+    expect(invoke).toHaveBeenCalledWith('show_task_reminder', expect.objectContaining({
+      entityType: 'habit',
+      entityId: 'h1',
+      taskId: 'h1',
+      title: 'Plan the day',
+    }));
+  });
+});
+
+describe('habit reminders', () => {
+  const baseHabit = (overrides: Partial<Habit> = {}): Habit => ({
+    id: 'habit-1',
+    userId: 'user-1',
+    name: 'Plan the day',
+    icon: 'sparkles',
+    colorHex: '#4F78C8',
+    frequency: { type: 'daily', schedule: 'daily' },
+    targetCount: 1,
+    reminderTime: '09:00',
+    sortOrder: 0,
+    archivedAt: null,
+    version: 1,
+    createdAt: '2026-11-01T00:00:00Z',
+    updatedAt: '2026-11-01T00:00:00Z',
+    deletedAt: null,
+    ...overrides,
+  });
+
+  const makeCheckin = (overrides: Partial<HabitCheckin> = {}): HabitCheckin => ({
+    id: 'checkin-1',
+    userId: 'user-1',
+    habitId: 'habit-1',
+    checkinDate: '2026-11-30',
+    timezone: 'UTC',
+    count: 1,
+    note: null,
+    version: 2,
+    createdAt: '2026-11-30T08:00:00Z',
+    updatedAt: '2026-11-30T08:00:00Z',
+    deletedAt: null,
+    ...overrides,
+  });
+
+  // 2026-11-30 is a Monday (local calendar time).
+  const mondayMorning = new Date(2026, 10, 30, 8, 0, 0).getTime();
+
+  it('skips deleted, archived, missing-time, and unscheduled habits', () => {
+    const slots = habitReminders([
+      baseHabit({ id: 'deleted', deletedAt: '2026-11-29T00:00:00Z' }),
+      baseHabit({ id: 'archived', archivedAt: '2026-11-29T00:00:00Z' }),
+      baseHabit({ id: 'no-time', reminderTime: null }),
+      baseHabit({ id: 'weekends-only', frequency: { type: 'daily', schedule: 'weekends' } }),
+      baseHabit({ id: 'active', reminderTime: '09:00:00' }),
+    ], [], mondayMorning, 1);
+
+    expect(slots).toHaveLength(1);
+    expect(slots[0]).toMatchObject({
+      id: 'habit:active:2026-11-30',
+      entityType: 'habit',
+      entityId: 'active',
+      taskId: 'active',
+      title: 'Plan the day',
+      at: new Date(2026, 10, 30, 9, 0, 0).getTime(),
+    });
+  });
+
+  it('suppresses today when check-in count reaches targetCount without canceling future days', () => {
+    const habit = baseHabit({ targetCount: 2, reminderTime: '09:00' });
+    const partial = habitReminders([habit], [makeCheckin({ count: 1, version: 3 })], mondayMorning, 3);
+    expect(partial.map((item) => item.id)).toEqual([
+      'habit:habit-1:2026-11-30',
+      'habit:habit-1:2026-12-01',
+      'habit:habit-1:2026-12-02',
+    ]);
+    expect(partial[0]).toMatchObject({ version: 3, checkinCount: 1, targetCount: 2 });
+
+    const doneToday = habitReminders([habit], [makeCheckin({ count: 2, version: 4 })], mondayMorning, 3);
+    expect(doneToday.map((item) => item.id)).toEqual([
+      'habit:habit-1:2026-12-01',
+      'habit:habit-1:2026-12-02',
+    ]);
+  });
+
+  it('builds a rolling 7-day window honoring weekday schedules', () => {
+    const weekdays = baseHabit({
+      id: 'weekday-habit',
+      frequency: { type: 'daily', schedule: 'weekdays' },
+      reminderTime: '09:00',
+    });
+    const slots = habitReminders([weekdays], [], mondayMorning, 7);
+    // Mon Nov 30 through Fri Dec 4 = 5 weekday slots; Sat Dec 5 & Sun Dec 6 skipped.
+    expect(slots.map((item) => item.id)).toEqual([
+      'habit:weekday-habit:2026-11-30',
+      'habit:weekday-habit:2026-12-01',
+      'habit:weekday-habit:2026-12-02',
+      'habit:weekday-habit:2026-12-03',
+      'habit:weekday-habit:2026-12-04',
+    ]);
+  });
+
+  it('retains the delivered habit slot for Android reconciliation until the day rolls over', () => {
+    const habits = [baseHabit()];
+    const elapsed = new Date(2026, 10, 30, 10).getTime();
+    const nextDay = new Date(2026, 11, 1, 8).getTime();
+    const android = { retainElapsed: true };
+
+    expect(habitReminders(habits, [], elapsed)).toEqual([]);
+    expect(habitReminders(habits, [], elapsed, 1, android))
+      .toEqual(habitReminders(habits, [], mondayMorning));
+    expect(habitReminders(habits, [], nextDay, 1, android).map(({ id }) => id))
+      .toEqual(['habit:habit-1:2026-12-01']);
   });
 });

@@ -8,6 +8,7 @@ export type SummaryTone = 'normal' | 'warn' | 'danger';
 export interface SectionSummary {
   text: string;
   tone?: SummaryTone;
+  badge?: string;
 }
 
 export interface KeepAliveSnapshot {
@@ -77,7 +78,10 @@ export function getSectionSummary(id: SectionId, ctx: SummaryContext): SectionSu
   switch (id) {
     case 'profile': return { text: ctx.profileName?.trim() || t('settings.summary.noName') };
     case 'sessions': return countSummary(ctx.sessions, (count) => count === 1 ? t('settings.summary.oneDevice', { count }) : t('settings.summary.devices', { count }));
-    case 'tokens': return countSummary(ctx.tokens, (count) => count === 1 ? t('settings.summary.oneToken', { count }) : t('settings.summary.tokens', { count }));
+    case 'tokens':
+      return ctx.env.connected === false
+        ? { text: t('settings.tokens.signInHint'), badge: t('auth.signIn') }
+        : countSummary(ctx.tokens, (count) => count === 1 ? t('settings.summary.oneToken', { count }) : t('settings.summary.tokens', { count }));
     case 'admin': return { text: t('settings.summary.admin') };
     case 'appearance': {
       const nativeLabel = t(languageLabelKeys[ctx.locale]);

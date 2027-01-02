@@ -36,6 +36,7 @@ export function SettingsEntryRow({ meta, summary, selected = false, menu = false
         {!menu && summary?.text && <span className={`truncate ${caption} ${toneText[tone]}`}>{summary.text}</span>}
       </span>
       {menu && tone !== 'normal' && <span className={`size-2 shrink-0 rounded-full ${toneDot[tone]}`} role='img' aria-label={summary?.text} />}
+      {menu && tone === 'normal' && summary?.badge && <span className='shrink-0 text-11 font-normal text-[color:var(--text-muted)]'>{summary.badge}</span>}
       {!menu && <ChevronRight size={18 * iconScale} className='shrink-0 text-[color:var(--text-muted)]' aria-hidden />}
     </button>
   );

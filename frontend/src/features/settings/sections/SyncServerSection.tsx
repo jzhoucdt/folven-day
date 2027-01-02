@@ -1,7 +1,7 @@
 import { liveQuery } from 'dexie';
-import { Check, Cloud, Laptop, Server } from 'lucide-react';
+import { Check, Cloud, KeyRound, Laptop, Server } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
-import { useI18n } from '../../../i18n';
+import { useI18n, type MessageKey } from '../../../i18n';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { useBackdropDismiss } from '../../../lib/useBackdropDismiss';
 import { apiClient, getDb, getSyncEngine, type SyncHealth } from '../../../runtime';
@@ -164,16 +164,41 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
     }
   }
 
+  function modeBullets(id: (typeof modes)[number]['id']): MessageKey[] {
+    if (id === 'local') {
+      return [
+        native ? 'settings.sync.localNativeStorageBullet' : 'settings.sync.localWebStorageBullet',
+        'settings.sync.localMcpOffBullet',
+      ];
+    }
+    if (id === 'cloud') {
+      return ['settings.sync.cloudCapabilitiesBullet', 'settings.sync.cloudMergeBullet'];
+    }
+    return ['settings.sync.selfHostedCapabilitiesBullet', 'settings.sync.cloudMergeBullet'];
+  }
+
   return <>
     <div className="sync-mode-cards" aria-label={t('settings.sync.title')} role="group">
       {modes.filter(({ id }) => native || id !== 'self-hosted').map(({ id, label, description, Icon }) => {
         const active = mode === id;
+        const signInCloud = id === 'cloud' && local;
         return <div className="sync-mode-card" key={id} data-active={active || undefined}>
-          <Icon className="sync-mode-icon" size={17} aria-hidden="true" />
-          <h3 className={heading}>{t(label)}</h3>
-          <p className={caption}>{t(description)}</p>
+          <div className="sync-mode-card-body">
+            <Icon className="sync-mode-icon" size={17} aria-hidden="true" />
+            <h3 className={heading}>{t(label)}</h3>
+            <p className={caption}>{t(description)}</p>
+            <ul className="sync-mode-bullets">
+              {modeBullets(id).map((bulletKey) => (
+                <li key={bulletKey}>
+                  <span className="sync-mode-bullet-dot" aria-hidden="true">•</span>
+                  <span>{t(bulletKey)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
           {active ? <span className="sync-mode-active"><Check size={14} aria-hidden="true" />{t('settings.sync.active')}</span>
-            : <button type="button" className={quietButton} aria-label={id === 'local' ? t('settings.sync.localAction') : t('settings.sync.useMode', { mode: t(label) })}
+            : <button type="button" className={signInCloud ? primaryButton : quietButton}
+              aria-label={signInCloud ? undefined : id === 'local' ? t('settings.sync.localAction') : t('settings.sync.useMode', { mode: t(label) })}
               disabled={busy} aria-expanded={id === 'self-hosted' ? showServer : undefined}
               onClick={() => {
                 if (id === 'local') setConfirmOffline(true);
@@ -182,10 +207,23 @@ export function SyncServerSection({ notify, user, onSignIn }: { notify: Settings
                   if (native) { setError(''); setShowServer((open) => !open); }
                   else openServerSwitch(server || apiClient.getConfiguredBaseUrl());
                 }
-              }}>{id === 'local' ? t('settings.sync.localAction') : t('settings.sync.select')}</button>}
+              }}>{signInCloud ? t('settings.sync.signInWithFolvenId') : id === 'local' ? t('settings.sync.localAction') : t('settings.sync.select')}</button>}
         </div>;
       })}
     </div>
+    {local && <SettingsCard id="sync-server-mcp-preview">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <KeyRound className="sync-mode-icon shrink-0" size={16} aria-hidden="true" />
+        <h3 className={heading}>{t('settings.sync.mcpPreviewTitle')}</h3>
+        <span className="sync-mcp-badge">{t('settings.sync.mcpPreviewBadge')}</span>
+      </div>
+      <p className={caption}>{t('settings.sync.mcpPreviewDescription')}</p>
+      <div>
+        <button type="button" className={quietButton} disabled={busy} onClick={() => onSignIn?.('')}>
+          {t('settings.sync.mcpPreviewAction')}
+        </button>
+      </div>
+    </SettingsCard>}
     {!local && confirmOffline && <SafeOfflineModal onClose={() => setConfirmOffline(false)} />}
     {switchTarget !== null && <CrossServerSwitchDialog target={switchTarget} counts={pendingCounts} onCancel={() => setSwitchTarget(null)} onBackup={() => {
       setSwitchTarget(null);

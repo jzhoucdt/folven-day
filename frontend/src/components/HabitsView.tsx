@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n';
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { ViewTransition } from './ViewTransition';
 import type { Habit } from '../types';
 import type { HabitCheckin } from '../types/domain';
@@ -16,6 +16,8 @@ interface HabitsViewProps {
   days: Date[];
   checkins: HabitCheckin[];
   now: Date;
+  requestedHabitId?: string | null;
+  onConsumeRequestedHabit?: () => void;
   onToggleDate: (habitId: string, date: string) => void;
   onSaveHabit: (input: HabitFormInput) => void | Promise<void>;
   onSetArchived: (habitId: string, archived: boolean) => void;
@@ -30,7 +32,7 @@ const getDesktop = () => window.matchMedia?.(desktopQuery).matches ?? false;
 type FormState = { habit?: Habit } | null;
 
 export const HabitsView: React.FC<HabitsViewProps> = ({
-  habits, days, checkins, now, onToggleDate, onSaveHabit, onSetArchived, onDeleteHabit, isMobile = false,
+  habits, days, checkins, now, requestedHabitId, onConsumeRequestedHabit, onToggleDate, onSaveHabit, onSetArchived, onDeleteHabit, isMobile = false,
 }) => {
   const { t } = useI18n();
   const docked = useSyncExternalStore(subscribeDesktop, getDesktop, () => false);
@@ -39,6 +41,16 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [form, setForm] = useState<FormState>(null);
   useCloseTopOverlay(!docked && drawerOpen && form === null, () => setDrawerOpen(false));
+
+  useEffect(() => {
+    if (!requestedHabitId) return;
+    const match = habits.find((habit) => habit.id === requestedHabitId);
+    if (!match) return;
+    setTab(match.archived ? 'archived' : 'active');
+    setSelectedId(match.id);
+    setDrawerOpen(true);
+    onConsumeRequestedHabit?.();
+  }, [requestedHabitId, habits, onConsumeRequestedHabit]);
 
   const visible = habits.filter((habit) => Boolean(habit.archived) === (tab === 'archived'));
   const showSplit = docked && visible.length > 0;

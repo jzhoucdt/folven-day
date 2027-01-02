@@ -1,14 +1,16 @@
 import { t, useI18nStore } from './i18n';
 import { demoLocalKey, isDemoMode } from './demo/demoMode';
-﻿import { liveQuery, type Table } from 'dexie';
+import { liveQuery, type Table } from 'dexie';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { apiClient } from './lib/apiClient';
 import { clampUserError, formatNetworkOrUserError, formatUserError } from './lib/formatUserError';
 import { isAndroidCapacitor, syncWidgetData } from './native/androidBridge';
 import { isTauri, notifyDesktopWidget, onDesktopTaskReminderAction, showDesktopTaskReminder } from './native/tauriBridge';
-import { reconcileAndroidReminders, scheduleForegroundReminders, taskReminders } from './native/taskReminders';
+import { habitReminders, reconcileAndroidReminders, scheduleForegroundReminders, taskReminders } from './native/taskReminders';
 import type { ReminderStyle } from './native/reminderChannel';
 import { reminderNotificationBody, taskReminderTiming } from './native/reminderTiming';
+import { formatSchedule, parseSchedule, toDateKey } from './features/habits/habitSchedule';
+import { habitCheckin } from './utils/viewData';
 import { getDb, isQuotaExceededError } from './storage/db';
 import { LOCAL_USER_ID } from './storage/localWorkspace';
 import { getSyncEngine, type SocketHealthState, type SyncHealth } from './storage/syncEngine';
@@ -63,6 +65,12 @@ export function useUserId(): string {
 const subscribeToUser = (listener: () => void) => apiClient.subscribeSession(listener);
 const readUserId = () => apiClient.getUserId() ?? LOCAL_USER_ID;
 
+function isOwnedEntity(row: { userId?: string; version: number; deletedAt?: string | null }, userId: string): boolean {
+  return !row.deletedAt && (
+    row.userId === userId || (userId === LOCAL_USER_ID && !row.userId && row.version === 0)
+  );
+}
+
 export function startNativeWorkspace(userId: string): () => void {
   const database = getDb();
   const workspace = apiClient.getWorkspaceKey();
@@ -75,37 +83,80 @@ export function startNativeWorkspace(userId: string): () => void {
   let work: Promise<void> = Promise.resolve();
   const snoozed = new Map<string, ReturnType<typeof setTimeout>>();
   const handleReminderError = (error: unknown) => console.error('DailyOS reminder action failed', error);
-  const unlisten = desktop && userId ? onDesktopTaskReminderAction(({ taskId, action, minutes: snoozeMinutes }) => {
-    clearTimeout(snoozed.get(taskId));
-    snoozed.delete(taskId);
+  const unlisten = desktop && userId ? onDesktopTaskReminderAction(({ taskId, entityType = 'task', entityId, action, minutes: snoozeMinutes }) => {
+    const targetId = entityId ?? taskId;
+    const snoozeKey = `${entityType}:${targetId}`;
+    clearTimeout(snoozed.get(snoozeKey));
+    snoozed.delete(snoozeKey);
+    if (entityType === 'habit') {
+      const readActiveHabit = async () => {
+        const habit = await database.habits.get(targetId);
+        if (!active || workspace !== apiClient.getWorkspaceKey() || !habit || !isOwnedEntity(habit, userId) || habit.archivedAt) {
+          return undefined;
+        }
+        const today = toDateKey(new Date());
+        const existing = await database.habitCheckins.where('[habitId+checkinDate]').equals([targetId, today])
+          .and((entry) => isOwnedEntity(entry, userId)).first();
+        if (!active || workspace !== apiClient.getWorkspaceKey()) return undefined;
+        const target = Math.max(1, habit.targetCount);
+        return (existing?.count ?? 0) < target ? { habit, today, existing, target } : undefined;
+      };
+      if (action === 'complete') {
+        void readActiveHabit().then(async (state) => {
+          if (!state) return;
+          const row = await habitCheckin(state.habit, state.today, state.existing);
+          if (!active || workspace !== apiClient.getWorkspaceKey()) return;
+          const count = (state.existing?.count ?? 0) + 1;
+          await upsertEntity('habitCheckin', row.id, { ...row, count });
+        }).catch(handleReminderError);
+      } else if (action === 'snooze') {
+        const minutes = typeof snoozeMinutes === 'number' && Number.isFinite(snoozeMinutes) && snoozeMinutes > 0
+          ? Math.min(24 * 60, Math.floor(snoozeMinutes))
+          : 15;
+        snoozed.set(snoozeKey, setTimeout(() => {
+          snoozed.delete(snoozeKey);
+          void readActiveHabit().then(async (state) => {
+            if (!state) return;
+            const body = formatSchedule(parseSchedule(state.habit.frequency), state.target);
+            const timing = { startAt: new Date().toISOString(), endAt: null, isAllDay: false, timezone: null };
+            await showDesktopTaskReminder(targetId, state.habit.name, reminderNotificationBody(timing, body), 'habit', targetId);
+          }).catch(handleReminderError);
+        }, minutes * 60_000));
+      }
+      return;
+    }
     const readTask = async () => {
-      const task = await database.tasks.get(taskId);
+      const task = await database.tasks.get(targetId);
       return active && workspace === apiClient.getWorkspaceKey() && task?.userId === userId && !task.deletedAt && task.status === 'todo' ? task : undefined;
     };
     if (action === 'complete') {
       void readTask().then(async (task) => {
-        if (task) await upsertEntity('task', taskId, { status: 'completed', completedAt: new Date().toISOString() });
+        if (task) await upsertEntity('task', targetId, { status: 'completed', completedAt: new Date().toISOString() });
       }).catch(handleReminderError);
     } else if (action === 'snooze') {
       const minutes = Number.isFinite(snoozeMinutes) && (snoozeMinutes ?? 0) > 0
         ? Math.min(24 * 60, Math.floor(snoozeMinutes!))
         : 15;
-      snoozed.set(taskId, setTimeout(() => {
-        snoozed.delete(taskId);
+      snoozed.set(snoozeKey, setTimeout(() => {
+        snoozed.delete(snoozeKey);
         void readTask().then(async (task) => {
-          if (task) await showDesktopTaskReminder(taskId, task.title, reminderNotificationBody(taskReminderTiming(task), task.content ?? ''));
+          if (task) await showDesktopTaskReminder(targetId, task.title, reminderNotificationBody(taskReminderTiming(task), task.content ?? ''));
         }).catch(handleReminderError);
       }, minutes * 60_000));
     }
   }).catch((error: unknown) => { handleReminderError(error); return () => undefined; }) : undefined;
   const refresh = () => work = work.then(async () => {
     if (!active || workspace !== apiClient.getWorkspaceKey()) return;
-    const [rows, sessions] = userId ? await Promise.all([
+    const [rows, sessions, habitRows, checkinRows] = userId ? await Promise.all([
       database.tasks.where('userId').equals(userId).toArray(),
       database.focusSessions.where('userId').equals(userId).toArray(),
-    ]) : [[], []];
+      database.habits.toArray(),
+      database.habitCheckins.toArray(),
+    ]) : [[], [], [], []];
     if (!active || workspace !== apiClient.getWorkspaceKey()) return;
     const tasks = rows.filter((task) => !task.deletedAt);
+    const habits = habitRows.filter((habit) => isOwnedEntity(habit, userId));
+    const checkins = checkinRows.filter((checkin) => isOwnedEntity(checkin, userId));
     if (android || desktop) {
       const focus = sessions.filter((session) => !session.deletedAt && ['running', 'paused'].includes(session.status))
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
@@ -126,7 +177,12 @@ export function startNativeWorkspace(userId: string): () => void {
       }
     }
     if (!active || workspace !== apiClient.getWorkspaceKey()) return;
-    const reminders = taskReminders(tasks, android ? Number.NEGATIVE_INFINITY : Date.now());
+    const nowMs = Date.now();
+    const reminders = [
+      ...taskReminders(tasks, android ? Number.NEGATIVE_INFINITY : nowMs),
+      // Keep today's elapsed Android slot in the ledger so refresh leaves the delivered notification visible.
+      ...habitReminders(habits, checkins, nowMs, android ? 7 : 1, { retainElapsed: android }),
+    ];
     const savedPrefs = userId ? await database.userPreferences.get(userId) : undefined;
     if (!active || workspace !== apiClient.getWorkspaceKey()) return;
     const style: ReminderStyle = savedPrefs?.reminderStyle === 'toast' ? 'toast' : 'card';
@@ -144,6 +200,8 @@ export function startNativeWorkspace(userId: string): () => void {
   const subscription = liveQuery(async () => userId ? Promise.all([
     database.tasks.where('userId').equals(userId).toArray(),
     database.focusSessions.where('userId').equals(userId).toArray(),
+    database.habits.toArray(),
+    database.habitCheckins.toArray(),
   ]) : []).subscribe({
     next: () => { void refresh(); },
     error: (error: unknown) => console.error('DailyOS native data subscription failed', error),
@@ -174,27 +232,26 @@ export function useTaskEntities() {
   return { entities, ready: initialSyncComplete && readAfterSync };
 }
 
-function useEntitySnapshot<T extends SyncEntityType>(entityType: T, initialSyncComplete = false) {
+export function useEntitySnapshot<T extends SyncEntityType>(entityType: T, initialSyncComplete = false) {
   const userId = useUserId();
   const table = getDb().entityTable(entityType) as Table<SyncEntities[T] & { deletedAt?: string | null }, string>;
-  const [snapshot, setSnapshot] = useState({ table, userId, entities: [] as SyncEntities[T][], readAfterSync: false });
+  const [snapshot, setSnapshot] = useState({ table, userId, entities: [] as SyncEntities[T][], loaded: false, readAfterSync: false });
   useEffect(() => {
     if (!userId) return;
     // Resubscribe after the initial pull commits so a stale empty read cannot end hydration.
     const subscription = liveQuery(() => table.toArray()).subscribe({
       next: (rows) => setSnapshot({
-        table, userId, readAfterSync: initialSyncComplete,
+        table, userId, loaded: true, readAfterSync: initialSyncComplete,
         entities: rows.filter((row) => {
           const owned = row as SyncEntities[T] & { userId?: string };
-          return (entityType === 'userProfile' ? owned.id === userId :
-            owned.userId === userId || (userId === LOCAL_USER_ID && !owned.userId && owned.version === 0)) && !owned.deletedAt;
+          return entityType === 'userProfile' ? owned.id === userId && !owned.deletedAt : isOwnedEntity(owned, userId);
         }),
       }),
       error: (error: unknown) => console.error('DailyOS local data subscription failed', error),
     });
     return () => subscription.unsubscribe();
   }, [entityType, initialSyncComplete, table, userId]);
-  return snapshot.table === table && snapshot.userId === userId ? snapshot : { entities: [], readAfterSync: false };
+  return snapshot.table === table && snapshot.userId === userId ? snapshot : { entities: [], loaded: false, readAfterSync: false };
 }
 
 function toPreferenceRecord(userId: string, preferences: Partial<UserPreferences> = {}, version = 0): UserPreferences {

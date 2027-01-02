@@ -46,6 +46,8 @@ function payloadToCard(payload: ReminderCardPayload): ReminderCard {
   return {
     key: payload.id,
     taskId: payload.taskId,
+    entityType: payload.entityType,
+    entityId: payload.entityId,
     title: payload.title,
     body: payload.body,
     at: Number.isNaN(parsed) ? Date.now() : parsed,
@@ -69,7 +71,7 @@ function DesktopReminderCard({ payload, hovered, queued, onAction, onClose }: Ca
   return <ReminderToastCard
     inline
     card={card}
-    info={{ repeats: false }}
+    info={{ repeats: payload.entityType === 'habit' }}
     queued={queued}
     onFocus={() => onAction('open')}
     onComplete={() => onAction('complete')}
@@ -145,8 +147,8 @@ export function DesktopReminderApp() {
     const newCards = visible.filter(({ id }) => !previousVisibleIds.current.has(id));
     previousVisibleIds.current = new Set(visible.map(({ id }) => id));
     if (!newCards.length) return;
-    const message = newCards.map(({ title, body }) =>
-      formatReminderAnnouncement(t('views.reminder.taskTitle', { title }), body));
+    const message = newCards.map(({ title, body, entityType }) =>
+      formatReminderAnnouncement(t(entityType === 'habit' ? 'views.reminder.habitTitle' : 'views.reminder.taskTitle', { title }), body));
     announce(message.join('. '), 'assertive');
   }, [visible, t]);
 
@@ -175,9 +177,15 @@ export function DesktopReminderApp() {
   }, [cardCount]);
 
   const runAction = (payload: ReminderCardPayload, action: ReminderCardAction, minutes?: number) => {
+    const isHabit = payload.entityType === 'habit';
+    const entityId = payload.entityId ?? payload.taskId;
     const request = action === 'snooze'
-      ? reminderCardAction(payload.id, payload.taskId, action, minutes)
-      : reminderCardAction(payload.id, payload.taskId, action);
+      ? (isHabit
+        ? reminderCardAction(payload.id, payload.taskId, action, minutes, 'habit', entityId)
+        : reminderCardAction(payload.id, payload.taskId, action, minutes))
+      : (isHabit
+        ? reminderCardAction(payload.id, payload.taskId, action, undefined, 'habit', entityId)
+        : reminderCardAction(payload.id, payload.taskId, action));
     void request
       .catch((error: unknown) => console.error('DailyOS reminder card action failed', error));
   };

@@ -1,6 +1,6 @@
 import { useI18n } from '../../i18n';
 import { useMemo } from 'react';
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { useEntities } from '../../runtime';
 import { localDateTime, timezone } from '../tasks/taskData';
 import { compareTaskStatusAndPins } from '../tasks/taskPinning';
@@ -20,6 +20,7 @@ interface Props {
   onOpenTask: (id: string) => void;
   onShift: (days: number) => void;
   onToday: () => void;
+  onScheduleTask?: () => void;
 }
 
 const DAYS = 14;
@@ -30,7 +31,7 @@ function dayOf(iso: string | null, task: Task): number | null {
 }
 
 /** Lightweight Gantt: tasks grouped by list on the left, 14 horizontal day columns on the right. */
-export function TimelineGanttView({ anchorOffset, byDay, now, isDark, isMobile, opacityFor, onOpenTask, onShift, onToday }: Props) {
+export function TimelineGanttView({ anchorOffset, byDay, now, isDark, isMobile, opacityFor, onOpenTask, onShift, onToday, onScheduleTask }: Props) {
   const { t, locale } = useI18n();
   const tasks = useEntities('task');
   const projects = useEntities('project');
@@ -89,7 +90,21 @@ export function TimelineGanttView({ anchorOffset, byDay, now, isDark, isMobile, 
               </div>
             ))}
           </div>
-          {groups.length === 0 && <p className="px-4 py-10 text-center text-xs text-[color:var(--text-muted)]">{t('calendar.ganttEmpty')}</p>}
+          {groups.length === 0 && (
+            <div className="sticky left-0 flex max-w-full flex-col items-center justify-center gap-3 px-4 py-10 text-center">
+              <p className="text-xs text-[color:var(--text-muted)]">{t('calendar.ganttEmpty')}</p>
+              {onScheduleTask && (
+                <button
+                  type="button"
+                  onClick={onScheduleTask}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--accent)] px-3.5 py-1.5 text-xs font-medium text-[color:var(--on-accent)] transition-all hover:opacity-90 active:scale-[0.97]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t('calendar.scheduleTask')}</span>
+                </button>
+              )}
+            </div>
+          )}
           {groups.map((group) => (
             <section key={group.id}>
               <div className="calendar-week-header sticky left-0 flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-[color:var(--text-primary)]" style={{ width: labelWidth }}>

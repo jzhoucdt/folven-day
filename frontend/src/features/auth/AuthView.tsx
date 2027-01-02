@@ -195,25 +195,29 @@ function authErrorKey(error: unknown): MessageKey {
 }
 
 const button = 'h-10 rounded-lg bg-[color:var(--fv-accent-fill)] px-3 text-xs font-medium text-[color:var(--fv-accent-text-on)] hover:bg-[color:var(--fv-accent-fill-hover)] disabled:opacity-40 disabled:hover:bg-[color:var(--fv-accent-fill)]';
+const secondaryButton = 'h-10 rounded-lg border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] px-3 text-xs font-medium text-[color:var(--fv-ink-primary)] hover:border-[color:var(--fv-border-strong)] disabled:opacity-40';
 const iconButton = 'auth-icon-button rounded-[var(--fv-r-sm)] text-[color:var(--fv-ink-secondary)] hover:bg-[color:var(--fv-bg-subtle)] hover:text-[color:var(--fv-ink-primary)]';
 
 interface AuthViewProps {
   oidcError?: MessageKey;
   oidcPending?: boolean;
   serverUrl?: string;
+  fromLocalOnly?: boolean;
   onAuthenticated?: () => void;
   onClose?: () => void;
 }
 
-export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenticated, onClose }: AuthViewProps) {
+export function AuthView({ oidcError, oidcPending = false, serverUrl, fromLocalOnly, onAuthenticated, onClose }: AuthViewProps) {
   const { isZh, setLanguage, t } = useI18n();
   const modal = onClose !== undefined;
   const backdropDismiss = useBackdropDismiss(modal, () => onClose?.());
   const native = apiClient.isNative();
+  const isLocalOnly = fromLocalOnly ?? (apiClient.getSyncMode?.() === 'local');
   const initialServer = native ? serverUrl?.trim() ?? '' : '';
   const [server, setServer] = useState(initialServer);
   const [useSelfHosted, setUseSelfHosted] = useState(Boolean(initialServer));
   const [config, setConfig] = useState<AuthConfig>();
+  const [discovering, setDiscovering] = useState(false);
   const [identifier, setIdentifier] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -283,20 +287,32 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     return next;
   }
 
-  function discover(value: string, selfHosted: boolean) {
-    if (navigator.onLine === false) return;
-    void connect(value, selfHosted).catch((error: unknown) => {
-      if (!isAbortError(error)) {
+  async function discover(value: string, selfHosted: boolean) {
+    if (navigator.onLine === false) {
+      setFeedback({ error: true, message: 'auth.serverUnavailable' });
+      return;
+    }
+    setDiscovering(true);
+    setFeedback(undefined);
+    const connection = connect(value, selfHosted);
+    const request = configRequest.current;
+    const isCurrent = () => configRequest.current === request && !request?.signal.aborted;
+    try {
+      await connection;
+    } catch (error) {
+      if (isCurrent() && !isAbortError(error)) {
         setFeedback({ error: true, message: authErrorKey(error) });
       }
-    });
+    } finally {
+      if (isCurrent()) setDiscovering(false);
+    }
   }
 
   useEffect(() => {
     const custom = Boolean(initialServer);
     setUseSelfHosted(custom);
     updateServer(initialServer);
-    if (!native || custom || apiClient.getOfficialBaseUrl()) discover(initialServer, custom);
+    if (!native || custom || apiClient.getOfficialBaseUrl()) void discover(initialServer, custom);
     return () => {
       configRequest.current?.abort();
       formRequest.current?.abort();
@@ -305,6 +321,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
 
   function updateServer(value: string) {
     configRequest.current?.abort();
+    setDiscovering(false);
     setServer(value);
     setConfig(undefined);
     setCaptchaToken('');
@@ -318,7 +335,7 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
   function toggleSelfHosted() {
     setUseSelfHosted(!useSelfHosted);
     updateServer('');
-    if (useSelfHosted && apiClient.getOfficialBaseUrl()) discover('', false);
+    if (useSelfHosted && apiClient.getOfficialBaseUrl()) void discover('', false);
   }
 
   async function authenticate(action: 'send' | 'login' | 'signup', token?: string, options?: { silentCaptchaFail?: boolean }): Promise<{ ok: boolean; errorKey?: MessageKey }> {
@@ -487,6 +504,10 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
     onAuthenticated={onAuthenticated} onError={(key) => setFeedback({ error: true, message: key })}
     onPendingChange={setDesktopOidcPending} />;
 
+  const selfHostedEntry = native && useSelfHosted;
+  const unreachableServer = !config && !selfHostedEntry && !discovering && feedback?.error === true;
+  const awaitingServer = !config && !selfHostedEntry && discovering;
+
   const card = (
       <section className="auth-card w-full max-w-sm p-5 sm:p-7">
         <header className="flex items-center gap-3 mb-6">
@@ -504,17 +525,33 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
           </button>}
         </header>
         {config?.announcements?.length ? <div className="mb-4"><AnnouncementBanner announcements={config.announcements} /></div> : null}
+        {isLocalOnly && !setup && <p className="mb-4 rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] px-3.5 py-2.5 text-xs leading-relaxed text-[color:var(--fv-ink-secondary)]">
+          {t('auth.localMergeNotice')}
+        </p>}
         {setup && <div className="-mt-2 mb-5 grid gap-1.5">
           <h2 className="text-base font-semibold text-[color:var(--text-primary)]">{t('auth.setupTitle')}</h2>
           <p className="text-xs leading-relaxed text-[color:var(--text-secondary)]">{t('auth.setupSubtitle')}</p>
         </div>}
         <form className="grid gap-3.5" onSubmit={(event) => void submit(event)}>
           <OidcCallbackFeedback error={oidcError} pending={oidcPending} />
-          {native && useSelfHosted && !oidcOnly && <label className={field}>
+          {selfHostedEntry && !oidcOnly && <label className={field}>
             <span>{t('auth.serverAddress')}</span>
             <input className={input} inputMode="url" autoComplete="url" spellCheck={false} autoCapitalize="none" required
               placeholder="https://day.example.com" value={server} disabled={busy || aliyun.opening} onChange={(event) => updateServer(event.target.value)} />
           </label>}
+          {awaitingServer && <p className="text-xs text-[color:var(--fv-ink-secondary)]" role="status">{t('auth.connectingServer')}</p>}
+          {unreachableServer && <div className="grid gap-3 rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] p-4">
+            <p className="text-xs font-medium text-[color:var(--priority-high)]" role="alert">{t(feedback.message)}</p>
+            <p className="text-xs leading-relaxed text-[color:var(--fv-ink-secondary)]">{t('auth.serverUnavailableHelp')}</p>
+            <div className="grid gap-2">
+              <button type="button" className={button} disabled={busy || oidcBusy} onClick={() => void discover(server, useSelfHosted)}>
+                {t('auth.retryConnection')}
+              </button>
+              {onClose && <button type="button" className={secondaryButton} disabled={busy || oidcBusy} onClick={onClose}>
+                {t('auth.continueOffline')}
+              </button>}
+            </div>
+          </div>}
           {!config ? null : oidcOnly ? inviteRequired && <label className={field}>
             <span>{t('auth.inviteCode')}</span>
             {inviteCodeInput}
@@ -582,11 +619,11 @@ export function AuthView({ oidcError, oidcPending = false, serverUrl, onAuthenti
             <button id="aliyun-captcha-trigger" type="button" hidden tabIndex={-1} aria-hidden="true" />
           </>}
           {captchaAction && config?.provider === 'turnstile' && <Turnstile key={captchaReset} siteKey={config.site_key} onToken={setCaptchaToken} />}
-          {feedback && <p className={'text-xs ' + (feedback.error ? 'text-[color:var(--priority-high)]' : 'text-[color:var(--text-secondary)]')}
+          {feedback && !unreachableServer && <p className={'text-xs ' + (feedback.error ? 'text-[color:var(--priority-high)]' : 'text-[color:var(--text-secondary)]')}
             role={feedback.error ? 'alert' : 'status'}>{t(feedback.message)}</p>}
-          {oidcOnly ? oidcSignIn : <button className={button} type="submit" disabled={busy || aliyun.opening || oidcBusy}>
-            {busy ? t('auth.working') : useSelfHosted && !config ? t('auth.applyServer') : setup ? t('auth.setupSubmit') : signup ? t('auth.signUp') : t('auth.signIn')}
-          </button>}
+          {oidcOnly ? oidcSignIn : (config || selfHostedEntry) ? <button className={button} type="submit" disabled={busy || aliyun.opening || oidcBusy}>
+            {busy ? t('auth.working') : selfHostedEntry && !config ? t('auth.applyServer') : setup ? t('auth.setupSubmit') : signup ? t('auth.signUp') : t('auth.signIn')}
+          </button> : null}
           {native && <button type="button" className="justify-self-start text-xs text-[color:var(--fv-ink-tertiary)] hover:text-[color:var(--fv-ink-secondary)]"
             aria-expanded={useSelfHosted} disabled={busy || aliyun.opening} onClick={toggleSelfHosted}>
             {t(useSelfHosted ? 'auth.useOfficialServer' : 'auth.useSelfHosted')}

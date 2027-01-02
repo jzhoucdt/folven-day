@@ -42,8 +42,8 @@ const connected = (env: SettingsEnv) => env.connected !== false;
 export const SECTIONS: SectionMeta[] = [
   { id: 'profile', get title() { return t('settings.sections.profile'); }, get caption() { return t('settings.sections.profileCaption'); }, group: 'account', icon: UserRound, visible: everywhere },
   { id: 'sessions', get title() { return t('settings.sections.sessions'); }, get caption() { return t('settings.sections.sessionsCaption'); }, group: 'account', icon: Monitor, visible: connected },
-  { id: 'tokens', get title() { return t('settings.sections.tokens'); }, get caption() { return t('settings.sections.tokensCaption'); }, group: 'account', icon: KeyRound, visible: connected },
   { id: 'syncServer', get title() { return t('settings.sync.title'); }, get caption() { return t('settings.sync.description'); }, group: 'account', icon: Server, visible: () => !isDemoMode() },
+  { id: 'tokens', get title() { return t('settings.sections.tokens'); }, get caption() { return t('settings.sections.tokensCaption'); }, group: 'account', icon: KeyRound, visible: everywhere },
   { id: 'admin', get title() { return t('settings.sections.admin'); }, get caption() { return t('settings.sections.adminCaption'); }, group: 'account', icon: ShieldCheck, visible: (env) => env.isAdmin === true },
   { id: 'appearance', get title() { return t('settings.sections.appearance'); }, get caption() { return t('settings.sections.appearanceCaption'); }, group: 'preferences', icon: Sun, visible: everywhere },
   { id: 'navigation', get title() { return t('settings.sections.navigation'); }, get caption() { return t('settings.sections.navigationCaption'); }, group: 'preferences', icon: LayoutList, visible: everywhere },

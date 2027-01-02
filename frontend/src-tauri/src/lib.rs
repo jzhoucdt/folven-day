@@ -84,6 +84,10 @@ struct WidgetSettings {
 struct ReminderCardPayload {
     id: String,
     task_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    entity_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    entity_id: Option<String>,
     title: String,
     body: String,
     due_at: Option<String>,
@@ -317,12 +321,23 @@ fn show_native_notification(app: AppHandle, title: String, body: String) -> Resu
 }
 
 #[tauri::command]
-fn show_task_reminder(app: AppHandle, task_id: String, title: String, body: String) -> Result<(), String> {
+fn show_task_reminder(
+    app: AppHandle,
+    task_id: String,
+    title: String,
+    body: String,
+    entity_type: Option<String>,
+    entity_id: Option<String>,
+) -> Result<(), String> {
+    let resolved_type = entity_type.unwrap_or_else(|| "task".to_string());
+    let resolved_id = entity_id.unwrap_or_else(|| task_id.clone());
     app.notification()
         .builder()
         .title(title)
         .body(body)
         .extra("taskId", task_id)
+        .extra("entityType", resolved_type)
+        .extra("entityId", resolved_id)
         .action_type_id(desktop_text(desktop_is_zh(&app), "task-reminder-zh", "task-reminder-en"))
         .show()
         .map_err(|error| error.to_string())
@@ -678,7 +693,14 @@ fn show_desktop_reminder_card(
         Err(reason) => {
             drop(stack);
             if let Some(body) = fallback_body {
-                show_task_reminder(app, payload.task_id, payload.title, body)?;
+                show_task_reminder(
+                    app,
+                    payload.task_id,
+                    payload.title,
+                    body,
+                    payload.entity_type,
+                    payload.entity_id,
+                )?;
             }
             return Ok(serde_json::json!({ "fallback": true, "reason": reason }));
         }
@@ -784,6 +806,8 @@ fn reminder_card_action(
     task_id: String,
     action: String,
     minutes: Option<u32>,
+    entity_type: Option<String>,
+    entity_id: Option<String>,
 ) -> Result<(), String> {
     if !matches!(action.as_str(), "complete" | "snooze" | "open") {
         return Err("不支持的桌面提醒操作".to_string());
@@ -792,11 +816,13 @@ fn reminder_card_action(
     if !remove_reminder_card(&app, &card_id, Some(&task_id))? {
         return Ok(());
     }
+    let resolved_type = entity_type.unwrap_or_else(|| "task".to_string());
+    let resolved_id = entity_id.unwrap_or_else(|| task_id.clone());
     if action == "open" {
         app.emit_to(
             MAIN_LABEL,
             "dailyos://task-reminder-open",
-            serde_json::json!({ "taskId": task_id }),
+            serde_json::json!({ "taskId": task_id, "entityType": resolved_type, "entityId": resolved_id }),
         )
         .map_err(|error| format!("无法发送提醒打开事件：{error}"))?;
         restore_main_window(&app);
@@ -809,7 +835,13 @@ fn reminder_card_action(
         app.emit_to(
             MAIN_LABEL,
             "dailyos://task-reminder-action",
-            serde_json::json!({ "taskId": task_id, "action": action, "minutes": snooze_minutes }),
+            serde_json::json!({
+                "taskId": task_id,
+                "entityType": resolved_type,
+                "entityId": resolved_id,
+                "action": action,
+                "minutes": snooze_minutes,
+            }),
         )
         .map_err(|error| format!("无法发送提醒操作事件：{error}"))?;
     }
@@ -836,12 +868,29 @@ fn install_task_reminder_actions(app: &AppHandle) -> tauri_plugin_notification::
         if !matches!(action, "complete" | "snooze") {
             return;
         }
-        if let Some(task_id) = event.notification().and_then(|note| note.extra().get("taskId")) {
-            let _ = handle.emit_to(
-                MAIN_LABEL,
-                "dailyos://task-reminder-action",
-                serde_json::json!({ "taskId": task_id, "action": action }),
-            );
+        if let Some(note) = event.notification() {
+            if let Some(task_id) = note.extra().get("taskId") {
+                let entity_type = note
+                    .extra()
+                    .get("entityType")
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::json!("task"));
+                let entity_id = note
+                    .extra()
+                    .get("entityId")
+                    .cloned()
+                    .unwrap_or_else(|| task_id.clone());
+                let _ = handle.emit_to(
+                    MAIN_LABEL,
+                    "dailyos://task-reminder-action",
+                    serde_json::json!({
+                        "taskId": task_id,
+                        "entityType": entity_type,
+                        "entityId": entity_id,
+                        "action": action,
+                    }),
+                );
+            }
         }
     })
 }
@@ -1987,6 +2036,8 @@ mod reminder_geometry_tests {
         let card = |id: &str| ReminderCardPayload {
             id: id.into(),
             task_id: "same-task".into(),
+            entity_type: None,
+            entity_id: None,
             title: String::new(),
             body: String::new(),
             due_at: None,
@@ -2013,6 +2064,8 @@ mod reminder_geometry_tests {
         let replacement = ReminderCardPayload {
             id: "replacement".into(),
             task_id: "same-task".into(),
+            entity_type: None,
+            entity_id: None,
             title: String::new(),
             body: String::new(),
             due_at: None,
@@ -2094,3 +2147,33 @@ mod snooze_minutes_tests {
         assert_eq!(normalize_snooze_minutes(Some(u32::MAX)), MAX_SNOOZE_MINUTES);
     }
 }
+    #[test]
+    fn reminder_card_payload_preserves_legacy_and_habit_metadata() {
+        let legacy_json = serde_json::json!({
+            "id": "legacy-card",
+            "taskId": "task-1",
+            "title": "Task",
+            "body": "",
+        });
+        let legacy: ReminderCardPayload = serde_json::from_value(legacy_json).unwrap();
+        assert_eq!(legacy.entity_type, None);
+        assert_eq!(legacy.entity_id, None);
+        let serialized_legacy = serde_json::to_value(legacy).unwrap();
+        assert!(serialized_legacy.get("entityType").is_none());
+        assert!(serialized_legacy.get("entityId").is_none());
+
+        let habit_json = serde_json::json!({
+            "id": "habit-card",
+            "taskId": "habit-1",
+            "entityType": "habit",
+            "entityId": "habit-1",
+            "title": "Habit",
+            "body": "",
+        });
+        let habit: ReminderCardPayload = serde_json::from_value(habit_json).unwrap();
+        assert_eq!(habit.entity_type.as_deref(), Some("habit"));
+        assert_eq!(habit.entity_id.as_deref(), Some("habit-1"));
+        let serialized_habit = serde_json::to_value(habit).unwrap();
+        assert_eq!(serialized_habit["entityType"], "habit");
+        assert_eq!(serialized_habit["entityId"], "habit-1");
+    }

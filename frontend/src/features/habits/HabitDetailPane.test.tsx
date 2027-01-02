@@ -24,14 +24,14 @@ function makeHabit(overrides: Partial<Habit> = {}): Habit {
   };
 }
 
-function makeCheckin(id: string, habitId: string, checkinDate: string): HabitCheckin {
+function makeCheckin(id: string, habitId: string, checkinDate: string, count = 1): HabitCheckin {
   return {
     id,
     userId: 'u1',
     habitId,
     checkinDate,
     timezone: 'UTC',
-    count: 1,
+    count,
     note: null,
     version: 1,
     createdAt: `${checkinDate}T09:00:00Z`,
@@ -47,6 +47,69 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useI18nStore.getState().setLanguage('system');
+});
+
+describe('HabitDetailPane multi-daily partial progress', () => {
+  const multiDailyHabit = (overrides: Partial<Habit> = {}) =>
+    makeHabit({
+      id: 'h1',
+      name: 'Drink water',
+      category: 'Health',
+      targetLabel: 'Daily · 2 times per day',
+      color: '#1E7E45',
+      streak: 0,
+      bestStreak: 0,
+      completedToday: false,
+      targetCount: 2,
+      weekHistory: [false, false, false, false, false, false, false],
+      note: 'Today 1/2',
+      ...overrides,
+    });
+
+  it('shows 1/2 badge, partial ring, aria-pressed=false, and 0 days stats on a partial check-in', () => {
+    render(
+      <HabitDetailPane
+        habit={multiDailyHabit()}
+        checkins={[makeCheckin('c1', 'h1', '2026-12-21', 1)]}
+        now={NOW}
+        onToggleDate={vi.fn()}
+        onToggleArchive={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Today 1/2')).toBeTruthy();
+    expect(screen.getAllByText('0 days')).toHaveLength(3);
+    expect(screen.getByText('0%')).toBeTruthy();
+
+    const todayCell = screen.getByRole('button', { name: /Check in on Dec 21/ });
+    expect(todayCell.getAttribute('aria-pressed')).toBe('false');
+    expect(todayCell.getAttribute('data-checkin-state')).toBe('partial');
+    expect(todayCell.querySelector('svg')).not.toBeNull();
+  });
+
+  it('shows 1 day stats, solid fill, and aria-pressed=true when count reaches target', () => {
+    render(
+      <HabitDetailPane
+        habit={multiDailyHabit({ streak: 1, bestStreak: 1, completedToday: true, note: 'Today 2/2' })}
+        checkins={[makeCheckin('c1', 'h1', '2026-12-21', 2)]}
+        now={NOW}
+        onToggleDate={vi.fn()}
+        onToggleArchive={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Today 2/2')).toBeTruthy();
+    expect(screen.getAllByText('1 day')).toHaveLength(3);
+
+    const todayCell = screen.getByRole('button', { name: /Check in on Dec 21/ });
+    expect(todayCell.getAttribute('aria-pressed')).toBe('true');
+    expect(todayCell.getAttribute('data-checkin-state')).toBe('complete');
+    expect(todayCell.querySelector('svg')).toBeNull();
+  });
 });
 
 describe('HabitDetailPane calendar toggles and stat pulses', () => {

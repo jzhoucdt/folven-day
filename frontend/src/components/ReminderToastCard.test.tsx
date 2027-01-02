@@ -54,4 +54,21 @@ describe('ReminderToastCard interactions', () => {
     rerender(<ReminderToastCard inline card={{ ...card, key: 'c2' }} info={{ repeats: false }} queued={0} {...handlers} />);
     expect(screen.queryByRole('menu')).toBeNull();
   });
+
+  it('renders Check in and habit labels for habit reminder cards', () => {
+    const handlers = { onFocus: vi.fn(), onComplete: vi.fn(), onSnooze: vi.fn(), onClose: vi.fn() };
+    const habitCard = {
+      ...card,
+      key: 'habit:h1:2026-12-25',
+      entityType: 'habit' as const,
+      entityId: 'h1',
+      taskId: 'h1',
+      title: 'Plan the day',
+      body: 'Daily',
+    };
+    render(<ReminderToastCard inline card={habitCard} info={{ repeats: true }} queued={0} {...handlers} />);
+    expect(screen.getByRole('region', { name: /习惯提醒：Plan the day|Habit reminder: Plan the day/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /打卡|Check in/ }));
+    expect(handlers.onComplete).toHaveBeenCalledOnce();
+  });
 });
