@@ -181,4 +181,26 @@ describe('timeline pointer input', () => {
     expect(touch.capture).not.toHaveBeenCalled();
     expect(touch.onCreate).not.toHaveBeenCalled();
   });
+
+  it('activates, updates, and cleans up drag state when setPointerCapture throws DOMException', () => {
+    const { send, result, capture, onCreate } = setup('blank', 'mouse');
+    (capture as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      throw new DOMException('Pointer capture failed', 'InvalidStateError');
+    });
+
+    expect(() => {
+      send('onPointerMove', 20);
+      send('onPointerMove', 35);
+      send('onPointerCancel', 35);
+    }).not.toThrow();
+    expect(capture).toHaveBeenCalledExactlyOnceWith(1);
+    expect(result.current.creation).toBeNull();
+    expect(onCreate).not.toHaveBeenCalled();
+
+    // Subsequent drag succeeds without stuck drag ref.
+    send('onPointerDown', 0, 0, 2);
+    send('onPointerMove', 30, 0, 2);
+    send('onPointerUp', 30, 0, 2);
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith({ day: 0, start: 600, end: 630 });
+  });
 });

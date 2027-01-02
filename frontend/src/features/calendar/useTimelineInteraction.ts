@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { haptics } from '../../lib/haptics';
 import type { Task } from '../../types/domain';
+import { safeReleasePointerCapture, safeSetPointerCapture } from '../../utils/pointerCapture';
 import { changeRange, clamp, dayMinutes, quarterHour, snap, snapStep, type RangeGesture, type TimeRange, type ZoomTier } from './timeline';
 
 export type TimelineTask = { task: Task; range: TimeRange; label: string; color: string; opacity: number; tag?: string; continuesBefore?: boolean; continuesAfter?: boolean };
@@ -52,6 +53,7 @@ export function useTimelineInteraction(options: Options) {
   clearTimeout(current.hold);
   cancelAnimationFrame(frame.current);
   drag.current=null;
+  safeReleasePointerCapture(current.target,current.id);
   current.target.removeAttribute('data-dragging');
   current.target.style.removeProperty('touch-action');
   if(!current.active)return;
@@ -101,7 +103,7 @@ export function useTimelineInteraction(options: Options) {
   current.target.dataset.dragging='true';
   current.target.style.touchAction='none';
   try{navigator.vibrate?.(25)}catch{/* Vibration is optional. */}
-  try{current.target.setPointerCapture(current.id)}catch{/* Pointer may have been canceled by scrolling. */}
+  safeSetPointerCapture(current.target,current.id);
   haptics.fire('lift');
   draw(current);
   edgeScroll(current);
