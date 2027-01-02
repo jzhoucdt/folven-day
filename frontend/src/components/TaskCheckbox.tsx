@@ -1,6 +1,7 @@
 import { useI18n } from '../i18n';
 import type React from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
+import { useReducedMotion } from '../lib/useReducedMotion';
 import type { Priority } from '../types';
 import { PRIORITY_CONFIG } from './taskPresentation';
 
