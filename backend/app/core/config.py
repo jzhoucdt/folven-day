@@ -12,6 +12,8 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from app.core.release_policy import DEFAULT_RELEASE_DOWNLOAD_HOSTS
+
 
 def _split_csv(value: object) -> object:
     if isinstance(value, str):
@@ -46,6 +48,10 @@ class CorsSettings(EnvironmentSettings):
     ]
 
 
+DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+DEFAULT_MAX_USER_STORAGE_BYTES = 250 * 1024 * 1024
+
+
 class Settings(DatabaseSettings, CorsSettings):
     jwt_secret: SecretStr
     auth_mode: Literal["password", "sms", "oidc"] = "password"
@@ -58,12 +64,12 @@ class Settings(DatabaseSettings, CorsSettings):
         validation_alias=AliasChoices("MAX_SEATS", "SEAT_LIMIT", "max_seats"),
     )
     max_upload_bytes: int | None = Field(
-        default=None,
+        default=DEFAULT_MAX_UPLOAD_BYTES,
         ge=0,
         validation_alias=AliasChoices("MAX_UPLOAD_BYTES", "max_upload_bytes"),
     )
     max_user_storage_bytes: int | None = Field(
-        default=None,
+        default=DEFAULT_MAX_USER_STORAGE_BYTES,
         ge=0,
         validation_alias=AliasChoices("MAX_USER_STORAGE_BYTES", "max_user_storage_bytes"),
     )
@@ -97,11 +103,9 @@ class Settings(DatabaseSettings, CorsSettings):
     aliyun_captcha_access_key_secret: SecretStr = SecretStr("")
 
     files_root: Path = Path("./files")
-    release_download_hosts: list[str] = [
-        "github.com",
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com",
-    ]
+    release_download_hosts: list[str] = Field(
+        default_factory=lambda: list(DEFAULT_RELEASE_DOWNLOAD_HOSTS)
+    )
     avatar_oss_bucket: str = ""
     avatar_oss_endpoint: str = ""
     avatar_oss_prefix: str = "avatars"

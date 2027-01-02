@@ -1,3 +1,4 @@
+import releasePolicy from './release-policy.json';
 import { normalizeVersion } from './versionStatus';
 
 export type ReleaseSource = 'github' | 'mirror';
@@ -26,10 +27,10 @@ export interface ReleaseCheckOptions {
 export const RELEASE_CACHE_KEY = 'dailyos-latest-release-cache';
 export const AUTO_RELEASE_CHECK_KEY = 'dailyos-auto-release-check';
 export const RELEASE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-export const GITHUB_LATEST_API = 'https://api.github.com/repos/jzhoucdt/folven-day/releases/latest';
-export const CN_MIRROR_LATEST_API = 'https://dl.jzhou.zj.cn/dailyos/latest.json';
-export const GITHUB_RELEASES_PAGE = 'https://github.com/jzhoucdt/folven-day/releases';
-export const CN_MIRROR_RELEASES_PAGE = 'https://www.znovel.xyz/zh/download/';
+export const GITHUB_LATEST_API = releasePolicy.release_check.github.api_url;
+export const CN_MIRROR_LATEST_API = releasePolicy.release_check.mirror.api_url;
+export const GITHUB_RELEASES_PAGE = releasePolicy.release_check.github.releases_page_url;
+export const CN_MIRROR_RELEASES_PAGE = releasePolicy.release_check.mirror.releases_page_url;
 
 const DEFAULT_TIMEOUT_MS = 6000;
 

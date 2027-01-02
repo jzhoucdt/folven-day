@@ -315,9 +315,20 @@ def test_presigned_avatar_oss_and_replacement(tmp_path, fake_store):
         first_res = first_confirm.json()
         assert first_res["avatar_file_id"] == first_data["file_id"]
         assert first_res["avatar_url"].startswith("https://cdn.test/media/avatars/")
+        assert first_res["avatar_url"].endswith(".webp")
         first_published_path = urlsplit(first_res["avatar_url"]).path.removeprefix("/media")
         assert first_published_path in fake_store.objects
+        assert fake_store.objects[first_published_path][1] == "image/webp"
         assert first_path not in fake_store.objects
+
+        redirect = client.get(
+            f"/api/v1/files/{first_res['avatar_file_id']}",
+            headers=headers,
+            follow_redirects=False,
+        )
+        assert redirect.status_code == 302
+        assert redirect.headers["Cache-Control"] == "private, max-age=31536000, immutable"
+        assert redirect.headers["Location"] == first_res["avatar_url"]
 
         # Second presigned avatar replaces and deletes the previous OSS object.
         second_pre = client.post(
@@ -439,16 +450,27 @@ def test_selecting_an_attachment_as_avatar_keeps_its_private_download(tmp_path, 
         )
         assert avatar.status_code == 200, avatar.text
         assert avatar.json()["avatar_url"].startswith("https://cdn.test/media/attachments/avatars/")
+        assert avatar.json()["avatar_url"].endswith(".webp")
         replacement = client.post(
             "/api/v1/me/avatar",
             files={"file": ("avatar.png", PNG_BYTES, "image/png")},
             headers=headers,
         )
         assert replacement.status_code == 200, replacement.text
+        assert replacement.json()["avatar_url"].endswith(".webp")
         assert fake_store.objects[attachment_path] == (PNG_BYTES, "image/png")
         assert [req.method for req in fake_store.requests] == ["PUT", "PUT", "PUT", "DELETE"]
         assert avatar.json()["avatar_file_id"] in fake_store.requests[-1].url.path
         assert replacement.json()["avatar_file_id"] not in fake_store.requests[-1].url.path
+
+        avatar_redirect = client.get(
+            f"/api/v1/files/{replacement.json()['avatar_file_id']}",
+            headers=headers,
+            follow_redirects=False,
+        )
+        assert avatar_redirect.status_code == 302
+        assert avatar_redirect.headers["Cache-Control"] == "private, max-age=31536000, immutable"
+        assert avatar_redirect.headers["Location"] == replacement.json()["avatar_url"]
 
 
 def test_backward_compatible_multipart_upload_uses_r2_when_enabled(tmp_path, fake_store):
@@ -504,7 +526,8 @@ def test_local_disk_fallback_when_unconfigured_and_for_legacy_local_files(tmp_pa
         avatar_id = avatar.json()["avatar_file_id"]
         avatar_bytes = client.get(f"/api/v1/files/{avatar_id}", headers=headers)
         assert avatar_bytes.status_code == 200, avatar_bytes.text
-        assert avatar_bytes.headers["Content-Disposition"] == 'inline; filename="avatar.png"'
+        assert avatar_bytes.headers["Content-Disposition"] == 'inline; filename="avatar.webp"'
+        assert avatar_bytes.headers["Cache-Control"] == "private, max-age=31536000, immutable"
         cleared = client.patch("/api/v1/me", json={"avatar_file_id": None}, headers=headers)
         assert cleared.status_code == 200, cleared.text
         assert cleared.json()["avatar_file_id"] is None
@@ -709,3 +732,50 @@ def test_unit_presign_helpers_and_validation():
     assert "X-Amz-Signature=" in get_url
     assert validate_attachment_metadata("  report.pdf ", "Application/PDF; charset=utf-8") == ("report.pdf", "application/pdf")
     assert OBJECT_STORAGE_PREFIX == "obj:"
+
+
+@pytest.mark.parametrize(
+    ("image_format", "mime_type"),
+    [("PNG", "image/png"), ("AVIF", "image/avif"), ("GIF", "image/gif")],
+)
+def test_presigned_avatar_downscales_4096_to_512_webp_under_200kb(
+    tmp_path, fake_store, image_format, mime_type
+):
+    image = Image.linear_gradient("L").resize((4096, 4096)).convert("RGB")
+    buf = BytesIO()
+    if image_format == "GIF":
+        image.convert("P", palette=Image.Palette.ADAPTIVE, colors=64).save(buf, "GIF")
+    else:
+        image.save(buf, image_format)
+    payload = buf.getvalue()
+    assert len(payload) <= AVATAR_MAX_BYTES
+
+    with _client(tmp_path, **R2_FILES_SETTINGS) as client:
+        _, headers = _login(client)
+        pre = client.post(
+            "/api/v1/me/avatar/presign",
+            json={
+                "mime_type": mime_type,
+                "size_bytes": len(payload),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            },
+            headers=headers,
+        )
+        assert pre.status_code == 200, pre.text
+        data = pre.json()
+        fake_store.put_object(urlsplit(data["upload_url"]).path, payload, mime_type)
+
+        confirm = client.post(
+            "/api/v1/me/avatar/confirm",
+            json={"upload_token": data["upload_token"]},
+            headers=headers,
+        )
+        assert confirm.status_code == 200, confirm.text
+        assert len(fake_store.objects) == 1
+        published_key, (stored_bytes, stored_mime) = next(iter(fake_store.objects.items()))
+        assert published_key.endswith(".webp")
+        assert stored_mime == "image/webp"
+        assert len(stored_bytes) < 200 * 1024
+        with Image.open(BytesIO(stored_bytes)) as resized:
+            assert resized.format == "WEBP"
+            assert resized.size == (512, 512)
