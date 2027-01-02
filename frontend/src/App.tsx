@@ -14,7 +14,7 @@ import { dispatchCloseTopOverlay, useCloseTopOverlay } from './lib/useCloseTopOv
 import { fileToAvatarDataUrl, readLocalAvatar, writeLocalAvatar } from './lib/avatarImage';
 import { createLazyView, LazyViewBoundary } from './components/LazyViewBoundary';
 import type { DateTimeRangeValue } from './components/DateTimeRangeSheet';
-import { isScheduledOn } from './features/habits/habitSchedule';
+import { defaultSchedule, isScheduledOn } from './features/habits/habitSchedule';
 import { TaskWorkspaceLayout, useTaskWorkspaceViewport } from './components/TaskWorkspaceLayout';
 import { TasksView } from './components/TasksView';
 import { UndoSnackbar, type UndoSnackbarNotice } from './components/UndoSnackbar';
@@ -66,6 +66,7 @@ const SettingsView = createLazyView(() => import('./features/settings/SettingsVi
 const AuthView = createLazyView(() => import('./features/auth/AuthView').then((m) => ({ default: m.AuthView })));
 const TaskDetailDrawer = createLazyView(() => import('./components/TaskDetailDrawer').then((m) => ({ default: m.TaskDetailDrawer })));
 const MobileNavDrawer = createLazyView(() => import('./components/MobileNavDrawer').then((m) => ({ default: m.MobileNavDrawer })));
+const MobileNavContent = createLazyView(() => import('./components/MobileNavDrawer').then((m) => ({ default: m.MobileNavContent })));
 const DesktopUpdatePill = createLazyView(() => import('./components/DesktopUpdatePill').then((m) => ({ default: m.DesktopUpdatePill })));
 
 const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ className?: string }> }[] = [
@@ -176,7 +177,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const isDark = useResolvedTheme() === 'dark';
   const taskViewport = useTaskWorkspaceViewport();
   const isMobile = taskViewport === 'mobile';
-  const activeTab = useSyncExternalStore(subscribeNavigation, getActiveTab, () => 'tasks');
+  const activeTab = useSyncExternalStore<NavTab>(subscribeNavigation, getActiveTab, () => 'tasks');
   const mobileHistory = useSyncExternalStore(subscribeNavigation, getMobileHistory, () => null);
   const syncRoute = useSyncExternalStore(subscribeNavigation, getSyncRoute, () => false);
   const mobileMoreOpen = isMobile && mobileHistory?.page === 'more';
@@ -458,7 +459,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   }, [habits, today]);
   const nextWeek = useMemo(() => dayKey(shiftDay(new Date(`${today}T12:00:00`), 6)), [today]);
   const {
-    liveTasks, openTasks, inboxCount, abandonedCount, todayCount, next7Count, highPriorityCount, projectCounts, tagCounts,
+    liveTasks, openTasks, inboxCount, abandonedCount, todayCount, next7Count, projectCounts, tagCounts,
   } = useMemo(() => {
     const live: Task[] = [];
     const open: Task[] = [];
@@ -466,7 +467,6 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
     let abandoned = 0;
     let todayTotal = 0;
     let next7Total = 0;
-    let highPriority = 0;
     const byProject = new Map<string, number>();
     const byTag = new Map<string, number>();
 
@@ -482,7 +482,6 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       byProject.set(task.listId, (byProject.get(task.listId) ?? 0) + 1);
       if (task.dueDate === today) todayTotal += 1;
       if (task.dueDate >= today && task.dueDate <= nextWeek) next7Total += 1;
-      if (task.priority === 'high') highPriority += 1;
       if (task.tags.length === 1) {
         const label = task.tags[0]!;
         byTag.set(label, (byTag.get(label) ?? 0) + 1);
@@ -500,7 +499,6 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       abandonedCount: abandoned,
       todayCount: todayTotal,
       next7Count: next7Total,
-      highPriorityCount: highPriority,
       projectCounts: byProject,
       tagCounts: byTag,
     };
@@ -675,8 +673,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
           onQuickAddHandled={clearQuickAdd} scopedProjectIds={projectScope ?? undefined}
           customFilters={filters} activeFilterId={activeTab === 'filters' ? undefined : activeFilter?.id} onSelectFilter={selectList}
           onSelectList={selectList} isMobile={isMobile} onOpenMenu={() => setMobileDrawerOpen(true)}
-          activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined} tagItems={tagItems} onAddTag={() => setTagDialogOpen(true)} onEditTag={setEditingTagId} onDeleteTag={requestDeleteTag}
-          todayHabits={todayHabits} onToggleHabit={(id) => { void data.toggleHabitDate(id, today).catch(report); }}
+          activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined} tagItems={tagItems} onAddTag={() => setTagDialogOpen(true)} onUpsertTag={data.upsertTag} onEditTag={setEditingTagId} onDeleteTag={requestDeleteTag}
+          todayHabits={todayHabits} onToggleHabit={(id) => { void data.toggleHabitDate(id, today).catch(report); }} onOpenHabits={() => setActiveTab('habits')}
           syncMode={syncMode} isSyncHydrating={!inDemoShell && !data.tasksReady}
           onOpenSync={openSyncSettings}
           showWelcome={activeTab === 'tasks' && !inDemoShell && !welcomeDismissed && !activeFilter && openTasks.length === 0 && (activeList === 'today' || activeList === 'inbox')}
@@ -689,6 +687,13 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       {activeTab === 'focus' && <LazyViewBoundary resetKey={activeTab} onRetry={ProductionFocusView.reset}>
         <ProductionFocusView controller={focus} tasks={liveTasks} habits={habits} initialTaskId={focusTaskId}
           defaultPomodoroMinutes={preferences.defaultPomodoroMin} isMobile={isMobile}
+          onQuickCreateTask={async (title) => data.addTask({
+            title, description: '', completed: false, status: 'todo', priority: 'none', listId: 'inbox',
+            dueDate: today, dueLabel: '', lunarTag: '', tags: [], subtasks: [], comments: [], attachments: [],
+          })}
+          onQuickCreateHabit={async (name) => data.saveHabit({
+            name, category: t('tasks.defaultHabitCategory'), color: '#5E8BC7', schedule: defaultSchedule, targetCount: 1, reminderTime: null,
+          })}
           onSessionDeleted={(undo) => showDeleteUndo(t('views.focus.sessionDeleted'), undo)} />
       </LazyViewBoundary>}
       {activeTab === 'habits' && <LazyViewBoundary resetKey={activeTab} onRetry={HabitsView.reset}>
@@ -719,6 +724,25 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
 
   const mobileItems = pinnedInOrder(navPrefs).map((id) => ({ ...navItem(id), label: navLabels[id] }));
   const moreItems = navPrefs.order.filter((id) => !navPrefs.pinned.includes(id)).map(navItem);
+  const mobileSmartItems = [
+    { id: 'today' as const, label: t('app.lists.today'), icon: SunMedium, count: todayCount },
+    { id: 'next7' as const, label: t('app.lists.next7'), icon: CalendarDays, count: next7Count },
+    { id: 'inbox' as const, label: t('app.lists.inbox'), icon: Inbox, count: inboxCount },
+    ...filters.map((filter) => ({ id: filter.id, label: filter.name, icon: Filter, count: filterCounts.get(filter.id) ?? 0 })),
+  ];
+  const mobileProjects = customLists.map((list) => ({ id: list.id, name: list.name, color: list.color, count: projectCounts.get(list.id) ?? 0 }));
+  const mobileMoreNavItems = moreItems.map(({ id, labelKey, icon }) => ({
+    id,
+    label: t(labelKey),
+    icon,
+    badge: id === 'settings' ? syncStatus.label : undefined,
+    badgeTone: id === 'settings' && syncStatus.conflicts > 0 ? ('warning' as const) : ('default' as const),
+  }));
+  const mobileSyncConflictAction = connected && !inDemoShell && syncStatus.conflicts > 0 ? {
+    label: syncStatus.label,
+    actionLabel: t('sidebar.sync.resolveConflicts'),
+    onResolve: openSyncSettings,
+  } : undefined;
   const railNav = navPrefs.order.map(navItem);
   const openMore = () => { if (!mobileMoreOpen) pushMobileHistory({ page: 'more' }); };
   const isMoreTabActive = mobileMoreOpen || !mobileItems.some((item) => item.id === activeTab);
@@ -727,7 +751,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       <main id="workspace" tabIndex={-1} className="flex flex-1 min-h-0 min-w-0 overflow-hidden">
         {mobileMoreOpen ? (
           <div className="flex-1 overflow-y-auto px-4 pt-3 pb-24 space-y-5 animate-fade-in">
-            <button type="button" onClick={() => setActiveTab('settings')} className="flex items-center gap-3.5 text-left">
+            <button type="button" onClick={() => setActiveTab('settings')} className="flex items-center gap-3.5 text-left fv-focus-ring rounded-2xl">
               <div className="w-12 h-12 rounded-full overflow-hidden ring-1 ring-[color:var(--border-hairline)] shrink-0">
                 <img src={userAvatar} alt="" className={`w-full h-full object-cover ${isCustomAvatar ? '' : 'scale-[1.22] object-[42%_30%]'}`} />
               </div>
@@ -736,38 +760,28 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                 <p className="text-xs text-[color:var(--text-secondary)] mt-0.5 truncate">{greeting.subtitle}</p>
               </div>
             </button>
-            <div className="rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] divide-y divide-[color:var(--border-hairline)]">
-              <button type="button" onClick={() => requestTask()} className="w-full px-4 py-3.5 flex items-center justify-between text-sm text-[color:var(--text-primary)]">
-                <span className="flex items-center gap-3"><Plus className="w-4 h-4 text-[color:var(--accent)]" /><span>{t('tasks.newTask')}</span></span>
-              </button>
-              <button type="button" onClick={toggleDark} className="w-full px-4 py-3.5 flex items-center justify-between text-sm text-[color:var(--text-primary)]">
-                <span className="flex items-center gap-3">{isDark ? <Sun className="w-4 h-4 text-[#F59E0B]" /> : <Moon className="w-4 h-4 text-[color:var(--accent)]" />}<span>{isDark ? t('app.theme.toLight') : t('app.theme.toDark')}</span></span>
-                <span className="text-xs text-[color:var(--text-muted)]">{isDark ? t('app.theme.dark') : t('app.theme.light')}</span>
-              </button>
-            </div>
-            {customLists.length > 0 && <div className="rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] p-4 space-y-2.5">
-              <div className="text-xs font-semibold text-[color:var(--text-secondary)]">{t('app.lists.custom')}</div>
-              {customLists.map((list) => <button key={list.id} type="button" onClick={() => { setActiveList(list.id); setActiveTab('tasks'); }}
-                className="w-full py-2 flex items-center justify-between text-sm text-[color:var(--text-primary)]">
-                <span className="flex items-center gap-2.5"><span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: list.color }} />{list.name}</span>
-                <span className="text-xs text-[color:var(--text-muted)] tabular-nums">{tasks.filter((task) => task.listId === list.id && !task.completed).length}</span>
-              </button>)}
-            </div>}
-            <div className="rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] divide-y divide-[color:var(--border-hairline)]">
-              {moreItems.map(({ id, labelKey, icon: Icon }) => (
-                <button key={id} type="button" onClick={() => setActiveTab(id)} className="w-full px-4 py-3.5 flex items-center justify-between text-sm text-[color:var(--text-primary)]">
-                  <span className="flex items-center gap-3"><Icon className="w-4 h-4 text-[color:var(--accent)]" />{t(labelKey)}</span>
-                  {id === 'settings' && <span className={`text-xs ${syncStatus.conflicts > 0 ? 'font-medium text-[#C87D2F]' : 'text-[color:var(--text-muted)]'}`}>{syncStatus.label}</span>}
-                </button>
-              ))}
-              {connected && !inDemoShell && syncStatus.conflicts > 0 && (
-                <button type="button" onClick={openSyncSettings} className="w-full px-4 py-3.5 flex items-center justify-between text-sm font-medium text-[#C87D2F]">
-                  <span>{syncStatus.label}</span>
-                  <span className="text-xs">{t('sidebar.sync.resolveConflicts')}</span>
-                </button>
-              )}
-            </div>
-            <SuiteSwitcher variant="inline" connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />
+            <LazyViewBoundary resetKey="more" onRetry={MobileNavContent.reset}>
+              <MobileNavContent
+                variant="page"
+                smartItems={mobileSmartItems}
+                tags={tagItems}
+                projects={mobileProjects}
+                abandonedCount={abandonedCount}
+                activeList={activeList}
+                activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined}
+                onSelectList={(id) => { setActiveList(id); setActiveTab('tasks'); }}
+                onAddTag={() => setTagDialogOpen(true)}
+                onAddProject={() => setProjectDialog({})}
+                navItems={mobileMoreNavItems}
+                syncConflictAction={mobileSyncConflictAction}
+                activeTab={activeTab}
+                onSelectNav={setActiveTab}
+                onNewTask={() => requestTask()}
+                isDark={isDark}
+                onToggleDark={toggleDark}
+                suiteSwitcher={<SuiteSwitcher variant="inline" connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />}
+              />
+            </LazyViewBoundary>
           </div>
         ) : workspaceView}
       </main>
@@ -798,32 +812,36 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
 
   const desktopView = (
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* 1. Left Slim Icon Rail */}
-          <aside className="w-[62px] min-w-[62px] max-w-[62px] shrink-0 bg-[color:var(--sidebar)] border-r border-[color:var(--border-hairline)] flex flex-col items-center pt-[14px] pb-[18px] justify-between select-none relative z-[45]">
-            <div className="flex flex-col items-center gap-[14px] w-full min-h-0 flex-1">
+          {/* 1. Left Labeled Navigation Rail */}
+          <aside className="w-[80px] min-w-[80px] max-w-[80px] shrink-0 bg-[color:var(--sidebar)] border-r border-[color:var(--border-hairline)] flex flex-col items-center pt-[14px] pb-[18px] justify-between select-none relative z-[45]">
+            <div className="flex flex-col items-center gap-[12px] w-full min-h-0 flex-1">
               <SuiteSwitcher variant="rail" connected={connected && !inDemoShell} onOpenSync={openSyncSettings} />
-              <div aria-hidden="true" className="w-6 h-px shrink-0 bg-[color:var(--border-hairline)]" />
-              {/* Main Navigation Icons */}
-              <nav aria-label={t('app.nav.main')} className="flex flex-col items-center gap-[8px] w-full min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2">
+              <div aria-hidden="true" className="w-8 h-px shrink-0 bg-[color:var(--border-hairline)]" />
+              {/* Main Navigation Icons with Labels */}
+              <nav aria-label={t('app.nav.main')} className="flex flex-col items-center gap-[6px] w-full px-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2">
                 {railNav.map((item) => {
                   const Icon = item.icon;
                   const active = activeTab === item.id;
+                  const shortLabel = item.id in navLabels ? navLabels[item.id as keyof typeof navLabels] : t(item.labelKey);
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => setActiveTab(item.id)}
                       title={t(item.labelKey)}
-                      aria-label={t(item.labelKey)}
-                      aria-current={active ? 'page' : undefined} className={`relative w-[44px] h-[44px] shrink-0 rounded-[12px] flex items-center justify-center fv-focus-ring fv-focus-ring-inset active:scale-[0.97] transition-all ${
+                      aria-current={active ? 'page' : undefined}
+                      className={`relative w-full py-2 px-1 shrink-0 rounded-[12px] flex flex-col items-center justify-center gap-1 fv-focus-ring fv-focus-ring-inset active:scale-[0.97] transition-all ${
                         active
-                          ? 'bg-[color:var(--surface)] text-[color:var(--accent)] shadow-xs'
+                          ? 'bg-[color:var(--surface)] text-[color:var(--accent)] shadow-xs border border-[color:var(--border-hairline)]'
                           : 'text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[#F5F6F8]/60 dark:hover:bg-[#17181B]/60'
                       }`}
                     >
-                      <Icon className="w-[24px] h-[24px]" />
+                      <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+                      <span className={`text-[11px] leading-none truncate max-w-full ${active ? 'font-semibold' : 'font-medium'}`}>
+                        {shortLabel}
+                      </span>
                       {item.id === 'focus' && isFocusRunning && (
-                        <span className="absolute top-[6px] right-[6px] w-[7px] h-[7px] rounded-full bg-[#2DBE60]" />
+                        <span className="absolute top-[5px] right-[10px] w-[7px] h-[7px] rounded-full bg-[#2DBE60]" />
                       )}
                     </button>
                   );
@@ -864,7 +882,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                 {profileMenuOpen && (
                   <>
                     <div className="fixed inset-0 z-40" {...profileBackdrop} />
-                    <div className="absolute bottom-0 left-[52px] z-50 w-64 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-4 space-y-3.5 animate-fade-in">
+                    <div className="absolute bottom-0 left-[64px] z-50 w-64 rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-xl p-4 space-y-3.5 animate-fade-in">
                       <div className="flex items-center gap-3">
                         <div className="relative w-12 h-12 rounded-full overflow-hidden ring-1 ring-[color:var(--border-hairline)] shrink-0">
                           <img
@@ -1020,13 +1038,6 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
                         label: t('app.lists.inbox'),
                         icon: Inbox,
                         count: inboxCount,
-                        subHint: undefined,
-                      },
-                      {
-                        id: 'filter' as const,
-                        label: t('app.lists.filter'),
-                        icon: Filter,
-                        count: highPriorityCount,
                         subHint: undefined,
                       },
                       ...filters.map((filter) => ({
@@ -1209,20 +1220,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       {isMobile && mobileDrawerRequested && <LazyViewBoundary resetKey={mobileDrawerOpen ? 'open' : 'closed'} onRetry={MobileNavDrawer.reset} onDismiss={dismissMobileDrawerError} overlay silent={!mobileDrawerOpen}>
         <MobileNavDrawer open={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)}
           userName={userName} avatarUrl={userAvatar} avatarCustom={isCustomAvatar} onOpenSettings={() => setActiveTab('settings')}
-          smartItems={[
-            { id: 'today', label: t('app.lists.today'), icon: SunMedium, count: todayCount },
-            { id: 'next7', label: t('app.lists.next7'), icon: CalendarDays, count: next7Count },
-            { id: 'inbox', label: t('app.lists.inbox'), icon: Inbox, count: inboxCount },
-            { id: 'filter', label: t('app.lists.filter'), icon: Filter, count: highPriorityCount },
-            ...filters.map((filter) => ({ id: filter.id, label: filter.name, icon: Filter,
-              count: filterCounts.get(filter.id) ?? 0 })),
-          ]}
+        smartItems={mobileSmartItems}
           tags={tagItems}
-          projects={customLists.map((list) => ({ id: list.id, name: list.name, color: list.color, count: projectCounts.get(list.id) ?? 0 }))}
+        projects={mobileProjects}
           abandonedCount={abandonedCount} activeList={activeList} activeTagLabel={activeTab === 'tasks' ? activeTagLabel : undefined}
           onSelectList={(id) => { setActiveList(id); setActiveTab('tasks'); }}
-          onAddTag={() => setTagDialogOpen(true)} onAddProject={() => setProjectDialog({})}
-          suiteSwitcher={<SuiteSwitcher variant="inline" connected={connected && !inDemoShell} onOpenSync={openSyncSettings} onNavigate={() => setMobileDrawerOpen(false)} />} />
+        onAddTag={() => setTagDialogOpen(true)} onAddProject={() => setProjectDialog({})} />
       </LazyViewBoundary>}
       <AddTagDialog open={tagDialogOpen} onClose={() => setTagDialogOpen(false)}
         onSave={async (name, color) => { const id = await data.upsertTag(name, color); void id; }} />

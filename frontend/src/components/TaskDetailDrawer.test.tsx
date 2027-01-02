@@ -86,9 +86,9 @@ describe('docked task detail panel', () => {
   });
 
   it.each([
-    { locale: 'zh-CN', labels: ['日期', '时间', '提醒'], today: '今天', count: '2 个', change: '更改' },
-    { locale: 'en-US', labels: ['Date', 'Time', 'Alert'], today: 'Today', count: '2', change: 'Change' },
-  ] as const)('aligns schedule labels, values and the lunar subtitle in $locale', async ({ locale, labels, today, count, change }) => {
+    { locale: 'zh-CN', labels: ['截止日期', '时间块（日历）', '提醒'], today: '今天', count: '2 个', change: '更改', hint: '排期后会显示在日历小时网格中' },
+    { locale: 'en-US', labels: ['Due date', 'Time block (Calendar)', 'Alert'], today: 'Today', count: '2', change: 'Change', hint: 'Appears on the hourly Calendar grid' },
+  ] as const)('aligns schedule labels, values and the lunar subtitle in $locale', async ({ locale, labels, today, count, change, hint }) => {
     useI18nStore.getState().setLanguage(locale);
     await render({ ...datedTask, dueLabel: `${today} · 08:30` }, true, { ...block, endTime: '12:00', reminderOffsets: [0, 5] });
     const values = [today, '08:30–12:00', count];
@@ -102,12 +102,16 @@ describe('docked task detail panel', () => {
       expect(icon.classList.contains('w-4')).toBe(true);
       expect(label.textContent).toBe(name);
       expect(Array.from(label.classList)).toEqual(expect.arrayContaining([
-        'w-12', 'shrink-0', 'whitespace-nowrap', 'text-sm', 'text-[color:var(--text-secondary)]',
+        'w-[5.5rem]', 'shrink-0', 'leading-snug', 'text-13', 'text-[color:var(--text-secondary)]',
       ]));
-      expect(Array.from(value.classList)).toEqual(expect.arrayContaining(['flex-1', 'text-sm']));
+      expect(Array.from(value.classList)).toEqual(expect.arrayContaining(['flex-1', 'text-13']));
       expect(value.firstChild?.textContent).toBe(values[index]);
       if (index === 0) {
         expect(value.firstElementChild?.textContent).toBe(datedTask.lunarTag);
+        expect(value.firstElementChild?.classList.contains('block')).toBe(true);
+      }
+      if (index === 1) {
+        expect(value.firstElementChild?.textContent).toBe(hint);
         expect(value.firstElementChild?.classList.contains('block')).toBe(true);
       }
       expect(action.textContent).toBe(change);
@@ -128,34 +132,34 @@ describe('docked task detail panel', () => {
 
   it('shows the date and lunar subtitle once above a same-day time range', async () => {
     await render(datedTask, true, block);
-    expect(rowText('日期')).toBe('日期12月19日周六十一月11日更改');
-    expect(rowText('时间')).toBe('时间08:30–10:30更改');
+    expect(rowText('截止日期')).toBe('截止日期12月19日周六十一月11日更改');
+    expect(rowText('时间块（日历）')).toBe('时间块（日历）08:30–10:30排期后会显示在日历小时网格中更改');
   });
 
   it('uses the English labels and preserves a relative day', async () => {
     useI18nStore.getState().setLanguage('en-US');
     await render({ ...datedTask, dueLabel: 'Today · 08:30', lunarTag: '' }, true, block);
-    expect(rowText('Date')).toBe('DateTodayChange');
-    expect(rowText('Time')).toBe('Time08:30–10:30Change');
+    expect(rowText('Due date')).toBe('Due dateTodayChange');
+    expect(rowText('Time block (Calendar)')).toBe('Time block (Calendar)08:30–10:30Appears on the hourly Calendar gridChange');
     expect(rowText('Alert')).toBe('AlertNoneChange');
   });
 
   it('keeps the due time and empty time placeholder without a block', async () => {
     await render(datedTask, true, emptyTaskRange);
-    expect(rowText('日期')).toBe('日期12月19日周六 · 08:30十一月11日更改');
-    expect(rowText('时间')).toBe('时间无更改');
+    expect(rowText('截止日期')).toBe('截止日期12月19日周六 · 08:30十一月11日更改');
+    expect(rowText('时间块（日历）')).toBe('时间块（日历）无排期后会显示在日历小时网格中更改');
   });
 
   it('shows both dates for an overnight block', async () => {
     await render(datedTask, true, { ...block, startTime: '23:00', endDate: '2026-12-20', endTime: '01:00' });
-    expect(rowText('日期')).toBe('日期12月19日周六十一月11日更改');
-    expect(rowText('时间')).toBe('时间12/19 · 23:00–12/20 01:00更改');
+    expect(rowText('截止日期')).toBe('截止日期12月19日周六十一月11日更改');
+    expect(rowText('时间块（日历）')).toBe('时间块（日历）12/19 · 23:00–12/20 01:00排期后会显示在日历小时网格中更改');
   });
 
   it('keeps the full due label and date prefix on different days', async () => {
     await render(datedTask, true, { ...block, date: '2026-12-20' });
-    expect(rowText('日期')).toBe('日期12月19日周六 · 08:30十一月11日更改');
-    expect(rowText('时间')).toBe('时间12/20 · 08:30–10:30更改');
+    expect(rowText('截止日期')).toBe('截止日期12月19日周六 · 08:30十一月11日更改');
+    expect(rowText('时间块（日历）')).toBe('时间块（日历）12/20 · 08:30–10:30排期后会显示在日历小时网格中更改');
   });
 
   it('renders a fixed-width column so content never re-wraps while the panel animates', async () => {

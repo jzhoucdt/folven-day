@@ -2,6 +2,7 @@ import { useReducedMotion } from '../../lib/useReducedMotion';
 import { useI18n } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { Pencil } from 'lucide-react';
 import { displayTime } from './focusClock';
 
 const PRESETS = [15, 25, 45, 60];
@@ -143,11 +144,18 @@ export function FocusDial({ mode, seconds, plannedMinutes, active, paused, busy,
               <motion.div key="readout" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={readoutTransition}
                 whileHover={idleCountdown && !busy && !reduceMotion ? { scale: 1.04 } : undefined}
                 role={idleCountdown ? 'button' : undefined} tabIndex={idleCountdown && !busy ? 0 : undefined}
+                aria-label={idleCountdown ? `${displayTime(seconds)} · ${t('views.focus.editDuration')}` : undefined}
                 title={idleCountdown ? t('views.focus.customizeDuration') : undefined}
                 onClick={idleCountdown ? startEditing : undefined}
                 onKeyDown={idleCountdown ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startEditing(); } } : undefined}
-                className={`absolute inset-0 flex items-center justify-center text-52 font-semibold tracking-tight font-mono-num tabular-nums leading-none text-[color:var(--text-primary)] ${idleCountdown && !busy ? 'cursor-pointer transition-colors hover:text-[color:var(--accent)]' : ''}`}>
-                {displayTime(seconds)}
+                className={`group absolute inset-0 flex items-center justify-center rounded-xl text-52 font-semibold tracking-tight font-mono-num tabular-nums leading-none text-[color:var(--text-primary)] ${idleCountdown && !busy ? 'cursor-pointer fv-focus-ring transition-colors hover:text-[color:var(--accent)]' : ''}`}>
+                <span>{displayTime(seconds)}</span>
+                {idleCountdown && !busy && (
+                  <span aria-hidden="true" data-testid="dial-edit-cue"
+                    className="ml-1.5 inline-flex items-center justify-center rounded-md p-1 text-[color:var(--text-muted)] group-hover:text-[color:var(--accent)] group-hover:bg-[color:var(--surface-hover)] transition-colors">
+                    <Pencil className="w-3.5 h-3.5" />
+                  </span>
+                )}
               </motion.div>
             )}
           </AnimatePresence>

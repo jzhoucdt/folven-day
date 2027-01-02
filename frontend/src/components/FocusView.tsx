@@ -25,12 +25,14 @@ interface ProductionFocusViewProps {
   initialTaskId?: string | null;
   defaultPomodoroMinutes?: number;
   isMobile?: boolean;
+  onQuickCreateTask?: (title: string) => Promise<string>;
+  onQuickCreateHabit?: (name: string) => Promise<string>;
   onSessionDeleted?: (undo: () => Promise<void>) => void;
 }
 
 const taskTarget = (id?: string | null): FocusTarget => (id ? { kind: 'task', id } : null);
 
-export function ProductionFocusView({ controller, tasks, habits, initialTaskId, defaultPomodoroMinutes = 25, isMobile, onSessionDeleted }: ProductionFocusViewProps) {
+export function ProductionFocusView({ controller, tasks, habits, initialTaskId, defaultPomodoroMinutes = 25, isMobile, onQuickCreateTask, onQuickCreateHabit, onSessionDeleted }: ProductionFocusViewProps) {
   const { t } = useI18n();
   const [mode, setMode] = useState<'pomodoro' | 'stopwatch'>('pomodoro');
   const [minutes, setMinutes] = useState<number>();
@@ -194,6 +196,8 @@ export function ProductionFocusView({ controller, tasks, habits, initialTaskId, 
               hasSession={!!active} running={running} busy={isBusy} notice={controller.notice} toast={controller.toast}
               tasks={tasks} habits={habits} target={active ? targetOf(active) : pending}
               onPickTarget={(target) => { setPending(target); if (active) void relink(active.id, target, isBusy); }}
+              onCreateTask={onQuickCreateTask}
+              onCreateHabit={onQuickCreateHabit}
               onToggleRun={() => {
                 controller.setNotice('');
                 if (active) controller.togglePaused();

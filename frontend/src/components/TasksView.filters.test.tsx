@@ -40,9 +40,12 @@ describe('filters page layout', () => {
     expect(container.firstElementChild?.className).toBe(listClasses);
   });
 
-  it.each([false, true])('keeps the collapsible filter bar for isMobile=%s', async (isMobile) => {
+  it.each([false, true])('opens the collapsible filter bar expanded by default for isMobile=%s', async (isMobile) => {
     await render('filter', isMobile);
     expect(container.querySelector('aside[aria-label="筛选条件"]')).toBeNull();
+    const toggle = container.querySelector<HTMLButtonElement>('section[aria-label="任务筛选"] button[aria-expanded="true"]');
+    expect(toggle).not.toBeNull();
+    await act(async () => { toggle?.click(); });
     expect(container.querySelector('section[aria-label="任务筛选"] button[aria-expanded="false"]')).not.toBeNull();
   });
 });

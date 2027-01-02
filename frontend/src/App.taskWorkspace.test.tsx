@@ -285,11 +285,46 @@ it('filters tasks using the toolbar in the middle column', async () => {
 
   const list = taskList();
   const toolbar = within(list).getByRole('region', { name: '任务筛选' });
-  const toggle = within(toolbar).getByRole('button', { expanded: false });
-  fireEvent.click(toggle);
+  expect(within(toolbar).getByRole('button', { expanded: true })).toBeTruthy();
   fireEvent.click(within(toolbar).getByRole('button', { name: '高' }));
   expect(within(list).getByText(firstTitle)).toBeTruthy();
   expect(within(list).queryByText(secondTitle)).toBeNull();
+});
+
+it('renders visible labels in the desktop rail and removes duplicate Filters from Smart Lists', async () => {
+  await renderWorkspace('tasks', 1280, 'en-US');
+
+  const rail = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+  for (const label of ['Tasks', 'Calendar', 'Focus', 'Habits', 'Stats', 'Filters', 'Settings']) {
+    const button = rail.getByRole('button', { name: label });
+    expect(button.textContent).toContain(label);
+  }
+  expect(rail.getByRole('button', { name: 'Tasks' }).getAttribute('aria-current')).toBe('page');
+
+  const sidebar = within(screen.getByRole('complementary', { name: 'Task list navigation' }));
+  expect(sidebar.getByRole('button', { name: /Today/ })).toBeTruthy();
+  expect(sidebar.getByRole('button', { name: /Next 7 days/i })).toBeTruthy();
+  expect(sidebar.getByRole('button', { name: /Inbox/ })).toBeTruthy();
+  expect(sidebar.queryByRole('button', { name: /^Filters/ })).toBeNull();
+});
+
+it.each(['calendar', 'focus'] as const)('exposes Smart Lists, Custom Lists, Tags, and Settings from mobile More on %s', async (route) => {
+  await renderWorkspace(route, 390, 'en-US');
+
+  const bottomBar = within(screen.getByRole('navigation', { name: 'Mobile navigation' }));
+  fireEvent.click(bottomBar.getByRole('button', { name: 'More' }));
+
+  const moreView = within(screen.getByRole('main'));
+  expect(await moreView.findByRole('button', { name: /Today/ })).toBeTruthy();
+  expect(moreView.getByRole('button', { name: /Inbox/ })).toBeTruthy();
+  expect(moreView.getByRole('button', { name: 'Add list' })).toBeTruthy();
+  expect(moreView.getByRole('button', { name: 'Add tag' })).toBeTruthy();
+  expect(moreView.getByRole('button', { name: /^Settings/ })).toBeTruthy();
+  // Smart Lists should not duplicate Filters
+  expect(moreView.getAllByRole('button', { name: /^Filters/ })).toHaveLength(1);
+  fireEvent.click(moreView.getByRole('button', { name: /Inbox/ }));
+  await waitFor(() => expect(window.location.hash).toBe('#/tasks'));
+  expect(bottomBar.getByRole('button', { name: 'More' }).getAttribute('aria-expanded')).toBe('false');
 });
 
 it('opens the task referenced by a desktop reminder in the main workspace', async () => {
@@ -323,7 +358,7 @@ it.each([
   fireEvent.click(within(bottomBar).getByRole('button', { name: more }));
 
   const moreView = within(screen.getByRole('main'));
-  expect(moreView.getByRole('button', { name: newTask })).toBeTruthy();
+  expect(await moreView.findByRole('button', { name: newTask })).toBeTruthy();
   expect(moreView.getByRole('button', { name: stats })).toBeTruthy();
   expect(moreView.getByRole('button', { name: filters })).toBeTruthy();
   expect(moreView.getByText(settings)).toBeTruthy();
@@ -375,7 +410,7 @@ describe('mobile quick-task button scoping', () => {
     expect(moreButton.getAttribute('aria-expanded')).toBe('true');
 
     const moreView = within(screen.getByRole('main'));
-    fireEvent.click(moreView.getByRole('button', { name: newTask }));
+    fireEvent.click(await moreView.findByRole('button', { name: newTask }));
 
     await waitFor(() => expect(window.location.hash).toBe('#/tasks'));
     await waitFor(() => expect(moreButton.getAttribute('aria-expanded')).toBe('false'));
@@ -403,7 +438,7 @@ it.each(['browser', 'Android overlay handler', 'Capacitor backButton', 'in-app']
     const moreButton = bottomBar.getByRole('button', { name: 'More' });
     const main = within(screen.getByRole('main'));
     fireEvent.click(moreButton);
-    fireEvent.click(main.getByRole('button', { name: /^Settings/ }));
+    fireEvent.click(await main.findByRole('button', { name: /^Settings/ }));
     await main.findByRole('heading', { name: 'Settings', level: 1 }, { timeout: 10_000 });
     fireEvent.click(main.getByRole('button', { name: /^Signed-in devices/ }));
     await main.findByRole('heading', { name: 'Signed-in devices', level: 2 });
