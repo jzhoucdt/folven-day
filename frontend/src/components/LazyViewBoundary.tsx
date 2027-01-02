@@ -46,7 +46,9 @@ interface LazyViewBoundaryProps {
   resetKey?: string | number | null;
   onRetry?: () => void;
   onDismiss?: () => void;
+  onLoadError?: () => void;
   overlay?: boolean;
+  silent?: boolean;
 }
 
 interface LazyViewBoundaryState {
@@ -61,7 +63,7 @@ function LazyViewFallback({ overlay }: { overlay?: boolean }) {
       aria-live="polite"
       className={overlay
         ? 'fixed inset-0 z-[80] flex items-center justify-center bg-[color:var(--canvas)]/90 backdrop-blur-xs p-6'
-        : 'flex flex-1 min-h-0 min-w-0 items-center justify-center p-6'}
+        : 'flex flex-1 h-full min-h-0 min-w-0 items-center justify-center p-6'}
     >
       <div className="flex items-center gap-2.5 text-sm text-[color:var(--text-secondary)]">
         <span className="h-4 w-4 rounded-full border-2 border-[color:var(--border-hairline)] border-t-[color:var(--accent)] animate-spin" aria-hidden="true" />
@@ -81,6 +83,7 @@ export class LazyViewBoundary extends Component<LazyViewBoundaryProps, LazyViewB
   componentDidCatch(error: Error, info: ErrorInfo): void {
     if (isLazyChunkLoadError(error)) {
       console.error('Failed to load lazy view:', error, info.componentStack);
+      this.props.onLoadError?.();
     }
   }
 
@@ -100,10 +103,13 @@ export class LazyViewBoundary extends Component<LazyViewBoundaryProps, LazyViewB
       if (!isLazyChunkLoadError(this.state.error)) {
         throw this.state.error;
       }
+      if (this.props.silent) {
+        return null;
+      }
       const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
       const containerClass = this.props.overlay
         ? 'fixed inset-0 z-[80] flex items-center justify-center bg-[color:var(--canvas)]/95 backdrop-blur-xs p-6'
-        : 'flex flex-1 min-h-0 min-w-0 items-center justify-center p-6';
+        : 'flex flex-1 h-full min-h-0 min-w-0 items-center justify-center p-6';
 
       return (
         <div role="alert" className={containerClass}>
@@ -142,7 +148,7 @@ export class LazyViewBoundary extends Component<LazyViewBoundaryProps, LazyViewB
     }
 
     return (
-      <Suspense fallback={<LazyViewFallback overlay={this.props.overlay} />}>
+      <Suspense fallback={this.props.silent ? null : <LazyViewFallback overlay={this.props.overlay} />}>
         <div key={this.state.attempt} className="contents">
           {this.props.children}
         </div>

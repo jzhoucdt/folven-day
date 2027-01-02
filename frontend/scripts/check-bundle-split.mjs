@@ -33,8 +33,9 @@ for (const vendor of ['vendor-react', 'vendor-dexie', 'vendor-motion']) {
   assert(Boolean(findChunk(vendor)), `Expected dedicated vendor chunk assets/${vendor}-*.js`);
 }
 
-for (const view of ['CalendarView', 'FocusView', 'HabitsView', 'StatsView', 'SettingsView', 'AuthView']) {
-  assert(Boolean(findChunk(view)), `Expected lazy view chunk assets/${view}-*.js`);
+const lazyChunks = ['CalendarView', 'FocusView', 'HabitsView', 'StatsView', 'SettingsView', 'AuthView', 'TaskDetailDrawer', 'MobileNavDrawer', 'DesktopUpdatePill', 'DateTimeRangeSheet'];
+for (const prefix of lazyChunks) {
+  assert(Boolean(findChunk(prefix)), `Expected lazy chunk assets/${prefix}-*.js`);
 }
 
 const enLocaleChunk = findChunk('en-US');
@@ -72,15 +73,19 @@ const offlineFiles = JSON.parse(offlineFilesMatch[1]);
 assert(buildFiles.includes('index.html'), 'sw.js buildFiles must include index.html');
 assert(buildFiles.includes(`assets/${entryChunk}`), `sw.js buildFiles must include entry chunk assets/${entryChunk}`);
 
-for (const excluded of ['CalendarView', 'FocusView', 'HabitsView', 'StatsView', 'SettingsView', 'AuthView', 'en-US', 'zh-CN']) {
+for (const excluded of [...lazyChunks, 'en-US', 'zh-CN']) {
   const chunk = findChunk(excluded);
   assert(!buildFiles.includes(`assets/${chunk}`), `sw.js buildFiles must NOT precache lazy chunk assets/${chunk}`);
   assert(runtimeFiles.includes(`assets/${chunk}`), `sw.js runtimeFiles must track lazy chunk assets/${chunk}`);
-  assert(!offlineFiles.includes(`assets/${chunk}`), `sw.js offlineFiles must not eagerly cache assets/${chunk}`);
+  if (excluded !== 'DateTimeRangeSheet') {
+    assert(!offlineFiles.includes(`assets/${chunk}`), `sw.js offlineFiles must not eagerly cache assets/${chunk}`);
+  }
 }
 
-const recurrenceChunk = findChunk('taskRecurrence');
-assert(recurrenceChunk && offlineFiles.includes(`assets/${recurrenceChunk}`), 'Expected deferred offline caching for task recurrence');
+for (const prefix of ['taskRecurrence', 'DateTimeRangeSheet']) {
+  const chunk = findChunk(prefix);
+  assert(chunk && offlineFiles.includes(`assets/${chunk}`), `Expected deferred offline caching for ${prefix}`);
+}
 assert(offlineFiles.every((file) => runtimeFiles.includes(file)), 'Deferred offline files must be outside the boot shell');
 
 for (const runtimeIcon of ['icons/png/folven-day/512.png', 'icons/folven-day-glyph-dark.svg']) {

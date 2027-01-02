@@ -55,8 +55,8 @@ function collectBootShellFiles(bundle: Record<string, { type: string; isEntry?: 
   collectStaticDependencies(shellSet, queue);
   const shellFiles = allFiles.filter((file) => shellSet.has(file)).sort();
   const runtimeFiles = allFiles.filter((file) => !shellSet.has(file)).sort();
-  // Recurring task completion and the demo API also need to work on the first offline visit.
-  const offlineEntries = runtimeFiles.filter((file) => /^assets\/(?:taskRecurrence|demoApi)-.*\.js$/.test(file));
+  // Quick-add scheduling, recurring task completion, and the demo API need to work on the first offline visit.
+  const offlineEntries = runtimeFiles.filter((file) => /^assets\/(?:DateTimeRangeSheet|taskRecurrence|demoApi)-.*\.js$/.test(file));
   const offlineSet = new Set(offlineEntries);
   collectStaticDependencies(offlineSet, [...offlineEntries]);
   const offlineFiles = runtimeFiles.filter((file) => offlineSet.has(file));
