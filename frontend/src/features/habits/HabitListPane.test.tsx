@@ -1,7 +1,47 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useI18nStore } from '../../i18n';
+import type { Habit } from '../../types';
+import type { HabitCheckin } from '../../types/domain';
 import { HabitListPane } from './HabitListPane';
+
+const DAYS = [
+  new Date('2026-12-20T00:00:00'),
+  new Date('2026-12-21T00:00:00'),
+];
+
+function makeHabit(overrides: Partial<Habit> = {}): Habit {
+  return {
+    id: 'habit-1',
+    name: 'Read 20 minutes',
+    category: 'other',
+    targetLabel: 'Once per day',
+    color: '#5A4FD8',
+    streak: 0,
+    bestStreak: 0,
+    completedToday: false,
+    weekHistory: [false, false],
+    archived: false,
+    note: '',
+    ...overrides,
+  };
+}
+
+function makeCheckin(id: string, habitId: string, checkinDate: string): HabitCheckin {
+  return {
+    id,
+    userId: 'u1',
+    habitId,
+    checkinDate,
+    timezone: 'UTC',
+    count: 1,
+    note: null,
+    version: 1,
+    createdAt: `${checkinDate}T08:00:00Z`,
+    updatedAt: `${checkinDate}T08:00:00Z`,
+    deletedAt: null,
+  };
+}
 
 beforeEach(() => {
   useI18nStore.getState().setLanguage('en-US');
@@ -69,5 +109,181 @@ describe('HabitListPane heading hierarchy', () => {
     expect(screen.getByRole('menu', { name: /Habits/ })).toBeTruthy();
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole('menu', { name: /Habits/ })).toBeNull();
+  });
+});
+
+describe('HabitListPane DayRing and check-in motion', () => {
+  it('keeps a single persistent progress circle across pending, partial, and done states while preserving none hatched branch', () => {
+    const { container, rerender } = render(
+      <HabitListPane
+        habits={[]}
+        days={DAYS}
+        checkins={[]}
+        selectedId={null}
+        tab="active"
+        onTab={() => {}}
+        onSelect={() => {}}
+        onToggleDate={() => {}}
+        onAdd={() => {}}
+      />,
+    );
+
+    // No habits scheduled -> 'none' hatched branch
+    const noneRing = container.querySelectorAll('[data-ring-state]')[1];
+    expect(noneRing?.getAttribute('data-ring-state')).toBe('none');
+    expect(noneRing?.querySelector('pattern')).not.toBeNull();
+    expect(noneRing?.querySelector('[data-ring-progress="true"]')).toBeNull();
+
+    // Pending (0/2)
+    const habitA = makeHabit({ id: 'h1', name: 'Read', weekHistory: [false, false] });
+    const habitB = makeHabit({ id: 'h2', name: 'Walk', color: '#2DBE60', weekHistory: [false, false] });
+    rerender(
+      <HabitListPane
+        habits={[habitA, habitB]}
+        days={DAYS}
+        checkins={[]}
+        selectedId="h1"
+        tab="active"
+        onTab={() => {}}
+        onSelect={() => {}}
+        onToggleDate={() => {}}
+        onAdd={() => {}}
+      />,
+    );
+
+    const todayRing = container.querySelectorAll('[data-ring-state]')[1];
+    expect(todayRing?.getAttribute('data-ring-state')).toBe('pending');
+    expect(todayRing?.getAttribute('title')).toBe('0/2');
+    const pendingCircle = todayRing?.querySelector('[data-ring-progress="true"]');
+    expect(pendingCircle).not.toBeNull();
+
+    // Partial (1/2)
+    rerender(
+      <HabitListPane
+        habits={[{ ...habitA, weekHistory: [false, true], streak: 1 }, habitB]}
+        days={DAYS}
+        checkins={[]}
+        selectedId="h1"
+        tab="active"
+        onTab={() => {}}
+        onSelect={() => {}}
+        onToggleDate={() => {}}
+        onAdd={() => {}}
+      />,
+    );
+
+    expect(todayRing?.getAttribute('data-ring-state')).toBe('partial');
+    expect(todayRing?.getAttribute('title')).toBe('1/2');
+    const partialCircle = todayRing?.querySelector('[data-ring-progress="true"]');
+    expect(partialCircle).toBe(pendingCircle);
+
+    // Done (2/2)
+    rerender(
+      <HabitListPane
+        habits={[
+          { ...habitA, weekHistory: [false, true], streak: 1 },
+          { ...habitB, weekHistory: [false, true], streak: 1 },
+        ]}
+        days={DAYS}
+        checkins={[]}
+        selectedId="h1"
+        tab="active"
+        onTab={() => {}}
+        onSelect={() => {}}
+        onToggleDate={() => {}}
+        onAdd={() => {}}
+      />,
+    );
+
+    expect(todayRing?.getAttribute('data-ring-state')).toBe('done');
+    expect(todayRing?.getAttribute('title')).toBe('2/2');
+    const doneCircle = todayRing?.querySelector('[data-ring-progress="true"]');
+    expect(doneCircle).toBe(pendingCircle);
+    expect(todayRing?.querySelector('svg[aria-label="Completed"] path')).not.toBeNull();
+
+    // Back to pending (0/2) -> still the exact same progress circle DOM node
+    rerender(
+      <HabitListPane
+        habits={[habitA, habitB]}
+        days={DAYS}
+        checkins={[]}
+        selectedId="h1"
+        tab="active"
+        onTab={() => {}}
+        onSelect={() => {}}
+        onToggleDate={() => {}}
+        onAdd={() => {}}
+      />,
+    );
+
+    expect(todayRing?.getAttribute('data-ring-state')).toBe('pending');
+    expect(todayRing?.querySelector('[data-ring-progress="true"]')).toBe(pendingCircle);
+  });
+
+  it('renders habit check-in state with habit color, checkmark SVG, and streak updates under reduced motion', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    const onToggleDate = vi.fn();
+    const onSelect = vi.fn();
+    const habit = makeHabit({ id: 'h1', name: 'Meditate', color: '#E05A47', streak: 2, weekHistory: [false, true] });
+    const checkins: HabitCheckin[] = [makeCheckin('c1', 'h1', '2026-12-21')];
+
+    try {
+      const { rerender } = render(
+        <HabitListPane
+          habits={[habit]}
+          days={DAYS}
+          checkins={checkins}
+          selectedId="h1"
+          tab="active"
+          onTab={() => {}}
+          onSelect={onSelect}
+          onToggleDate={onToggleDate}
+          onAdd={() => {}}
+        />,
+      );
+
+      const checkedBtn = screen.getByRole('button', { name: 'Check in for Meditate on Dec 21' });
+      expect(checkedBtn.getAttribute('aria-pressed')).toBe('true');
+      const circle = checkedBtn.querySelector('span');
+      expect(circle?.style.backgroundColor).toBe('rgb(224, 90, 71)');
+      expect(checkedBtn.querySelector('svg path')).not.toBeNull();
+
+      const uncheckedBtn = screen.getByRole('button', { name: 'Check in for Meditate on Dec 20' });
+      expect(uncheckedBtn.getAttribute('aria-pressed')).toBe('false');
+      expect(uncheckedBtn.querySelector('svg')).toBeNull();
+
+      fireEvent.click(uncheckedBtn);
+      expect(onToggleDate).toHaveBeenCalledWith('h1', '2026-12-20');
+      expect(onSelect).not.toHaveBeenCalled();
+
+      // Update streak and checkins to verify NumericPulse renders updated text
+      rerender(
+        <HabitListPane
+          habits={[{ ...habit, streak: 3, weekHistory: [true, true] }]}
+          days={DAYS}
+          checkins={[...checkins, makeCheckin('c2', 'h1', '2026-12-20')]}
+          selectedId="h1"
+          tab="active"
+          onTab={() => {}}
+          onSelect={onSelect}
+          onToggleDate={onToggleDate}
+          onAdd={() => {}}
+        />,
+      );
+
+      const streak = screen.getByText(/3-day streak/);
+      expect(streak.style.transform).not.toContain('scale');
+      expect(streak.style.opacity).not.toBe('0.72');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
