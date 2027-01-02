@@ -103,9 +103,17 @@ export interface DesktopUpdateMeta {
   endpoint?: string | null;
 }
 export interface DesktopUpdateReady extends DesktopUpdateMeta { ready: boolean }
+export interface DesktopUpdateProgress {
+  phase: 'downloading' | 'installing' | 'restarting';
+  downloaded: number;
+  total?: number | null;
+  percent?: number | null;
+}
 export const checkDesktopUpdate = (): Promise<DesktopUpdateMeta | null | undefined> => invoke('check_desktop_update');
 export const predownloadDesktopUpdate = (): Promise<DesktopUpdateReady | undefined> => invoke('predownload_desktop_update');
 export const installPredownloadedUpdate = (): Promise<void | undefined> => invoke('install_predownloaded_update');
+export const onDesktopUpdateProgress = (listener: (progress: DesktopUpdateProgress) => void): Promise<() => void> =>
+  listen<DesktopUpdateProgress>('dailyos://desktop-update-progress', ({ payload }) => listener(payload));
 export async function openTrustedReleaseUrl(url: string): Promise<void> {
   const runtime = tauriInternals();
   if (typeof runtime?.invoke !== 'function') throw new Error('Tauri IPC is unavailable');
