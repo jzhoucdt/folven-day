@@ -1,8 +1,9 @@
 import { useI18n } from '../i18n';
 import { useEffect, useState, useRef } from 'react';
+import { ViewTransition } from './ViewTransition';
 import type { Habit, Task } from '../types';
 import type { FocusSession } from '../types/domain';
-import { deleteEntity, describeError, upsertEntity } from '../runtime';
+import { deleteEntity, describeError, restoreEntity, upsertEntity } from '../runtime';
 import { focusDisplaySeconds } from '../features/focus/focusClock';
 import { useFocusNow, type useFocusSession } from '../features/focus/useFocusSession';
 import { logTaskActivity } from '../features/tasks/taskData';
@@ -24,11 +25,12 @@ interface ProductionFocusViewProps {
   initialTaskId?: string | null;
   defaultPomodoroMinutes?: number;
   isMobile?: boolean;
+  onSessionDeleted?: (undo: () => Promise<void>) => void;
 }
 
 const taskTarget = (id?: string | null): FocusTarget => (id ? { kind: 'task', id } : null);
 
-export function ProductionFocusView({ controller, tasks, habits, initialTaskId, defaultPomodoroMinutes = 25, isMobile }: ProductionFocusViewProps) {
+export function ProductionFocusView({ controller, tasks, habits, initialTaskId, defaultPomodoroMinutes = 25, isMobile, onSessionDeleted }: ProductionFocusViewProps) {
   const { t } = useI18n();
   const [mode, setMode] = useState<'pomodoro' | 'stopwatch'>('pomodoro');
   const [minutes, setMinutes] = useState<number>();
@@ -42,7 +44,7 @@ export function ProductionFocusView({ controller, tasks, habits, initialTaskId, 
   const { active, sessions, busy, breakState, completionState } = controller;
   const isBusy = busy || actionBusy;
   const running = active?.status === 'running';
-  const now = useFocusNow(running || breakState.active, active?.id);
+  const now = useFocusNow(running && !breakState.active, active?.id);
   const focusMode = active?.mode ?? mode;
   const plannedMinutes = active?.plannedMinutes ?? minutes ?? defaultPomodoroMinutes;
   const seconds = active ? focusDisplaySeconds(active, now) : focusMode === 'pomodoro' ? plannedMinutes * 60 : 0;
@@ -135,8 +137,14 @@ export function ProductionFocusView({ controller, tasks, habits, initialTaskId, 
     if (!open || isBusy || actionLocked.current) return false;
     actionLocked.current = true;
     setActionBusy(true);
+    const sessionId = open.id;
+    const habitId = links[sessionId];
     try {
-      await deleteEntity('focusSession', open.id);
+      await deleteEntity('focusSession', sessionId);
+      onSessionDeleted?.(async () => {
+        await restoreEntity('focusSession', sessionId);
+        if (habitId) setLinks(saveHabitLink(sessionId, habitId));
+      });
       return true;
     } catch (error) {
       controller.setNotice(describeError(error));
@@ -166,11 +174,11 @@ export function ProductionFocusView({ controller, tasks, habits, initialTaskId, 
     return t('views.focus.freeFocus');
   })() : null;
 
-  // Show break view if break is active
-  if (breakState.active) {
-    return (
-      <div className={`flex-1 h-full min-w-0 overflow-y-auto ${isMobile ? 'px-4 pt-3 pb-24' : 'px-7 py-6'}`}>
-        <div className="mx-auto max-w-2xl h-full">
+  return (
+    <div className={`flex-1 h-full min-w-0 overflow-y-auto ${isMobile ? 'px-4 pt-3 pb-24' : 'px-7 py-6'}`}>
+      <ViewTransition viewKey={breakState.active ? 'break' : 'workspace'}
+        className={breakState.active ? 'mx-auto max-w-2xl h-full' : 'mx-auto grid min-h-full max-w-6xl grid-cols-1 items-stretch gap-8 lg:h-full lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)] lg:gap-12'}>
+        {breakState.active ? (
           <FocusBreakView
             startedAt={breakState.startedAt}
             plannedMinutes={breakState.plannedMinutes}
@@ -180,39 +188,37 @@ export function ProductionFocusView({ controller, tasks, habits, initialTaskId, 
             onTogglePause={controller.toggleBreakPaused}
             onSkip={controller.skipBreak}
           />
-        </div>
-      </div>
-    );
-  }
+        ) : (
+          <>
+            <FocusStage mode={focusMode} onChangeMode={setMode} seconds={seconds} plannedMinutes={plannedMinutes} onChangeMinutes={setMinutes}
+              hasSession={!!active} running={running} busy={isBusy} notice={controller.notice} toast={controller.toast}
+              tasks={tasks} habits={habits} target={active ? targetOf(active) : pending}
+              onPickTarget={(target) => { setPending(target); if (active) void relink(active.id, target, isBusy); }}
+              onToggleRun={() => {
+                controller.setNotice('');
+                if (active) controller.togglePaused();
+                else controller.start(mode, plannedMinutes, pending?.kind === 'task' ? pending.id : null);
+              }}
+              onFinish={() => void finish()}
+              onAbandon={() => void abandon()}
+              onAddManual={() => setManual(true)} isMobile={isMobile} />
 
-  return (
-    <div className={`flex-1 h-full min-w-0 overflow-y-auto ${isMobile ? 'px-4 pt-3 pb-24' : 'px-7 py-6'}`}>
-      <div className="mx-auto grid min-h-full max-w-6xl grid-cols-1 items-stretch gap-8 lg:h-full lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)] lg:gap-12">
-        <FocusStage mode={focusMode} onChangeMode={setMode} seconds={seconds} plannedMinutes={plannedMinutes} onChangeMinutes={setMinutes}
-          hasSession={!!active} running={running} busy={isBusy} notice={controller.notice} toast={controller.toast}
-          tasks={tasks} habits={habits} target={active ? targetOf(active) : pending}
-          onPickTarget={(target) => { setPending(target); if (active) void relink(active.id, target, isBusy); }}
-          onToggleRun={() => {
-            controller.setNotice('');
-            if (active) controller.togglePaused();
-            else controller.start(mode, plannedMinutes, pending?.kind === 'task' ? pending.id : null);
-          }}
-          onFinish={() => void finish()}
-          onAbandon={() => void abandon()}
-          onAddManual={() => setManual(true)} isMobile={isMobile} />
+            <div className="min-w-0 lg:min-h-0 lg:overflow-y-auto">
+              <ViewTransition viewKey={active ? 'live' : 'overview'} className="h-full">
+                {active
+                  ? <FocusLivePane session={active} now={now} tasks={tasks} sessions={sessions} habits={habits} habitLinks={links} note={liveNote} onNoteChange={setLiveNote} onOpen={(session) => setOpenId(session.id)} />
+                  : <FocusOverviewPane sessions={sessions} tasks={tasks} habits={habits} habitLinks={links} onOpen={(session) => setOpenId(session.id)} />}
+              </ViewTransition>
+            </div>
+          </>
+        )}
+      </ViewTransition>
 
-        <div className="min-w-0 lg:min-h-0 lg:overflow-y-auto">
-          {active
-            ? <FocusLivePane session={active} now={now} tasks={tasks} sessions={sessions} habits={habits} habitLinks={links} note={liveNote} onNoteChange={setLiveNote} onOpen={(session) => setOpenId(session.id)} />
-            : <FocusOverviewPane sessions={sessions} tasks={tasks} habits={habits} habitLinks={links} onOpen={(session) => setOpenId(session.id)} />}
-        </div>
-      </div>
-
-      {open && <FocusRecordModal key={open.id} session={open} target={targetOf(open)} tasks={tasks} habits={habits} busy={isBusy}
+      {!breakState.active && open && <FocusRecordModal key={open.id} session={open} target={targetOf(open)} tasks={tasks} habits={habits} busy={isBusy}
         onClose={() => setOpenId(null)} onSaveNote={(note) => controller.updateNote(open.id, note)}
         onRelink={(target) => void relink(open.id, target, isBusy)} onDelete={removeOpen} />}
-      {manual && <ManualLogModal tasks={tasks} habits={habits} initialTarget={pending} busy={isBusy} onClose={() => setManual(false)} onSubmit={logManual} />}
-      {completionState && resolvedCompletionTitle && (
+      {!breakState.active && manual && <ManualLogModal tasks={tasks} habits={habits} initialTarget={pending} busy={isBusy} onClose={() => setManual(false)} onSubmit={logManual} />}
+      {!breakState.active && completionState && resolvedCompletionTitle && (
         <FocusCompletionModal
           title={resolvedCompletionTitle}
           duration={completionState.duration}

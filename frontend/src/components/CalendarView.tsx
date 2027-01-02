@@ -1249,7 +1249,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
 
       {/* ==================== 2. MONTH & MULTI-WEEK VIEWS ==================== */}
       {(viewMode === 'month' || viewMode === 'multiWeek') && (
-        <div ref={monthSlideRef} {...monthSwipeHandlers} className="flex-1 flex flex-col min-h-0 touch-pan-y will-change-transform">
+        <div ref={monthSlideRef} {...monthSwipeHandlers} className="flex-1 flex flex-col min-h-0 touch-pan-y">
           <div
             className={`flex-1 flex flex-col bg-[color:var(--surface)] overflow-hidden ${
               isMobile
@@ -1411,7 +1411,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ isDark, isMobile = f
       {/* ==================== 4. TIMELINE VIEWS (EDGE-TO-EDGE ON MOBILE, FULL FIT ALL 7 DAYS!) ==================== */}
       {isTimelineView && (
         <div className="calendar-week-shell relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div ref={timelineSlideRef} className="flex flex-1 flex-col min-h-0 will-change-transform">
+          <div ref={timelineSlideRef} className="flex flex-1 flex-col min-h-0">
           {/* Sticky Day Column Header Row (Full-Width Fit, Zero Horizontal Scroll!) */}
           <div
             className="calendar-week-header grid shrink-0 select-none border-b"

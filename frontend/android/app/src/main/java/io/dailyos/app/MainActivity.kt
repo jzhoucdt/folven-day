@@ -37,6 +37,7 @@ class MainActivity : BridgeActivity() {
         registerPlugin(AndroidUpdateBridge::class.java)
         registerPlugin(HapticsPlugin::class.java)
         registerPlugin(OidcBrowserPlugin::class.java)
+        registerPlugin(FileExportPlugin::class.java)
         super.onCreate(savedInstanceState)
         OidcBrowserPlugin.captureIntent(intent)
 
