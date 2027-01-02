@@ -27,7 +27,7 @@ export function FocusRecordModal({ session, target, tasks, habits, busy, onClose
   const pickerTrigger = useRef<HTMLButtonElement>(null);
   const range = sessionClockRange(session);
   const title = target?.kind === 'task' ? tasks.find((task) => task.id === target.id)?.title
-    : target?.kind === 'habit' ? habits.find((habit) => habit.id === habit.id)?.name : undefined;
+    : target?.kind === 'habit' ? habits.find((habit) => habit.id === target.id)?.name : undefined;
 
   const dirty = note.trim() !== (session.note ?? '').trim();
 
@@ -42,19 +42,20 @@ export function FocusRecordModal({ session, target, tasks, habits, busy, onClose
       onClose={() => { void closeRef.current?.(); }}
       label={t('views.focus.history')}
       overlayClassName="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/50"
-      panelClassName="relative w-full max-w-md rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 animate-fade-in"
+      panelClassName="relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)] shadow-[var(--card-shadow)] p-5 animate-fade-in"
     >
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">{t('views.focus.history')}</h2>
           <button type="button" onClick={() => void closeRef.current?.()} aria-label={t('views.common.close')} className="p-1 rounded-lg text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)]"><X className="w-4 h-4" /></button>
         </div>
 
-        <div className="relative flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <span className="min-w-0 truncate text-15 font-medium text-[color:var(--text-primary)]">{title ?? t('views.focus.freeFocus')}</span>
           <button ref={pickerTrigger} type="button" onClick={() => setPicking((open) => !open)} aria-label={t('views.focus.changeLink')} title={t('views.focus.changeLink')}
+            aria-haspopup="dialog" aria-expanded={picking}
             className="p-1.5 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--accent)] hover:bg-[color:var(--surface-hover)]"><Link2 className="w-4 h-4" /></button>
-          {picking && <FocusTargetPicker className="absolute right-0 top-full mt-1" tasks={tasks} habits={habits} target={target} onPick={onRelink} onClose={() => setPicking(false)} triggerRef={pickerTrigger} />}
         </div>
+        {picking && <FocusTargetPicker className="ml-auto mt-1 max-w-full" tasks={tasks} habits={habits} target={target} onPick={onRelink} onClose={() => setPicking(false)} triggerRef={pickerTrigger} />}
 
         <p className="mt-1 text-xs tabular-nums text-[color:var(--text-secondary)]">
           {dayLabel(sessionDay(session))} {range.start} - {range.end} · {formatDuration(session.actualSeconds)}
@@ -66,7 +67,7 @@ export function FocusRecordModal({ session, target, tasks, habits, busy, onClose
 
         <div className="mt-4 flex items-center justify-end">
           <button type="button" disabled={busy} onClick={() => void onDelete().then((deleted) => { if (deleted) onClose(); })} aria-label={t('views.focus.deleteSession')} title={t('views.focus.deleteSession')}
-            className="p-2 rounded-xl text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_10%,transparent)] disabled:opacity-40 active:scale-[0.95] transition-all"><Trash2 className="w-4 h-4" /></button>
+            className="p-2 rounded-xl text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_10%,transparent)] fv-focus-ring disabled:opacity-40 active:scale-[0.95] transition-all"><Trash2 className="w-4 h-4" aria-hidden="true" /></button>
         </div>
     </ModalDialog>
   );

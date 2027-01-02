@@ -1,9 +1,10 @@
 import { t, useI18n } from '../i18n';
-import React, { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DockedDetailExitContext } from './TaskWorkspaceLayout';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useFlipList } from '../lib/useFlipList';
 import {
+  AlertTriangle,
   Bell,
   Calendar,
   CalendarClock,
@@ -15,6 +16,7 @@ import {
   Image as ImageIcon,
   type LucideIcon,
   MessageSquare,
+  MoreVertical,
   Paperclip,
   Plus,
   Send,
@@ -28,9 +30,12 @@ import {
   Tag,
 } from 'lucide-react';
 import type { CustomList, Priority, Task } from '../types';
+import type { TaskAttachmentUpload } from '../storage/db';
+import { attachmentKind, formatAttachmentSize } from '../features/tasks/taskFiles';
 import { emptyTaskRange, formatTaskDetailTiming } from '../features/tasks/taskTiming';
 import { useHashTagAutocomplete } from '../features/tasks/HashTagAutocomplete';
 import { resolveTagColor } from '../utils/colorUtils';
+import { ActionMenu } from './ActionMenu';
 import { DateTimeRangeSheet, type DateTimeRangeValue } from './DateTimeRangeSheet';
 import { HalfSheet } from './HalfSheet';
 import { ModalDialog } from './ModalDialog';
@@ -80,9 +85,15 @@ interface TaskDetailDrawerProps {
   onClose: () => void;
   onUpdateTask: (taskId: string, patch: Partial<Task>, schedule?: DateTimeRangeValue, scheduleKind?: 'due' | 'block') => void | Promise<void>;
   onDeleteTask: (taskId: string) => void | Promise<void>;
+  onDeleteSubtask?: (taskId: string, subtaskId: string) => void | Promise<void>;
   onUploadAttachments?: (taskId: string, files: File[]) => Promise<void>;
   onRemoveAttachment?: (taskId: string, attachmentId: string) => Promise<void>;
   onOpenAttachment?: (taskId: string, attachmentId: string) => void | Promise<void>;
+  pendingUploads?: TaskAttachmentUpload[];
+  uploadingAttachmentIds?: ReadonlySet<string>;
+  syncMode?: 'local' | 'cloud' | 'self-hosted';
+  onRetryAttachmentUpload?: (uploadId: string) => Promise<void>;
+  onRemoveAttachmentUpload?: (uploadId: string) => Promise<void>;
   onStartFocusWithTask?: (taskId: string) => void;
   customLists?: CustomList[];
   availableTags?: { id: string; label: string; color: string | null }[];
@@ -128,9 +139,15 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   onClose,
   onUpdateTask: persistTask,
   onDeleteTask,
+  onDeleteSubtask,
   onUploadAttachments,
   onRemoveAttachment,
   onOpenAttachment,
+  pendingUploads = [],
+  uploadingAttachmentIds,
+  syncMode = 'local',
+  onRetryAttachmentUpload,
+  onRemoveAttachmentUpload,
   onStartFocusWithTask,
   customLists = [],
   availableTags = [],
@@ -154,13 +171,118 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   const [showPriorityPicker, setShowPriorityPicker] = useState(false);
   const [showListPicker, setShowListPicker] = useState(false);
   const [showTagPicker, setShowTagPicker] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [confirmRemoveAttachmentId, setConfirmRemoveAttachmentId] = useState<string | null>(null);
+  const moreMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const [newTag, setNewTag] = useState('');
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [imgErrorIds, setImgErrorIds] = useState<Record<string, boolean>>({});
   const [error, setError] = useState('');
+  const [attachmentError, setAttachmentError] = useState('');
   const [draftTitle, setDraftTitle] = useState<string>();
   const [draftDescription, setDraftDescription] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
+  const blobUrlsRef = useRef<Map<string, { blob: Blob; url: string }>>(new Map());
+  const downloadUrlsRef = useRef<Set<{ url: string; timer: ReturnType<typeof setTimeout> }>>(new Set());
+  const [localPreviewUrls, setLocalPreviewUrls] = useState<Record<string, string>>({});
+
+  const syncedAttachmentIds = useMemo(() => new Set(task.attachments.map((att) => att.id)), [task.attachments]);
+  const visiblePendingUploads = useMemo(
+    () => pendingUploads.filter((upload) => !upload.uploaded || !syncedAttachmentIds.has(upload.uploaded.id)),
+    [pendingUploads, syncedAttachmentIds],
+  );
+  const failedUploadsCount = useMemo(
+    () => visiblePendingUploads.filter((upload) => Boolean(upload.error)).length,
+    [visiblePendingUploads],
+  );
+
+  useEffect(() => {
+    const previous = blobUrlsRef.current;
+    const next = new Map<string, { blob: Blob; url: string }>();
+    const nextUrls: Record<string, string> = {};
+    const revokedUrls = new Set<string>();
+
+    for (const upload of visiblePendingUploads) {
+      if (attachmentKind(upload.filename, upload.file.type || '') !== 'image') continue;
+      const existing = previous.get(upload.id);
+      if (existing && existing.blob === upload.file) {
+        next.set(upload.id, existing);
+        nextUrls[upload.id] = existing.url;
+      } else {
+        if (existing) {
+          URL.revokeObjectURL(existing.url);
+          revokedUrls.add(existing.url);
+        }
+        const url = URL.createObjectURL(upload.file);
+        next.set(upload.id, { blob: upload.file, url });
+        nextUrls[upload.id] = url;
+      }
+    }
+
+    for (const [id, entry] of previous.entries()) {
+      if (!next.has(id)) {
+        URL.revokeObjectURL(entry.url);
+        revokedUrls.add(entry.url);
+      }
+    }
+
+    blobUrlsRef.current = next;
+    if (revokedUrls.size > 0) {
+      setPreviewImage((current) => (current && revokedUrls.has(current) ? null : current));
+    }
+    setLocalPreviewUrls((current) => {
+      const currentKeys = Object.keys(current);
+      const nextKeys = Object.keys(nextUrls);
+      if (currentKeys.length === nextKeys.length && nextKeys.every((key) => current[key] === nextUrls[key])) {
+        return current;
+      }
+      return nextUrls;
+    });
+  }, [visiblePendingUploads]);
+
+  useEffect(() => () => {
+    for (const entry of blobUrlsRef.current.values()) {
+      URL.revokeObjectURL(entry.url);
+    }
+    blobUrlsRef.current.clear();
+    for (const entry of downloadUrlsRef.current) {
+      clearTimeout(entry.timer);
+      URL.revokeObjectURL(entry.url);
+    }
+    downloadUrlsRef.current.clear();
+  }, []);
+
+  async function runAttachmentAction(action: () => void | Promise<void>) {
+    setAttachmentError('');
+    try {
+      await action();
+      return true;
+    } catch (err) {
+      setAttachmentError(err instanceof Error && err.message ? err.message : t('tasks.uploadFailed'));
+      return false;
+    }
+  }
+
+  function openLocalUpload(upload: TaskAttachmentUpload) {
+    const previewUrl = localPreviewUrls[upload.id];
+    if (previewUrl) {
+      setPreviewImage(previewUrl);
+      return;
+    }
+    const url = URL.createObjectURL(upload.file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = upload.filename;
+    link.click();
+    const entry = {
+      url,
+      timer: setTimeout(() => {
+        URL.revokeObjectURL(url);
+        downloadUrlsRef.current.delete(entry);
+      }, 30_000),
+    };
+    downloadUrlsRef.current.add(entry);
+  }
 
   function openSchedule(kind: 'due' | 'block') {
     setShowDatePicker(kind);
@@ -273,7 +395,7 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   }, [showTagPicker]);
 
   // Docked panel: Escape closes it, unless something inside (popover, sheet, lightbox, autocomplete) already consumed the key.
-  const overlayOpen = showTagPicker || showPriorityPicker || showListPicker || !!showDatePicker || !!previewImage;
+  const overlayOpen = showTagPicker || showPriorityPicker || showListPicker || moreMenuOpen || !!showDatePicker || !!previewImage;
   useEffect(() => {
     if (!docked) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -334,7 +456,11 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
   };
 
   const handleDeleteSubtask = (subId: string) => {
-    onUpdateTask(task.id, {
+    if (onDeleteSubtask) {
+      void run(() => onDeleteSubtask(task.id, subId));
+      return;
+    }
+    void onUpdateTask(task.id, {
       subtasks: task.subtasks.filter((s) => s.id !== subId),
     });
   };
@@ -368,8 +494,8 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
       >
         <h2 className="sr-only">{t('tasks.details')}</h2>
         {/* Top Action Bar */}
-        <div className={`flex items-center justify-between px-5 py-3.5 border-b border-[color:var(--border-hairline)] shrink-0${docked ? ' window-titlebar-safe-header' : ''}`}>
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-[color:var(--border-hairline)] shrink-0 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <TaskCheckbox
               checked={task.completed}
               priority={task.priority}
@@ -377,19 +503,19 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
               onChange={() => onUpdateTask(task.id, isAbandoned ? { status: 'todo' } : { completed: !task.completed })}
               label={isAbandoned ? t('tasks.restoreTask') : task.completed ? t('tasks.markIncomplete') : t('tasks.markComplete')}
             />
-            <span className="text-xs text-[color:var(--text-secondary)] tabular-nums">
+            <span className="text-xs text-[color:var(--text-secondary)] tabular-nums truncate">
               {isAbandoned ? t('tasks.abandoned') : task.completed ? t('tasks.completed') : t('tasks.inProgress')}
             </span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5 shrink-0">
             <TaskPinButton pinned={task.isPinned} onChange={(isPinned) => void onUpdateTask(task.id, { isPinned })} />
             {onStartFocusWithTask && (
               <button
                 type="button"
                 onClick={() => onStartFocusWithTask(task.id)}
                 title={t('tasks.startPomodoro')}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+                className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium text-[color:var(--accent)] hover:bg-[color:color-mix(in_srgb,var(--accent)_10%,transparent)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
               >
                 <Timer className="w-3.5 h-3.5" />
                 <span>{t('tasks.focus')}</span>
@@ -399,22 +525,47 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
               type="button"
               onClick={() => void onUpdateTask(task.id, { status: isAbandoned ? 'todo' : 'abandoned' })}
               title={isAbandoned ? t('tasks.restoreTask') : t('tasks.abandonTask')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
             >
               {isAbandoned ? <RotateCcw className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
               <span>{isAbandoned ? t('tasks.restoreTask') : t('tasks.abandon')}</span>
             </button>
-            <IconButton
-              onClick={() => void run(() => onDeleteTask(task.id)).then((deleted) => { if (deleted) onClose(); })}
-              label={t('tasks.deleteTask')}
-              icon={<Trash2 className="w-4 h-4" />}
-              className="p-2 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--priority-high)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
-            />
+            <div className="relative">
+              <IconButton
+                ref={moreMenuTriggerRef}
+                onClick={() => setMoreMenuOpen((open) => !open)}
+                label={t('tasks.moreActions')}
+                aria-haspopup="menu"
+                aria-expanded={moreMenuOpen}
+                icon={<MoreVertical className="w-4 h-4" />}
+                className="p-1.5 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring active:scale-[0.97] transition-all"
+              />
+              <ActionMenu
+                open={moreMenuOpen}
+                triggerRef={moreMenuTriggerRef}
+                ariaLabel={t('tasks.moreActions')}
+                onClose={() => setMoreMenuOpen(false)}
+                className="absolute right-0 top-full mt-1 z-30 min-w-[144px] rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] p-1 shadow-lg"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    void run(() => onDeleteTask(task.id)).then((deleted) => { if (deleted) onClose(); });
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_8%,transparent)] fv-focus-ring transition-colors text-left whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t('tasks.deleteTask')}</span>
+                </button>
+              </ActionMenu>
+            </div>
             <IconButton
               onClick={onClose}
               label={t('tasks.closeDetails')}
               icon={<X className="w-4 h-4" />}
-              className="p-2 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all"
+              className="ml-1 p-1.5 rounded-lg text-[color:var(--text-secondary)] hover:text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring active:scale-[0.97] transition-all"
             />
           </div>
         </div>
@@ -744,9 +895,9 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                     type="button"
                     onClick={() => handleDeleteSubtask(sub.id)}
                     aria-label={t('tasks.deleteSubtask')}
-                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 fv-focus-ring rounded p-1 text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] transition-opacity"
+                    className="fv-target-24 relative opacity-70 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 fv-focus-ring rounded p-1 text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] transition-opacity"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               ))}
@@ -787,23 +938,230 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
               {onUploadAttachments && <button
                 type="button"
                 onClick={() => fileInput.current?.click()}
-                className="fv-target-24 relative text-xs text-[color:var(--accent)] hover:underline"
+                className="fv-target-24 fv-focus-ring relative rounded text-xs text-[color:var(--accent)] hover:underline"
               >
                 {t('tasks.addFile')}
               </button>}
               <input ref={fileInput} type="file" multiple hidden onChange={(event) => {
                 const files = Array.from(event.currentTarget.files ?? []);
                 event.currentTarget.value = '';
-                if (files.length && onUploadAttachments) void run(() => onUploadAttachments(task.id, files));
+                if (files.length && onUploadAttachments) void runAttachmentAction(() => onUploadAttachments(task.id, files));
               }} />
             </div>
 
-            {task.attachments.length === 0 ? (
+            {attachmentError && (
+              <div
+                role="alert"
+                className="flex items-start justify-between gap-2 rounded-xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+                  <span className="leading-snug">{attachmentError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAttachmentError('')}
+                  aria-label={t('tasks.attachmentDismissError')}
+                  className="fv-focus-ring shrink-0 rounded p-0.5 text-amber-700/80 dark:text-amber-300/80 hover:text-amber-950 dark:hover:text-amber-100"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {failedUploadsCount > 0 && (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/60 dark:bg-amber-950/25 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+                <span className="leading-snug">{t('tasks.attachmentFailedBanner', { count: failedUploadsCount })}</span>
+              </div>
+            )}
+
+            {task.attachments.length === 0 && visiblePendingUploads.length === 0 ? (
               <p className="text-xs text-[color:var(--text-muted)]">
                 {t('tasks.noAttachments')}
               </p>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-2">
+                {visiblePendingUploads.map((upload) => {
+                  const isFailed = Boolean(upload.error);
+                  const isUploading = !isFailed && Boolean(uploadingAttachmentIds?.has(upload.id));
+                  const kind = attachmentKind(upload.filename, upload.file.type || '');
+                  const sizeLabel = formatAttachmentSize(upload.file.size);
+                  const statusLabel =
+                    syncMode === 'local'
+                      ? t('tasks.attachmentSavedLocal')
+                      : isUploading
+                      ? t('tasks.attachmentUploading')
+                      : t('tasks.attachmentWaitingSync');
+                  const previewUrl = localPreviewUrls[upload.id];
+
+                  if (isFailed) {
+                    return (
+                      <div
+                        key={upload.id}
+                        className="rounded-xl border border-amber-300/80 dark:border-amber-500/40 bg-amber-50/40 dark:bg-amber-950/25 px-3 py-2.5 shadow-sm"
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-100/80 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300">
+                            <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={() => openLocalUpload(upload)}
+                              className="fv-focus-ring max-w-full rounded text-left truncate text-xs font-medium text-[color:var(--text-primary)] hover:underline"
+                            >
+                              {upload.filename}
+                            </button>
+                            <p className="mt-0.5 text-11 text-[color:var(--text-muted)] tabular-nums">
+                              {sizeLabel}
+                            </p>
+                            <p className="mt-1 text-11 font-medium text-red-600/90 dark:text-red-400">
+                              {upload.error}
+                            </p>
+                            <div className="mt-2 flex items-center gap-2">
+                              {onRetryAttachmentUpload && (
+                                <button
+                                  type="button"
+                                  onClick={() => void runAttachmentAction(() => onRetryAttachmentUpload(upload.id))}
+                                  className="fv-focus-ring rounded-md border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-2.5 py-1 text-11 font-medium text-[color:var(--text-primary)] shadow-sm hover:bg-[color:var(--surface-hover)] transition-colors"
+                                >
+                                  {t('tasks.attachmentRetry')}
+                                </button>
+                              )}
+                              {onRemoveAttachmentUpload && (
+                                <button
+                                  type="button"
+                                  onClick={() => void runAttachmentAction(() => onRemoveAttachmentUpload(upload.id))}
+                                  className="fv-focus-ring rounded-md px-2 py-1 text-11 font-medium text-[color:var(--text-secondary)] hover:bg-amber-100/60 dark:hover:bg-amber-900/40 hover:text-[color:var(--text-primary)] transition-colors"
+                                >
+                                  {t('tasks.attachmentRemove')}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (kind === 'image' && previewUrl) {
+                    return (
+                      <div
+                        key={upload.id}
+                        className="group relative rounded-xl overflow-hidden border border-[color:var(--border-hairline)] bg-[color:var(--surface)] shadow-sm"
+                      >
+                        {!imgErrorIds[upload.id] ? (
+                          <div className="relative aspect-[4/3] w-full overflow-hidden">
+                            <img
+                              src={previewUrl}
+                              alt={upload.filename}
+                              onError={() =>
+                                setImgErrorIds((prev) => ({ ...prev, [upload.id]: true }))
+                              }
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setPreviewImage(previewUrl)}
+                              className="absolute right-2.5 top-2.5 p-1.5 rounded-lg bg-[color:color-mix(in_srgb,var(--text-primary)_65%,transparent)] text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 fv-focus-ring transition-opacity backdrop-blur-sm"
+                              aria-label={t('tasks.zoomPreview')}
+                            >
+                              <Maximize2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="aspect-[4/3] w-full flex flex-col items-center justify-center bg-gradient-to-br from-[#EFECE4] to-[#E3DFD4] dark:from-[#1D1E22] dark:to-[#1F1E1C] text-[color:var(--text-secondary)] gap-1.5">
+                            <ImageIcon className="w-6 h-6" />
+                            <span className="text-xs">{upload.filename}</span>
+                          </div>
+                        )}
+                        <div className="px-3 py-2 bg-[color:var(--surface)]">
+                          <div className="flex items-start justify-between gap-2 text-xs">
+                            <div className="min-w-0 flex-1">
+                              <button
+                                type="button"
+                                onClick={() => openLocalUpload(upload)}
+                                className="fv-focus-ring max-w-full rounded text-left truncate font-medium text-[color:var(--text-primary)] hover:underline"
+                              >
+                                {upload.filename}
+                              </button>
+                              <p className="mt-0.5 text-11 text-[color:var(--text-muted)] tabular-nums">
+                                {sizeLabel} · {statusLabel}
+                              </p>
+                            </div>
+                            {onRemoveAttachmentUpload && (
+                              <button
+                                type="button"
+                                aria-label={
+                                  isUploading
+                                    ? t('tasks.attachmentCancelUpload', { name: upload.filename })
+                                    : t('tasks.deleteFile', { name: upload.filename })
+                                }
+                                onClick={() => void runAttachmentAction(() => onRemoveAttachmentUpload(upload.id))}
+                                className="fv-focus-ring rounded p-0.5 text-[color:var(--text-muted)] hover:bg-[color:var(--surface-hover)] hover:text-[color:var(--priority-high)] transition-colors"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          {isUploading && (
+                            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[color:var(--border-hairline)]">
+                              <div className="h-full w-2/3 rounded-full bg-[color:var(--accent)] animate-pulse" />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={upload.id}
+                      className="flex items-start justify-between gap-2.5 rounded-xl border border-[color:var(--border-hairline)] bg-[color:var(--surface)] px-3 py-2.5 shadow-sm"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[color:var(--surface-inset)] text-[color:var(--text-secondary)]">
+                          {kind === 'image' ? <ImageIcon className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => openLocalUpload(upload)}
+                            className="fv-focus-ring max-w-full rounded text-left truncate text-xs font-medium text-[color:var(--text-primary)] hover:underline"
+                          >
+                            {upload.filename}
+                          </button>
+                          <p className="mt-0.5 text-11 text-[color:var(--text-muted)] tabular-nums">
+                            {kind === 'pdf' ? `PDF · ${sizeLabel} · ${statusLabel}` : `${sizeLabel} · ${statusLabel}`}
+                          </p>
+                          {isUploading && (
+                            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[color:var(--border-hairline)]">
+                              <div className="h-full w-2/3 rounded-full bg-[color:var(--accent)] animate-pulse" />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      {onRemoveAttachmentUpload && (
+                        <button
+                          type="button"
+                          aria-label={
+                            isUploading
+                              ? t('tasks.attachmentCancelUpload', { name: upload.filename })
+                              : t('tasks.deleteFile', { name: upload.filename })
+                          }
+                          onClick={() => void runAttachmentAction(() => onRemoveAttachmentUpload(upload.id))}
+                          className="fv-focus-ring rounded p-0.5 text-[color:var(--text-muted)] hover:bg-[color:var(--surface-hover)] hover:text-[color:var(--priority-high)] transition-colors"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
                 {task.attachments.map((att) =>
                   att.type === 'image' && att.url ? (
                     <div
@@ -843,9 +1201,29 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                         <span className="text-[color:var(--text-muted)] tabular-nums shrink-0 ml-2">
                           {att.size}
                         </span>
-                        {onRemoveAttachment && <button type="button" aria-label={t('tasks.deleteFile', { name: att.name })}
-                          onClick={() => void run(() => onRemoveAttachment(task.id, att.id))}
-                          className="ml-2 text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)]"><X className="w-3.5 h-3.5" /></button>}
+                        {onRemoveAttachment && (confirmRemoveAttachmentId === att.id ? (
+                          <span className="ml-2 inline-flex items-center gap-1 shrink-0">
+                            <button type="button"
+                              onClick={() => {
+                                setConfirmRemoveAttachmentId(null);
+                                void run(() => onRemoveAttachment(task.id, att.id));
+                              }}
+                              className="px-1.5 py-0.5 rounded text-11 font-medium text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_10%,transparent)] fv-focus-ring">
+                              {t('app.confirmDelete')}
+                            </button>
+                            <button type="button"
+                              onClick={() => setConfirmRemoveAttachmentId(null)}
+                              className="px-1.5 py-0.5 rounded text-11 text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring">
+                              {t('app.cancel')}
+                            </button>
+                          </span>
+                        ) : (
+                          <button type="button" aria-label={t('tasks.deleteFile', { name: att.name })}
+                            onClick={() => setConfirmRemoveAttachmentId(att.id)}
+                            className="ml-2 fv-target-24 relative p-0.5 rounded text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] fv-focus-ring">
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        ))}
                       </div>
                     </div>
                   ) : (
@@ -864,9 +1242,29 @@ const TaskDetailContent: React.FC<Omit<TaskDetailDrawerProps, 'task' | 'presenta
                           {att.type.toUpperCase()} · {att.size}
                         </div>
                       </div>
-                      {onRemoveAttachment && <button type="button" aria-label={t('tasks.deleteFile', { name: att.name })}
-                        onClick={() => void run(() => onRemoveAttachment(task.id, att.id))}
-                        className="text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)]"><X className="w-3.5 h-3.5" /></button>}
+                      {onRemoveAttachment && (confirmRemoveAttachmentId === att.id ? (
+                        <span className="inline-flex items-center gap-1 shrink-0">
+                          <button type="button"
+                            onClick={() => {
+                              setConfirmRemoveAttachmentId(null);
+                              void run(() => onRemoveAttachment(task.id, att.id));
+                            }}
+                            className="px-1.5 py-0.5 rounded text-11 font-medium text-[color:var(--priority-high)] hover:bg-[color:color-mix(in_srgb,var(--priority-high)_10%,transparent)] fv-focus-ring">
+                            {t('app.confirmDelete')}
+                          </button>
+                          <button type="button"
+                            onClick={() => setConfirmRemoveAttachmentId(null)}
+                            className="px-1.5 py-0.5 rounded text-11 text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] fv-focus-ring">
+                            {t('app.cancel')}
+                          </button>
+                        </span>
+                      ) : (
+                        <button type="button" aria-label={t('tasks.deleteFile', { name: att.name })}
+                          onClick={() => setConfirmRemoveAttachmentId(att.id)}
+                          className="fv-target-24 relative p-0.5 rounded text-[color:var(--text-muted)] hover:text-[color:var(--priority-high)] fv-focus-ring">
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      ))}
                     </div>
                   )
                 )}

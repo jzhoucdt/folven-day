@@ -1,11 +1,14 @@
 import { formatDate, useI18n } from '../../i18n';
 import { useState } from 'react';
+import { motion } from 'motion/react';
+import { useReducedMotion } from '../../lib/useReducedMotion';
 import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Pencil, Trash2, X } from 'lucide-react';
 import type { Habit } from '../../types';
 import type { HabitCheckin } from '../../types/domain';
 import { dayKey } from '../../utils/viewData';
 import { formatHabitDays, weekdayLabels } from './habitSchedule';
 import { checkinDates, checkinRowsByDate, habitDayState, monthStats } from './habitStats';
+import { NumericPulse } from './HabitMotion';
 
 interface Props {
   habit: Habit;
@@ -19,12 +22,13 @@ interface Props {
 }
 
 const card = 'rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)]';
-const action = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all';
+const action = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] motion-safe:active:scale-[0.97] transition-all';
 const CAL_R = 13.5;
 const CAL_C = 2 * Math.PI * CAL_R;
 
 export function HabitDetailPane({ habit, checkins, now, onToggleDate, onToggleArchive, onEdit, onDelete, onClose }: Props) {
   const { t } = useI18n();
+  const reduced = useReducedMotion();
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
   const [confirming, setConfirming] = useState(false);
   const target = Math.max(1, habit.targetCount ?? 1);
@@ -79,7 +83,11 @@ export function HabitDetailPane({ habit, checkins, now, onToggleDate, onToggleAr
         {statCards.map(([label, value]) => (
           <div key={label} className={`${card} p-3.5`}>
             <div className="text-xs text-[color:var(--text-secondary)]">{label}</div>
-            <div className="text-xl font-semibold tabular-nums mt-1" style={{ color: habit.color }}>{value}</div>
+            <div className="mt-1">
+              <NumericPulse value={value} className="inline-block origin-left text-xl font-semibold tabular-nums" style={{ color: habit.color }}>
+                {value}
+              </NumericPulse>
+            </div>
           </div>
         ))}
       </div>
@@ -101,9 +109,21 @@ export function HabitDetailPane({ habit, checkins, now, onToggleDate, onToggleAr
             const fraction = partial ? Math.min(1, count / target) : 0;
             const future = key > today;
             return (
-              <button key={key} type="button" disabled={future} onClick={() => onToggleDate(habit.id, key)} aria-pressed={done} data-checkin-state={state} aria-label={t('views.habits.checkinDate', { date: formatDate(new Date(`${key}T00:00:00`), { month: 'short', day: 'numeric' }) })}
-                className={`relative mx-auto w-8 h-8 grid place-items-center rounded-full text-xs tabular-nums transition-all ${done ? 'text-white font-medium' : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'} ${future ? 'opacity-30' : 'active:scale-[0.92]'} ${key === today && state === 'pending' ? 'ring-1 ring-[color:var(--accent)]' : ''}`}
-                style={done ? { backgroundColor: habit.color } : undefined}>
+              <motion.button
+                key={key}
+                type="button"
+                disabled={future}
+                onClick={() => onToggleDate(habit.id, key)}
+                aria-pressed={done}
+                data-checkin-state={state}
+                aria-label={t('views.habits.checkinDate', { date: formatDate(new Date(`${key}T00:00:00`), { month: 'short', day: 'numeric' }) })}
+                initial={false}
+                whileTap={future || reduced ? undefined : { scale: 0.88 }}
+                animate={!future && done && !reduced ? { scale: [0.86, 1.1, 1] } : { scale: 1 }}
+                transition={{ duration: reduced ? 0 : 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className={`relative mx-auto w-8 h-8 grid place-items-center rounded-full text-xs tabular-nums transition-colors ${done ? 'text-white font-medium' : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'} ${future ? 'opacity-30' : ''} ${key === today && state === 'pending' ? 'ring-1 ring-[color:var(--accent)]' : ''}`}
+                style={done ? { backgroundColor: habit.color } : undefined}
+              >
                 {partial && (
                   <svg viewBox="0 0 32 32" className="absolute inset-0 size-full pointer-events-none" aria-hidden="true">
                     <g transform="rotate(-90 16 16)">
@@ -113,7 +133,7 @@ export function HabitDetailPane({ habit, checkins, now, onToggleDate, onToggleAr
                   </svg>
                 )}
                 <span className="habit-day-number relative">{day}</span>
-              </button>
+              </motion.button>
             );
           })}
         </div>

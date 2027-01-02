@@ -84,9 +84,12 @@
 }
 
 .sidebar-sync-card:hover { background: var(--surface-hover); }
+.sidebar-sync-card[data-conflicts="true"] { border-color: rgba(211, 151, 87, 0.55); background: rgba(221, 163, 104, 0.1); }
 .sidebar-sync-card strong { display: block; font-size: 11px; font-weight: 600; line-height: 1.4; }
+.sidebar-sync-card[data-conflicts="true"] strong { color: #B86D24; }
 .sidebar-sync-card span { display: block; margin-top: 2px; color: var(--text-muted); font-size: 10px; line-height: 1.35; }
 .sidebar-sync-rail { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid var(--border-hairline); border-radius: 12px; color: var(--text-secondary); }
+.sidebar-sync-rail[data-conflicts="true"] { border-color: rgba(211, 151, 87, 0.55); color: #C87D2F; }
 .sidebar-sync-rail:hover { background: var(--surface-hover); color: var(--text-primary); }
 
 .task-sync-skeleton p {

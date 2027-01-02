@@ -1,5 +1,7 @@
 import { formatDate, useI18n } from '../../i18n';
 import { useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { useReducedMotion } from '../../lib/useReducedMotion';
 import { Archive, Check, ChevronDown, Plus, Sparkles } from 'lucide-react';
 import { ActionMenu } from '../../components/ActionMenu';
 import type { Habit } from '../../types';
@@ -7,26 +9,33 @@ import type { HabitCheckin } from '../../types/domain';
 import { dayKey } from '../../utils/viewData';
 import { checkinDates, checkinRowsByDate, habitDayState } from './habitStats';
 import { isScheduledOn } from './habitSchedule';
+import { HabitCheckCircle, NumericPulse } from './HabitMotion';
 
 export type HabitTab = 'active' | 'archived';
 const TAB_LABEL = { active: 'views.habits.active', archived: 'views.habits.archived' } as const satisfies Record<HabitTab, string>;
 const RING_R = 11;
 const RING_C = 2 * Math.PI * RING_R;
-const CHECK_R = 9.5;
-const CHECK_C = 2 * Math.PI * CHECK_R;
 
 interface DayRingProps { date: Date; today: boolean; scheduledCount: number; completedCount: number; }
 
 /** 4-state day indicator: none scheduled (hatched), pending (hollow ring), partial (arc ring), complete (filled + check). */
 function DayRing({ date, today, scheduledCount, completedCount }: DayRingProps) {
   const { t } = useI18n();
+  const reduced = useReducedMotion();
   const hatchId = `habit-hatch-${dayKey(date)}`;
   const state = scheduledCount === 0 ? 'none' : completedCount >= scheduledCount ? 'done' : completedCount > 0 ? 'partial' : 'pending';
   const fraction = scheduledCount ? Math.min(1, completedCount / scheduledCount) : 0;
   return (
-    <span data-ring-state={state} className="relative w-7 h-7 flex items-center justify-center" title={`${completedCount}/${scheduledCount}`}>
+    <motion.span
+      data-ring-state={state}
+      initial={false}
+      animate={state === 'done' && !reduced ? { scale: [1, 1.08, 1] } : { scale: 1 }}
+      transition={{ duration: reduced ? 0 : 0.28, ease: [0.16, 1, 0.3, 1] }}
+      className="relative w-7 h-7 flex items-center justify-center"
+      title={`${completedCount}/${scheduledCount}`}
+    >
       <svg viewBox="0 0 28 28" className="absolute inset-0 size-full" aria-hidden="true">
-        {state === 'none' && (
+        {state === 'none' ? (
           <>
             <defs>
               <pattern id={hatchId} width="3.5" height="3.5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -35,24 +44,69 @@ function DayRing({ date, today, scheduledCount, completedCount }: DayRingProps) 
             </defs>
             <circle cx="14" cy="14" r={RING_R} fill={`url(#${hatchId})`} strokeWidth="1.5" className="stroke-[#DEE0E3] dark:stroke-[#33353B]" />
           </>
+        ) : (
+          <>
+            <g transform="rotate(-90 14 14)">
+              <circle
+                cx="14"
+                cy="14"
+                r={RING_R}
+                fill="none"
+                strokeWidth={state === 'pending' ? 2 : 2.5}
+                className={state === 'pending' ? 'stroke-[#DEE0E3] dark:stroke-[#33353B]' : 'stroke-[color:var(--border-hairline)]'}
+              />
+              <motion.circle
+                data-ring-progress="true"
+                cx="14"
+                cy="14"
+                r={RING_R}
+                fill="none"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeDasharray={RING_C}
+                initial={false}
+                animate={{ strokeDashoffset: RING_C * (1 - fraction), strokeOpacity: fraction > 0 ? 1 : 0 }}
+                transition={{ duration: reduced ? 0 : 0.32, ease: [0.16, 1, 0.3, 1] }}
+                className="stroke-[color:var(--accent)]"
+              />
+            </g>
+            {state === 'done' && (
+              <motion.circle
+                cx="14"
+                cy="14"
+                r="13"
+                initial={reduced ? false : { scale: 0.78, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: reduced ? 0 : 0.22, ease: [0.16, 1, 0.3, 1] }}
+                style={{ transformOrigin: '14px 14px' }}
+                className="fill-[color:var(--accent)]"
+              />
+            )}
+          </>
         )}
-        {state === 'pending' && (
-          <circle cx="14" cy="14" r={RING_R} fill="none" strokeWidth="2" className="stroke-[#DEE0E3] dark:stroke-[#33353B]" />
-        )}
-        {state === 'partial' && (
-          <g transform="rotate(-90 14 14)">
-            <circle cx="14" cy="14" r={RING_R} fill="none" strokeWidth="2.5" className="stroke-[color:var(--border-hairline)]" />
-            <circle cx="14" cy="14" r={RING_R} fill="none" strokeWidth="2.5" strokeLinecap="round" strokeDasharray={RING_C} strokeDashoffset={RING_C * (1 - fraction)} className="stroke-[color:var(--accent)]" />
-          </g>
-        )}
-        {state === 'done' && <circle cx="14" cy="14" r="13" className="fill-[color:var(--accent)]" />}
       </svg>
       {state === 'done' ? (
-        <Check className="relative w-3.5 h-3.5 text-[color:var(--on-accent)] stroke-[3]" aria-label={t('views.common.completed')} />
+        <svg
+          viewBox="0 0 14 14"
+          className="relative w-3.5 h-3.5 text-[color:var(--on-accent)]"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-label={t('views.common.completed')}
+        >
+          <motion.path
+            d="M2.75 7.25L5.75 10.25L11.25 4.25"
+            initial={reduced ? false : { pathLength: 0 }}
+            animate={{ pathLength: 1 }}
+            transition={{ duration: reduced ? 0 : 0.22, ease: 'easeOut' }}
+          />
+        </svg>
       ) : (
         <span className={`habit-day-number relative text-10 tabular-nums ${today ? 'font-semibold text-[color:var(--accent)]' : 'text-[color:var(--text-secondary)]'}`}>{date.getDate()}</span>
       )}
-    </span>
+    </motion.span>
   );
 }
 
@@ -70,6 +124,7 @@ interface Props {
 
 export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, onSelect, onToggleDate, onAdd }: Props) {
   const { t } = useI18n();
+  const reduced = useReducedMotion();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const todayIndex = days.length - 1;
@@ -85,7 +140,7 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
           </button>
         </h1>
         <button type="button" onClick={onAdd} aria-label={t('views.habits.newHabit')} title={t('views.habits.newHabit')}
-          className="w-8 h-8 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] flex items-center justify-center hover:opacity-95 active:scale-[0.95] transition-all">
+          className="w-8 h-8 rounded-xl bg-[color:var(--accent)] text-[color:var(--on-accent)] flex items-center justify-center hover:opacity-95 motion-safe:active:scale-[0.95] transition-all">
           <Plus className="w-4 h-4" />
         </button>
         <ActionMenu
@@ -137,7 +192,7 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
               <button
                 type="button"
                 onClick={onAdd}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium hover:opacity-95 active:scale-[0.97] transition-all shadow-sm"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium hover:opacity-95 motion-safe:active:scale-[0.97] transition-all shadow-sm"
               >
                 <Plus className="w-4 h-4" />
                 <span>{t('views.habits.newHabit')}</span>
@@ -161,7 +216,11 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
               <span className="w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-semibold shrink-0" style={{ backgroundColor: habit.color }}>{habit.name.slice(0, 1)}</span>
               <span className="min-w-0 flex-1">
                 <span className="block text-14 font-semibold text-[color:var(--text-primary)] truncate">{habit.name}</span>
-                <span className="block text-11 text-[color:var(--text-muted)] tabular-nums">{t('views.habits.streakSummary', { total, streak: habit.streak })}</span>
+                <span className="block text-11 text-[color:var(--text-muted)] tabular-nums">
+                  <NumericPulse value={`${total}-${habit.streak}`} className="inline-block origin-left">
+                    {t('views.habits.streakSummary', { total, streak: habit.streak })}
+                  </NumericPulse>
+                </span>
               </span>
               {habit.note && (
                 <span className="ml-auto shrink-0 rounded-full bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] px-2 py-0.5 text-11 font-medium tabular-nums text-[color:var(--text-secondary)]">
@@ -180,21 +239,20 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
                 const partial = state === 'partial';
                 const fraction = partial ? Math.min(1, count / Math.max(1, dayTarget)) : 0;
                 return (
-                  <button key={key} type="button" aria-pressed={done} data-checkin-state={state} aria-label={t('views.habits.checkinNamedDate', { name: habit.name, date: formatDate(date, { month: 'short', day: 'numeric' }) })}
+                  <motion.button
+                    key={key}
+                    type="button"
+                    aria-pressed={done}
+                    data-checkin-state={state}
+                    aria-label={t('views.habits.checkinNamedDate', { name: habit.name, date: formatDate(date, { month: 'short', day: 'numeric' }) })}
+                    initial={false}
+                    whileTap={reduced ? undefined : 'pressed'}
+                    animate={done && !reduced ? 'checked' : 'idle'}
                     onClick={(event) => { event.stopPropagation(); onToggleDate(habit.id, key); }}
-                    className="flex items-center justify-center py-0.5 active:scale-[0.92] transition-transform">
-                    <span className={`relative w-6 h-6 rounded-full flex items-center justify-center ${state === 'pending' ? 'border border-[#DCD8CE] dark:border-[#33353B]' : ''}`} style={done ? { backgroundColor: habit.color } : undefined}>
-                      {partial && (
-                        <svg viewBox="0 0 24 24" className="absolute inset-0 size-full" aria-hidden="true">
-                          <g transform="rotate(-90 12 12)">
-                            <circle cx="12" cy="12" r={CHECK_R} fill="none" strokeWidth="2.5" className="stroke-[color:var(--border-hairline)]" />
-                            <circle cx="12" cy="12" r={CHECK_R} fill="none" strokeWidth="2.5" strokeLinecap="round" strokeDasharray={CHECK_C} strokeDashoffset={CHECK_C * (1 - fraction)} stroke={habit.color} />
-                          </g>
-                        </svg>
-                      )}
-                      {done && <Check className="w-3.5 h-3.5 text-white stroke-[2.5]" />}
-                    </span>
-                  </button>
+                    className="flex items-center justify-center py-0.5"
+                  >
+                    <HabitCheckCircle checked={done} partial={partial} fraction={fraction} color={habit.color} size="md" />
+                  </motion.button>
                 );
               })}
             </div>

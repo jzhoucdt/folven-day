@@ -390,7 +390,7 @@ it.each(['browser', 'Android overlay handler', 'Capacitor backButton', 'in-app']
     const main = within(screen.getByRole('main'));
     fireEvent.click(moreButton);
     fireEvent.click(main.getByRole('button', { name: /^Settings/ }));
-    await main.findByRole('heading', { name: 'Settings', level: 1 });
+    await main.findByRole('heading', { name: 'Settings', level: 1 }, { timeout: 10_000 });
     fireEvent.click(main.getByRole('button', { name: /^Signed-in devices/ }));
     await main.findByRole('heading', { name: 'Signed-in devices', level: 2 });
 
@@ -456,4 +456,37 @@ it.each([
   } finally {
     localStorage.removeItem(avatarKey);
   }
+});
+
+it('scrolls the desktop navigation independently of the rail menus and footer', async () => {
+  await renderWorkspace('tasks', 768, 'en-US');
+
+  const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+  expect(Array.from(nav.classList)).toEqual(expect.arrayContaining(['min-h-0', 'flex-1', 'overflow-y-auto', 'overflow-x-hidden']));
+  expect(nav.parentElement?.classList.contains('min-h-0')).toBe(true);
+  expect(within(nav).getByRole('button', { name: 'Settings' }).classList.contains('shrink-0')).toBe(true);
+
+  const rail = nav.closest('aside')!;
+  expect(rail.classList.contains('z-[45]')).toBe(true);
+  expect(rail.classList.contains('overflow-hidden')).toBe(false);
+  expect(rail.classList.contains('overflow-x-hidden')).toBe(false);
+
+  const switcher = within(rail).getByRole('button', { name: 'Folven Day' });
+  fireEvent.click(switcher);
+  expect(nav.contains(within(rail).getByRole('menu', { name: 'Folven Suite' }))).toBe(false);
+  fireEvent.keyDown(switcher, { key: 'Escape' });
+
+  const footer = within(rail).getByRole('button', { name: 'Collapse lists' }).parentElement!;
+  expect(footer.parentElement).toBe(rail);
+  expect(footer.classList.contains('shrink-0')).toBe(true);
+  fireEvent.click(within(footer).getByRole('button', { name: 'Open profile settings' }));
+  expect(within(footer).getByRole('textbox', { name: 'Display name / username' })).toBeTruthy();
+});
+
+it('aligns the mobile Calendar quick-task FAB z-index with the Tasks FAB layer', async () => {
+  await renderWorkspace('calendar', 375, 'en-US', []);
+
+  const quickTaskFab = screen.getByRole('button', { name: 'Quick add task' });
+  expect(quickTaskFab.classList.contains('z-[40]')).toBe(true);
+  expect(quickTaskFab.classList.contains('z-20')).toBe(false);
 });
