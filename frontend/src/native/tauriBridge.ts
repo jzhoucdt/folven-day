@@ -130,18 +130,32 @@ export const onDesktopWidgetUpdate = (listener: (focusStatus: string) => void): 
   listen<string>('dailyos://widget-update', ({ payload }) => listener(payload));
 export const onDesktopWidgetOpacity = (listener: (opacity: number) => void): Promise<() => void> =>
   listen<number>('dailyos://widget-opacity', ({ payload }) => listener(payload));
-export const showDesktopTaskReminder = (taskId: string, title: string, body: string): Promise<void | undefined> =>
-  invoke('show_task_reminder', { taskId, title, body });
-type ReminderAction = { taskId: string; action: 'complete' | 'snooze'; minutes?: number };
+export const showDesktopTaskReminder = (
+  taskId: string,
+  title: string,
+  body: string,
+  entityType?: 'task' | 'habit',
+  entityId?: string,
+): Promise<void | undefined> => {
+  const args: Record<string, unknown> = { taskId, title, body };
+  if (entityType && entityType !== 'task') args.entityType = entityType;
+  if (entityId && entityId !== taskId) args.entityId = entityId;
+  else if (entityType && entityType !== 'task') args.entityId = entityId ?? taskId;
+  return invoke('show_task_reminder', args);
+};
+export type ReminderAction = { taskId: string; entityType?: 'task' | 'habit'; entityId?: string; action: 'complete' | 'snooze'; minutes?: number };
+export type ReminderOpenPayload = { taskId: string; entityType?: 'task' | 'habit'; entityId?: string };
 export const onDesktopTaskReminderAction = (listener: (action: ReminderAction) => void): Promise<() => void> =>
   listen<ReminderAction>('dailyos://task-reminder-action', ({ payload }) => listener(payload));
-export const onDesktopTaskReminderOpen = (listener: (taskId: string) => void): Promise<() => void> =>
-  listen<{ taskId: string }>('dailyos://task-reminder-open', ({ payload }) => listener(payload.taskId));
+export const onDesktopTaskReminderOpen = (listener: (taskId: string, meta?: ReminderOpenPayload) => void): Promise<() => void> =>
+  listen<ReminderOpenPayload>('dailyos://task-reminder-open', ({ payload }) => listener(payload.taskId, payload));
 
 /** Payload shared between the main window and the self-drawn desktop reminder card window. */
 export interface ReminderCardPayload {
   id: string;
   taskId: string;
+  entityType?: 'task' | 'habit';
+  entityId?: string;
   title: string;
   body: string;
   dueAt: string | null;
@@ -183,9 +197,13 @@ export const reminderCardAction = (
   taskId: string,
   action: ReminderCardAction,
   minutes?: number,
+  entityType?: 'task' | 'habit',
+  entityId?: string,
 ): Promise<void | undefined> => {
   const args: Record<string, unknown> = { cardId, taskId, action };
   if (minutes !== undefined) args.minutes = minutes;
+  if (entityType) args.entityType = entityType;
+  if (entityId) args.entityId = entityId;
   return invoke<void>('reminder_card_action', args);
 };
 

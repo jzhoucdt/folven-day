@@ -112,6 +112,30 @@ describe('HabitListPane heading hierarchy', () => {
   });
 });
 
+it('displays reminder times compactly on habit cards only when set', () => {
+  render(
+    <HabitListPane
+      habits={[
+        makeHabit({ id: 'h1', name: 'Plan the day', reminderTime: '09:00:00' }),
+        makeHabit({ id: 'h2', name: 'Refill water bottle', reminderTime: null }),
+      ]}
+      days={DAYS}
+      checkins={[]}
+      selectedId="h1"
+      tab="active"
+      onTab={vi.fn()}
+      onSelect={vi.fn()}
+      onToggleDate={vi.fn()}
+      onAdd={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByText('09:00')).toBeTruthy();
+  const secondCard = screen.getByText('Refill water bottle').closest('button')!;
+  expect(secondCard.textContent).not.toContain('09:00');
+  expect(secondCard.querySelector('svg')).toBeNull();
+});
+
 describe('HabitListPane multi-daily partial progress', () => {
   const days = [new Date('2026-12-21T00:00:00')];
   const baseCheckin: HabitCheckin = {

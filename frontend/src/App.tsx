@@ -1,7 +1,7 @@
 import { t, useI18n, type MessageKey } from './i18n';
 import { liveQuery } from 'dexie';
 import { ArrowDown, ArrowUp, Ban, BarChart3, Calendar, CalendarDays, Camera, Check, CheckCircle2, Cloud, CloudOff, Filter, Inbox, Moon, MoreHorizontal, Pencil, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, Settings2, Sparkles, Sun, SunMedium, Timer, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type FormEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { ActionMenu } from './components/ActionMenu';
 import { AddTagDialog } from './components/AddTagDialog';
@@ -46,7 +46,7 @@ import { AnnouncementBanner } from './components/AnnouncementBanner';
 import { CloudSyncRestrictedBanner } from './components/CloudSyncRestrictedBanner';
 import type { CloudSyncRestriction } from './lib/serverActionError';
 import { useActiveAnnouncements } from './lib/useActiveAnnouncements';
-import { ReminderLayer } from './components/ReminderLayer';
+import { getReminderCards, subscribeReminderCards } from './native/reminderBus';
 import { LiveAnnouncer, announce } from './components/LiveAnnouncer';
 import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useFlipList } from './lib/useFlipList';
@@ -68,6 +68,20 @@ const TaskDetailDrawer = createLazyView(() => import('./components/TaskDetailDra
 const MobileNavDrawer = createLazyView(() => import('./components/MobileNavDrawer').then((m) => ({ default: m.MobileNavDrawer })));
 const MobileNavContent = createLazyView(() => import('./components/MobileNavDrawer').then((m) => ({ default: m.MobileNavContent })));
 const DesktopUpdatePill = createLazyView(() => import('./components/DesktopUpdatePill').then((m) => ({ default: m.DesktopUpdatePill })));
+const ReminderLayer = createLazyView(() => import('./components/ReminderLayer').then((m) => ({ default: m.ReminderLayer })));
+
+const hasReminderCards = () => getReminderCards().length > 0;
+
+function WorkspaceReminders(props: ComponentProps<typeof ReminderLayer>) {
+  const hasCards = useSyncExternalStore(subscribeReminderCards, hasReminderCards, hasReminderCards);
+  const [requested, setRequested] = useState(hasCards);
+  if (hasCards && !requested) setRequested(true);
+
+  // Leave the layer mounted once opened so exit animations run when the queue empties.
+  return requested && <LazyViewBoundary silent>
+    <ReminderLayer {...props} />
+  </LazyViewBoundary>;
+}
 
 const railItems: { id: NavTab; labelKey: MessageKey; icon: ComponentType<{ className?: string }> }[] = [
   { id: 'tasks', labelKey: 'app.nav.tasks', icon: CheckCircle2 },
@@ -197,6 +211,8 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   const [mobileDrawerRequested, setMobileDrawerRequested] = useState(false);
   if (mobileDrawerOpen && !mobileDrawerRequested) setMobileDrawerRequested(true);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [requestedHabitId, setRequestedHabitId] = useState<string | null>(null);
+  const clearRequestedHabit = useCallback(() => setRequestedHabitId(null), []);
   const [taskDetailRequested, setTaskDetailRequested] = useState(false);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const [quickAdd, setQuickAdd] = useState<{ request: number; schedule?: DateTimeRangeValue }>({ request: 0 });
@@ -294,10 +310,15 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
-    const unlisten = onDesktopTaskReminderOpen((taskId) => {
+    const unlisten = onDesktopTaskReminderOpen((taskId, meta) => {
       if (!active) return;
+      if (meta?.entityType === 'habit') {
+        window.location.hash = '/habits';
+        setRequestedHabitId(meta.entityId ?? taskId);
+        return;
+      }
       window.location.hash = '/tasks';
-      setSelectedTaskId(taskId);
+      setSelectedTaskId(meta?.entityId ?? taskId);
     }).catch((error: unknown) => console.error('DailyOS reminder navigation listener failed', error));
     return () => {
       active = false;
@@ -698,6 +719,7 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       </LazyViewBoundary>}
       {activeTab === 'habits' && <LazyViewBoundary resetKey={activeTab} onRetry={HabitsView.reset}>
         <HabitsView habits={data.allHabits} days={data.habitDays} checkins={data.checkins} now={now}
+          requestedHabitId={requestedHabitId} onConsumeRequestedHabit={clearRequestedHabit}
           onToggleDate={(id, date) => { void data.toggleHabitDate(id, date).catch(report); }}
           onSaveHabit={async (input) => { await data.saveHabit(input); }}
           onSetArchived={(id, archived) => { void data.setHabitArchived(id, archived).catch(report); }}
@@ -1354,9 +1376,12 @@ function Workspace({ inDemoShell }: { inDemoShell: boolean }) {
       </div>}
       <VersionHintBanner syncMode={syncMode} desktopUpdaterHandled={desktopUpdateHandled} bottomClass={isMobile ? 'bottom-20' : 'bottom-5'} />
       <AnimatePresence>{focus.active && (activeTab !== 'focus' || mobileMoreOpen) && <FloatingFocusPill key={focus.active.id} session={focus.active} onReturn={() => setActiveTab('focus')} />}</AnimatePresence>
-      {!isTauri() && <ReminderLayer onFocus={(taskId) => {
+      {!isTauri() && <WorkspaceReminders onFocus={(taskId) => {
         startFocus(taskId);
         if (!focus.active) focus.start('pomodoro', preferences.defaultPomodoroMin, taskId);
+      }} onOpenHabit={(habitId) => {
+        setActiveTab('habits');
+        setRequestedHabitId(habitId);
       }} />}
     </div>
   );

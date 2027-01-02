@@ -67,8 +67,11 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
   const menu = menuCardKey === card.key;
   const snoozeTriggerRef = useRef<HTMLButtonElement>(null);
   const timing = card.timing ?? { startAt: new Date(card.at).toISOString(), endAt: null, isAllDay: false, timezone: null };
-  const openLabel = t(inline ? 'views.reminder.openTask' : 'views.reminder.enterFocus');
-  const reminderLabel = t('views.reminder.taskTitle', { title: card.title });
+  const isHabit = card.entityType === 'habit';
+  const openLabel = t(isHabit ? 'views.reminder.openHabit' : inline ? 'views.reminder.openTask' : 'views.reminder.enterFocus');
+  const reminderLabel = t(isHabit ? 'views.reminder.habitTitle' : 'views.reminder.taskTitle', { title: card.title });
+  const repeatLabel = t(isHabit ? 'views.reminder.repeatHabit' : 'views.reminder.repeatTask');
+  const completeLabel = t(isHabit ? 'views.reminder.checkIn' : 'views.common.done');
   const announcedKey = useRef<string | null>(null);
   const titleClassName = 'text-16 font-semibold leading-snug text-[color:var(--text-primary)] break-words';
   const bodyClassName = 'text-13 text-slate-500 dark:text-slate-400 line-clamp-2 mt-1 whitespace-pre-line';
@@ -99,7 +102,7 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
       <div className="flex min-w-0 items-center gap-2 text-12 font-medium text-[color:var(--accent)]">
         <span className="grid size-5 shrink-0 place-items-center rounded-md bg-[color:var(--accent)] text-[color:var(--on-accent)]"><Clock3 size={12 * UI_SCALE} aria-hidden="true" /></span>
         <span className="truncate tabular-nums">{formatReminderTime(timing)}</span>
-        {info.repeats && <Repeat2 size={13 * UI_SCALE} className="shrink-0 text-slate-400" aria-label={t('views.reminder.repeatTask')} />}
+        {info.repeats && <Repeat2 size={13 * UI_SCALE} className="shrink-0 text-slate-400" aria-label={repeatLabel} />}
         {info.list && <span className="truncate text-11 font-normal text-slate-400">{info.list}</span>}
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
@@ -123,7 +126,7 @@ export function ReminderToastCard({ card, info, queued, inline = false, onFocus,
     {queued > 0 && <p className="mt-1.5 text-11 text-slate-400">{t(queued === 1 ? 'views.reminder.oneQueued' : 'views.reminder.queued', { count: queued })}</p>}
     <div data-reminder-snooze className="relative mt-3.5 grid grid-cols-2 gap-2">
       <button type="button" onClick={onComplete}
-        className="inline-flex h-9 items-center justify-center gap-1 rounded-full bg-[color:var(--accent)] hover:bg-[color:var(--accent-hover)] text-13 font-medium text-[color:var(--on-accent)] active:scale-[0.97] transition-all"><Check size={14 * UI_SCALE} aria-hidden="true" />{t('views.common.done')}</button>
+        className="inline-flex h-9 items-center justify-center gap-1 rounded-full bg-[color:var(--accent)] hover:bg-[color:var(--accent-hover)] text-13 font-medium text-[color:var(--on-accent)] active:scale-[0.97] transition-all"><Check size={14 * UI_SCALE} aria-hidden="true" />{completeLabel}</button>
       <button ref={snoozeTriggerRef} type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenuCardKey((openKey) => (openKey === card.key ? null : card.key))}
         className="inline-flex h-9 items-center justify-center rounded-full border border-slate-200 dark:border-slate-700/70 text-13 font-medium text-slate-700 dark:text-[color:var(--text-primary)] hover:bg-slate-50 dark:hover:bg-white/5 active:scale-[0.97] transition-all">{t('views.reminder.snooze')}</button>
       <ActionMenu

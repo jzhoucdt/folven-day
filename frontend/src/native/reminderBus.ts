@@ -1,12 +1,31 @@
 import type { ReminderTiming } from './reminderTiming';
 
+export type ReminderEntityType = 'task' | 'habit';
+
 /** In-app reminder cards: the foreground scheduler pushes here, App renders the floating card. */
-export interface ReminderCard { key: string; taskId: string; title: string; body: string; at: number; persistent: boolean; timing?: ReminderTiming }
+export interface ReminderCard {
+  key: string;
+  taskId: string;
+  entityType?: ReminderEntityType;
+  entityId?: string;
+  title: string;
+  body: string;
+  at: number;
+  persistent: boolean;
+  timing?: ReminderTiming;
+}
 
 let cards: ReminderCard[] = [];
 const listeners = new Set<() => void>();
-const snoozeTimers = new Map<string, { taskId: string; timer: ReturnType<typeof setTimeout> }>();
+const snoozeTimers = new Map<string, { entityType: ReminderEntityType; entityId: string; timer: ReturnType<typeof setTimeout> }>();
 const emit = () => listeners.forEach((listener) => listener());
+
+function cardEntity(card: Pick<ReminderCard, 'taskId' | 'entityType' | 'entityId'>): { entityType: ReminderEntityType; entityId: string } {
+  return {
+    entityType: card.entityType ?? 'task',
+    entityId: card.entityId ?? card.taskId,
+  };
+}
 
 export const subscribeReminderCards = (listener: () => void): (() => void) => {
   listeners.add(listener);
@@ -34,19 +53,28 @@ export function snoozeReminderCard(card: ReminderCard, minutes: number): void {
     snoozeTimers.delete(card.key);
     pushReminderCard(card);
   }, minutes * 60_000);
-  snoozeTimers.set(card.key, { taskId: card.taskId, timer });
+  const { entityType, entityId } = cardEntity(card);
+  snoozeTimers.set(card.key, { entityType, entityId, timer });
+}
+
+/** Drops visible and snoozed cards of an entity (task or habit). */
+export function clearReminderCardsForEntity(entityType: ReminderEntityType, entityId: string): void {
+  for (const [key, snooze] of snoozeTimers) {
+    if (snooze.entityType !== entityType || snooze.entityId !== entityId) continue;
+    clearTimeout(snooze.timer);
+    snoozeTimers.delete(key);
+  }
+  for (const card of cards.filter((item) => {
+    const target = cardEntity(item);
+    return target.entityType === entityType && target.entityId === entityId;
+  })) {
+    dismissReminderCard(card.key);
+  }
 }
 
 /** Drops visible and snoozed cards of a task. */
 export function clearReminderCardsForTask(taskId: string): void {
-  for (const [key, snooze] of snoozeTimers) {
-    if (snooze.taskId !== taskId) continue;
-    clearTimeout(snooze.timer);
-    snoozeTimers.delete(key);
-  }
-  for (const card of cards.filter((item) => item.taskId === taskId)) {
-    dismissReminderCard(card.key);
-  }
+  clearReminderCardsForEntity('task', taskId);
 }
 
 export const canShowReminderCard = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'visible';
