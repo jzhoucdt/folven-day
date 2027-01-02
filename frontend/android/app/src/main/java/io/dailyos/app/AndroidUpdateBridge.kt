@@ -14,6 +14,12 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
+internal sealed class ApkUpdateStrategy {
+    data class FileProviderInstall(val updatesDirectory: File) : ApkUpdateStrategy()
+    data class FileUriInstall(val updatesDirectory: File) : ApkUpdateStrategy()
+    data object BrowserFallback : ApkUpdateStrategy()
+}
+
 @CapacitorPlugin(name = "ApkUpdater")
 class AndroidUpdateBridge : Plugin() {
     @PluginMethod
@@ -44,43 +50,97 @@ class AndroidUpdateBridge : Plugin() {
                     val apkUrl = value.optString("apk_url", value.optString("download_url"))
                     val expected = value.optString("sha256").lowercase()
                     if (apkUrl.isBlank() || expected.length != 64) throw IllegalStateException("Release metadata must include apk_url and SHA-256")
-                    val download = Request.Builder().url(if (apkUrl.startsWith("http")) apkUrl else "$base/${apkUrl.trimStart('/')}").build()
-                    OkHttpClient().newCall(download).execute().use { apk ->
-                        if (!apk.isSuccessful) throw IllegalStateException("APK download failed (${apk.code})")
-                        val directory = File(context.cacheDir, "updates").apply { mkdirs() }
-                        val file = File(directory, "dailyos-update.apk")
-                        val temporary = File(directory, "dailyos-update.apk.tmp")
-                        try {
-                            temporary.delete()
-                            apk.body?.byteStream()?.use { input -> temporary.outputStream().use { output -> input.copyTo(output) } } ?: throw IllegalStateException("Empty APK response")
-                            val hasher = MessageDigest.getInstance("SHA-256")
-                            temporary.inputStream().use { input ->
-                                val buffer = ByteArray(8192)
-                                while (true) {
-                                    val count = input.read(buffer)
-                                    if (count < 0) break
-                                    hasher.update(buffer, 0, count)
-                                }
+                    val downloadUrl = if (apkUrl.startsWith("http")) apkUrl else "$base/${apkUrl.trimStart('/')}"
+                    val strategy = resolveUpdateStrategy(
+                        sdkInt = Build.VERSION.SDK_INT,
+                        internalCacheDir = context.cacheDir,
+                        externalCacheDir = context.externalCacheDir,
+                    )
+                    when (strategy) {
+                        is ApkUpdateStrategy.BrowserFallback -> {
+                            launchBrowserDownload(downloadUrl)
+                        }
+                        is ApkUpdateStrategy.FileUriInstall -> {
+                            if (!ensureWritableUpdatesDirectory(strategy.updatesDirectory)) {
+                                launchBrowserDownload(downloadUrl)
+                            } else {
+                                downloadVerifyAndInstallApk(
+                                    downloadUrl = downloadUrl,
+                                    expectedSha256 = expected,
+                                    directory = strategy.updatesDirectory,
+                                    useFileProvider = false,
+                                )
                             }
-                            val digest = hasher.digest().joinToString("") { "%02x".format(it) }
-                            if (digest != expected) throw SecurityException("APK SHA-256 verification failed")
-                            if (!hasMatchingSigningCertificate(temporary)) {
-                                throw SecurityException("APK signing certificate does not match the installed app")
-                            }
-                            if (file.exists() && !file.delete()) throw IllegalStateException("Could not replace previous APK update")
-                            if (!temporary.renameTo(file)) throw IllegalStateException("Could not finalize APK download")
-                            val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                            val install = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            context.startActivity(install)
-                        } finally {
-                            temporary.delete()
+                        }
+                        is ApkUpdateStrategy.FileProviderInstall -> {
+                            strategy.updatesDirectory.mkdirs()
+                            downloadVerifyAndInstallApk(
+                                downloadUrl = downloadUrl,
+                                expectedSha256 = expected,
+                                directory = strategy.updatesDirectory,
+                                useFileProvider = true,
+                            )
                         }
                     }
                     call.resolve(JSObject().put("available", true).put("version", version))
                 }
             } catch (error: Exception) { call.reject(error.message ?: "APK update failed", error) }
         }.start()
+    }
+
+    private fun downloadVerifyAndInstallApk(
+        downloadUrl: String,
+        expectedSha256: String,
+        directory: File,
+        useFileProvider: Boolean,
+    ) {
+        val download = Request.Builder().url(downloadUrl).build()
+        OkHttpClient().newCall(download).execute().use { apk ->
+            if (!apk.isSuccessful) throw IllegalStateException("APK download failed (${apk.code})")
+            val file = File(directory, APK_FILE_NAME)
+            val temporary = File(directory, APK_TEMP_FILE_NAME)
+            try {
+                temporary.delete()
+                apk.body?.byteStream()?.use { input -> temporary.outputStream().use { output -> input.copyTo(output) } }
+                    ?: throw IllegalStateException("Empty APK response")
+                val hasher = MessageDigest.getInstance("SHA-256")
+                temporary.inputStream().use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        hasher.update(buffer, 0, count)
+                    }
+                }
+                val digest = hasher.digest().joinToString("") { "%02x".format(it) }
+                if (digest != expectedSha256) throw SecurityException("APK SHA-256 verification failed")
+                if (!hasMatchingSigningCertificate(temporary)) {
+                    throw SecurityException("APK signing certificate does not match the installed app")
+                }
+                if (file.exists() && !file.delete()) throw IllegalStateException("Could not replace previous APK update")
+                if (!temporary.renameTo(file)) throw IllegalStateException("Could not finalize APK download")
+                val install = if (useFileProvider) {
+                    val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, APK_MIME_TYPE)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } else {
+                    val uri: Uri = Uri.fromFile(file)
+                    Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, APK_MIME_TYPE)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(install)
+            } finally {
+                temporary.delete()
+            }
+        }
+    }
+
+    private fun launchBrowserDownload(downloadUrl: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
     }
 
     @Suppress("DEPRECATION")
@@ -109,4 +169,31 @@ class AndroidUpdateBridge : Plugin() {
         return installedCerts.isNotEmpty() && downloadedCerts.isNotEmpty() && installedCerts == downloadedCerts
     }
 
+    internal companion object {
+        private const val UPDATES_DIR_NAME = "updates"
+        private const val APK_FILE_NAME = "dailyos-update.apk"
+        private const val APK_TEMP_FILE_NAME = "dailyos-update.apk.tmp"
+        private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+
+        internal fun resolveUpdateStrategy(
+            sdkInt: Int,
+            internalCacheDir: File,
+            externalCacheDir: File?,
+        ): ApkUpdateStrategy {
+            if (sdkInt >= Build.VERSION_CODES.N) {
+                return ApkUpdateStrategy.FileProviderInstall(File(internalCacheDir, UPDATES_DIR_NAME))
+            }
+            if (externalCacheDir != null) {
+                return ApkUpdateStrategy.FileUriInstall(File(externalCacheDir, UPDATES_DIR_NAME))
+            }
+            return ApkUpdateStrategy.BrowserFallback
+        }
+
+        internal fun ensureWritableUpdatesDirectory(directory: File): Boolean {
+            if (!directory.exists() && !directory.mkdirs() && !directory.exists()) {
+                return false
+            }
+            return directory.isDirectory && directory.canWrite()
+        }
+    }
 }

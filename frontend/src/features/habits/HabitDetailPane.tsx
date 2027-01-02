@@ -1,11 +1,14 @@
 import { formatDate, useI18n } from '../../i18n';
 import { useState } from 'react';
+import { motion } from 'motion/react';
+import { useReducedMotion } from '../../lib/useReducedMotion';
 import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Pencil, Trash2, X } from 'lucide-react';
 import type { Habit } from '../../types';
 import type { HabitCheckin } from '../../types/domain';
 import { dayKey } from '../../utils/viewData';
 import { formatHabitDays, weekdayLabels } from './habitSchedule';
 import { checkinDates, monthStats } from './habitStats';
+import { NumericPulse } from './HabitMotion';
 
 interface Props {
   habit: Habit;
@@ -19,10 +22,11 @@ interface Props {
 }
 
 const card = 'rounded-2xl bg-[color:var(--surface)] border border-[color:var(--border-hairline)]';
-const action = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] active:scale-[0.97] transition-all';
+const action = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] motion-safe:active:scale-[0.97] transition-all';
 
 export function HabitDetailPane({ habit, checkins, now, onToggleDate, onToggleArchive, onEdit, onDelete, onClose }: Props) {
   const { t } = useI18n();
+  const reduced = useReducedMotion();
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
   const [confirming, setConfirming] = useState(false);
   const dates = checkinDates(checkins, habit.id);
@@ -68,7 +72,11 @@ export function HabitDetailPane({ habit, checkins, now, onToggleDate, onToggleAr
         {statCards.map(([label, value]) => (
           <div key={label} className={`${card} p-3.5`}>
             <div className="text-xs text-[color:var(--text-secondary)]">{label}</div>
-            <div className="text-xl font-semibold tabular-nums mt-1" style={{ color: habit.color }}>{value}</div>
+            <div className="mt-1">
+              <NumericPulse value={value} className="inline-block origin-left text-xl font-semibold tabular-nums" style={{ color: habit.color }}>
+                {value}
+              </NumericPulse>
+            </div>
           </div>
         ))}
       </div>
@@ -86,11 +94,22 @@ export function HabitDetailPane({ habit, checkins, now, onToggleDate, onToggleAr
             const done = dates.has(key);
             const future = key > today;
             return (
-              <button key={key} type="button" disabled={future} onClick={() => onToggleDate(habit.id, key)} aria-pressed={done} aria-label={t('views.habits.checkinDate', { date: formatDate(new Date(`${key}T00:00:00`), { month: 'short', day: 'numeric' }) })}
-                className={`mx-auto w-8 h-8 grid place-items-center rounded-full text-xs tabular-nums transition-all ${done ? 'text-white font-medium' : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'} ${future ? 'opacity-30' : 'active:scale-[0.92]'} ${key === today && !done ? 'ring-1 ring-[color:var(--accent)]' : ''}`}
-                style={done ? { backgroundColor: habit.color } : undefined}>
+              <motion.button
+                key={key}
+                type="button"
+                disabled={future}
+                onClick={() => onToggleDate(habit.id, key)}
+                aria-pressed={done}
+                aria-label={t('views.habits.checkinDate', { date: formatDate(new Date(`${key}T00:00:00`), { month: 'short', day: 'numeric' }) })}
+                initial={false}
+                whileTap={future || reduced ? undefined : { scale: 0.88 }}
+                animate={!future && done && !reduced ? { scale: [0.86, 1.1, 1] } : { scale: 1 }}
+                transition={{ duration: reduced ? 0 : 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className={`mx-auto w-8 h-8 grid place-items-center rounded-full text-xs tabular-nums transition-colors ${done ? 'text-white font-medium' : 'text-[color:var(--text-primary)] hover:bg-[color:var(--surface-hover)]'} ${future ? 'opacity-30' : ''} ${key === today && !done ? 'ring-1 ring-[color:var(--accent)]' : ''}`}
+                style={done ? { backgroundColor: habit.color } : undefined}
+              >
                 <span className="habit-day-number">{day}</span>
-              </button>
+              </motion.button>
             );
           })}
         </div>

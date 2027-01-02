@@ -49,13 +49,13 @@ export function FocusBreakView({ startedAt, plannedMinutes, paused, pausedAt, to
 
         <div className="flex items-center gap-3">
           <button type="button" onClick={onTogglePause}
-            className="h-11 px-6 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium shadow-sm hover:opacity-95 active:scale-[0.97] transition-all flex items-center gap-2">
+            className="h-11 px-6 rounded-full bg-[color:var(--accent)] text-[color:var(--on-accent)] text-sm font-medium shadow-sm hover:opacity-95 motion-safe:active:scale-[0.97] transition-all flex items-center gap-2">
             {paused ? <Play className="w-4 h-4 fill-current" /> : <Pause className="w-4 h-4" />}
             <span>{paused ? t('views.focus.continue') : t('views.focus.pause')}</span>
           </button>
 
           <button type="button" onClick={onSkip}
-            className="h-11 px-5 rounded-full border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] text-sm active:scale-[0.97] transition-all flex items-center gap-1.5">
+            className="h-11 px-5 rounded-full border border-[color:var(--border-hairline)] bg-[color:var(--surface-inset)] text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-hover)] text-sm motion-safe:active:scale-[0.97] transition-all flex items-center gap-1.5">
             <X className="w-4 h-4" />{t('views.focus.skipBreak')}
           </button>
         </div>

@@ -1,6 +1,8 @@
 import Dexie from 'dexie';
 import { v5 as uuid5 } from 'uuid';
+import { t } from '../i18n';
 import { ApiError, apiClient, isExplicitRevocation, type ApiClient } from '../lib/apiClient';
+import { clampUserError, formatNetworkOrUserError, formatUserError } from '../lib/formatUserError';
 import { NetworkGuardError } from '../lib/networkGuard';
 import { createHttpSyncRestriction, createWsSyncRestriction, isCloudRestrictionHttpStatus, type CloudSyncRestriction } from '../lib/serverActionError';
 import { clearNativeSession, enqueueNativeOutboxFlush, isAndroidCapacitor } from '../native/androidBridge';
@@ -11,21 +13,62 @@ import { getDb, type DailyOSDB, type OutboxEntry } from './db';
 import { LOCAL_USER_ID } from './localWorkspace';
 import { createLocalSafetyBackup } from './safetyBackup';
 import { decodeEntity, encodeEntity, wireEntityTypes, withTaskWireDefaults } from './syncWire';
-import { WebSocketClient, type SyncSocketEvent } from './webSocketClient';
+import { WebSocketClient, type SyncSocketEvent, type WebSocketConnectionState } from './webSocketClient';
 import { isDemoMode } from '../demo/demoMode';
 
-export { WebSocketClient, type SyncSocketEvent } from './webSocketClient';
+export { WebSocketClient, type SyncSocketEvent, type WebSocketConnectionState } from './webSocketClient';
+
+export type SocketHealthState = WebSocketConnectionState;
+
+export interface SyncHealth {
+  socketConnected: boolean;
+  socketState: SocketHealthState;
+  syncing: boolean;
+  lastSyncedAt: string | null;
+  retryAt: number | null;
+  retryCount: number;
+  lastError: string | null;
+  lastErrorAt: string | null;
+}
+
+const INITIAL_SYNC_HEALTH: SyncHealth = {
+  socketConnected: false,
+  socketState: 'disconnected',
+  syncing: false,
+  lastSyncedAt: null,
+  retryAt: null,
+  retryCount: 0,
+  lastError: null,
+  lastErrorAt: null,
+};
 
 type MutationInput<T extends SyncEntityType> = {
   clientMutationId?: string;
   entityType: T;
   entityId: string;
   baseVersion?: number | null;
-} & ({ op: 'upsert'; payload: Partial<SyncEntities[T]> } | { op: 'delete'; payload?: null });
+} & ({ op: 'upsert'; payload: Partial<SyncEntities[T]> & { restore?: true } } | { op: 'delete'; payload?: null });
+
+export interface SyncConflictTarget {
+  entityType: SyncEntityType;
+  entityId: string;
+}
+
+export type SyncConflictBulkAction = 'remote' | 'local' | 'dismiss';
 
 interface PushResult {
   clientMutationId: string;
-  status: 'applied' | 'duplicate' | 'conflict' | 'rejected' | 'retry';
+  status:
+    | 'applied'
+    | 'duplicate'
+    | 'conflict'
+    | 'rejected'
+    | 'retry'
+    | 'invalid_entity'
+    | 'invalid_op'
+    | 'not_found'
+    | 'mutation_id_conflict'
+    | 'invalid_payload';
   version?: number;
   change?: SyncChange;
   entity?: Record<string, unknown>;
@@ -89,22 +132,60 @@ function isResyncRequired(error: unknown): boolean {
     (typeof body?.detail === 'object' && body.detail?.code === 'resync_required');
 }
 
+function isAbortError(error: unknown): boolean {
+  return error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError';
+}
+
+function isRestrictionError(error: unknown): error is ApiError {
+  return error instanceof ApiError && isCloudRestrictionHttpStatus(error.status) &&
+    !isExplicitRevocation(error.status, error.body);
+}
+
+function formatSyncError(error: unknown): string {
+  const networkMessage = formatNetworkOrUserError(error);
+  if (networkMessage) return networkMessage;
+  if (error instanceof ApiError) {
+    return formatUserError(error.status, error.body);
+  }
+  if (error && typeof error === 'object' && 'body' in error) {
+    const { status, body } = error as { status?: unknown; body: unknown };
+    return formatUserError(typeof status === 'number' ? status : undefined, body);
+  }
+  return clampUserError(error instanceof Error && error.message ? error.message : t('error.network'));
+}
+
 function isRetryable(error: unknown): boolean {
   if (error instanceof NetworkGuardError) return error.retryable;
-  if (error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError') return false;
+  if (isAbortError(error)) return false;
   return !(error instanceof ApiError) || error.status >= 500 || [408, 425, 429].includes(error.status);
 }
 
-function toWireMutation({ clientMutationId, entityType, entityId, op, baseVersion, payload, createdAt, recurrenceHandled }: OutboxEntry) {
+function toWireMutation({ clientMutationId, entityType, entityId, op, baseVersion, payload, createdAt, recurrenceHandled, restore }: OutboxEntry) {
+  const wirePayload = payload
+    ? encodeEntity({
+      ...payload,
+      ...(recurrenceHandled ? { recurrenceHandled } : {}),
+      ...(restore ? { restore } : {}),
+    })
+    : op === 'delete' ? {} : null;
   return {
     client_mutation_id: clientMutationId,
     entity_type: wireEntityTypes[entityType] ?? entityType,
     entity_id: entityId,
     op,
     base_version: baseVersion,
-    payload: payload ? encodeEntity(recurrenceHandled ? { ...payload, recurrenceHandled } : payload) : op === 'delete' ? {} : null,
+    payload: wirePayload,
     created_at: createdAt,
   };
+}
+
+export function canKeepLocalConflict(entry: Pick<OutboxEntry, 'status' | 'conflictReason' | 'op'>, finalOp: OutboxEntry['op'] = entry.op): boolean {
+  if (entry.status !== 'conflict') return false;
+  if (entry.conflictReason === 'focus_already_active' || entry.conflictReason === 'habit_already_checked_in') {
+    return false;
+  }
+  if (entry.conflictReason === 'deleted' && finalOp === 'delete') return false;
+  return true;
 }
 
 let nativeWork: Promise<void> = Promise.resolve();
@@ -125,6 +206,9 @@ export class SyncEngine {
   private readonly eventListeners = new Set<(event: SyncSocketEvent) => void>();
   private readonly connectionListeners = new Set<(connected: boolean) => void>();
   private readonly initialSyncListeners = new Set<() => void>();
+  private readonly healthListeners = new Set<() => void>();
+  private syncHealth: SyncHealth = INITIAL_SYNC_HEALTH;
+  private activeFlights = 0;
   private initialSyncComplete = false;
   private socketConnected = false;
   private work: Promise<unknown> = Promise.resolve();
@@ -151,6 +235,7 @@ export class SyncEngine {
     this.socket = new WebSocketClient({
       api: this.api, onEvent: this.handleEvent,
       onConnectionChange: this.handleConnectionChange,
+      onStateChange: this.handleSocketStateChange,
       onRevoked: () => {
         this.onSessionRevoked?.();
       },
@@ -210,6 +295,7 @@ export class SyncEngine {
     globalThis.removeEventListener?.('focus', this.syncNow);
     globalThis.document?.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.socket.stop();
+    this.updateSyncHealth(INITIAL_SYNC_HEALTH);
   }
 
   syncNativeOutbox(): Promise<void> {
@@ -256,6 +342,55 @@ export class SyncEngine {
     return () => this.connectionListeners.delete(listener);
   }
 
+  getSyncHealth = (): SyncHealth => this.syncHealth;
+
+  subscribeSyncHealth = (listener: () => void): (() => void) => {
+    this.healthListeners.add(listener);
+    return () => this.healthListeners.delete(listener);
+  };
+
+  private updateSyncHealth(patch: Partial<SyncHealth>): void {
+    let changed = false;
+    for (const key of Object.keys(patch) as (keyof SyncHealth)[]) {
+      if (!Object.is(this.syncHealth[key], patch[key])) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
+    this.syncHealth = { ...this.syncHealth, ...patch };
+    for (const listener of this.healthListeners) listener();
+  }
+
+  private beginFlight(): void {
+    this.activeFlights += 1;
+    if (this.activeFlights === 1) this.updateSyncHealth({ syncing: true });
+  }
+
+  private endFlight(): void {
+    this.activeFlights = Math.max(0, this.activeFlights - 1);
+    if (this.activeFlights === 0) this.updateSyncHealth({ syncing: false });
+  }
+
+  private recordSyncSuccess(): void {
+    this.retryCount = 0;
+    this.updateSyncHealth({
+      lastSyncedAt: new Date().toISOString(),
+      retryAt: null,
+      retryCount: 0,
+      lastError: null,
+      lastErrorAt: null,
+    });
+  }
+
+  private recordManualSyncError(error: unknown): void {
+    if (isAbortError(error) || isRestrictionError(error)) return;
+    this.updateSyncHealth({
+      lastError: formatSyncError(error),
+      lastErrorAt: new Date().toISOString(),
+    });
+  }
+
   getRestriction = (): CloudSyncRestriction | null => this.restriction;
 
   subscribeRestriction = (listener: (restriction: CloudSyncRestriction | null) => void): (() => void) => {
@@ -294,6 +429,12 @@ export class SyncEngine {
     this.runAgain = false;
     this.retryCount = 0;
     this.socket.stop();
+    this.updateSyncHealth({
+      retryAt: null,
+      retryCount: 0,
+      lastError: null,
+      lastErrorAt: null,
+    });
     this.onRestriction?.(restriction);
     for (const listener of this.restrictionListeners) listener(restriction);
   }
@@ -352,8 +493,9 @@ export class SyncEngine {
 
       let recurrenceHandled: true | undefined;
       if (input.op === 'upsert') {
+        const { restore: _restore, ...rowFields } = (payload ?? {}) as Record<string, unknown>;
         const row = {
-          ...existing, ...payload, ...(localOnly ? { userId: LOCAL_USER_ID } : {}), id: input.entityId,
+          ...existing, ...rowFields, ...(localOnly ? { userId: LOCAL_USER_ID } : {}), id: input.entityId,
           version: localOnly ? 0 : existing?.version ?? 0, deletedAt: null,
           createdAt: existing?.createdAt ?? input.payload.createdAt ?? createdAt,
           updatedAt: createdAt,
@@ -412,16 +554,11 @@ export class SyncEngine {
   }
 
   pushOutbox(): Promise<void> {
-    this.pushFlight ??= this.exclusive((signal) => this.flush(signal)).finally(() => { this.pushFlight = undefined; });
-    return this.pushFlight;
+    return this.runPushOutbox(true);
   }
 
   pullDelta(): Promise<void> {
-    this.pullFlight ??= this.exclusive(async (signal) => {
-      await this.pull(signal);
-      if (!this.initialSnapshot) this.completeInitialSync(signal);
-    }).finally(() => { this.pullFlight = undefined; });
-    return this.pullFlight;
+    return this.runPullDelta(true);
   }
 
   syncNow = (): void => {
@@ -430,9 +567,60 @@ export class SyncEngine {
   };
 
   refreshSnapshot(): Promise<void> {
-    return this.exclusive(async (signal) => {
+    return this.runRefreshSnapshot(true);
+  }
+
+  private runPushOutbox(manual: boolean): Promise<void> {
+    if (!this.pushFlight) {
+      this.beginFlight();
+      this.pushFlight = this.exclusive((signal) => this.flush(signal)).finally(() => {
+        this.pushFlight = undefined;
+        this.endFlight();
+      });
+    }
+    if (!manual) return this.pushFlight;
+    return this.pushFlight.then(() => {
+      if (!this.lifecycle?.signal.aborted) this.recordSyncSuccess();
+    }, (error: unknown) => {
+      this.recordManualSyncError(error);
+      throw error;
+    });
+  }
+
+  private runPullDelta(manual: boolean): Promise<void> {
+    if (!this.pullFlight) {
+      this.beginFlight();
+      this.pullFlight = this.exclusive(async (signal) => {
+        await this.pull(signal);
+        if (!this.initialSnapshot) this.completeInitialSync(signal);
+      }).finally(() => {
+        this.pullFlight = undefined;
+        this.endFlight();
+      });
+    }
+    if (!manual) return this.pullFlight;
+    return this.pullFlight.then(() => {
+      if (!this.lifecycle?.signal.aborted) this.recordSyncSuccess();
+    }, (error: unknown) => {
+      this.recordManualSyncError(error);
+      throw error;
+    });
+  }
+
+  private runRefreshSnapshot(manual: boolean): Promise<void> {
+    this.beginFlight();
+    const operation = this.exclusive(async (signal) => {
       await this.pullSnapshot(signal);
       this.completeInitialSync(signal);
+    }).finally(() => {
+      this.endFlight();
+    });
+    if (!manual) return operation;
+    return operation.then(() => {
+      if (!this.lifecycle?.signal.aborted) this.recordSyncSuccess();
+    }, (error: unknown) => {
+      this.recordManualSyncError(error);
+      throw error;
     });
   }
 
@@ -561,11 +749,13 @@ export class SyncEngine {
             }
             continue;
           } else if (result && (result.status === 'conflict' ||
-              ['invalid_entity', 'invalid_op', 'not_found', 'mutation_id_conflict'].includes(result.status))) {
+              ['invalid_entity', 'invalid_op', 'not_found', 'mutation_id_conflict', 'invalid_payload'].includes(result.status))) {
+            const remoteChange = latestChange(entry.remoteChange, result.change);
             await this.db.outbox.update(entry.queueId!, {
               status: result.status === 'conflict' ? 'conflict' : 'failed',
-              conflictVersion: result.version ?? (result.change && changeVersion(result.change)),
-              remoteChange: latestChange(entry.remoteChange, result.change),
+              conflictVersion: result.version ?? (remoteChange && changeVersion(remoteChange)),
+              conflictReason: result.reason ?? (result.status !== 'conflict' ? result.status : undefined),
+              remoteChange,
               error: result.error,
             });
             continue;
@@ -623,21 +813,22 @@ export class SyncEngine {
     if (next) {
       await this.db.outbox.update(next.queueId!, { baseVersion: version, remoteChange: authoritative });
       const local = await table.get(entry.entityId);
-      if (local && authoritative?.op === 'upsert' && canonicalId === entry.entityId) {
-        // Preserve later optimistic patches over the acknowledged server entity.
+      if (local && canonicalId === entry.entityId) {
+        // Preserve later optimistic patches (including restore: true after delete) over the acknowledged server entity.
         const successors = await this.db.outbox.where('[entityType+entityId]')
           .equals([entry.entityType, entry.entityId]).toArray();
-        let optimistic = withTaskWireDefaults(entry.entityType, authoritative.payload) as SyncEntities[typeof entry.entityType];
+        let optimistic = (authoritative?.op === 'upsert'
+          ? withTaskWireDefaults(entry.entityType, authoritative.payload)
+          : { ...local, version }) as SyncEntities[typeof entry.entityType];
         for (const successor of successors) {
           if (successor.op === 'upsert' && successor.payload) {
-            optimistic = { ...optimistic, ...successor.payload, version } as SyncEntities[typeof entry.entityType];
+            const { restore: _restore, ...successorFields } = successor.payload as Record<string, unknown>;
+            optimistic = { ...optimistic, ...successorFields, deletedAt: null, version } as SyncEntities[typeof entry.entityType];
           } else if (successor.op === 'delete') {
-            optimistic = { ...optimistic, deletedAt: successor.createdAt } as SyncEntities[typeof entry.entityType];
+            optimistic = { ...optimistic, deletedAt: successor.createdAt, version } as SyncEntities[typeof entry.entityType];
           }
         }
         await table.put(optimistic);
-      } else if (local && local.version <= version) {
-        await table.put({ ...local, version });
       }
     } else if (canonicalId === entry.entityId) {
       const local = await table.get(entry.entityId);
@@ -669,6 +860,10 @@ export class SyncEngine {
 
   private async pull(signal?: AbortSignal): Promise<void> {
     let lastSeq = (await this.db.syncMeta.get('sync'))?.lastSeq ?? 0;
+    if (lastSeq === 0) {
+      await this.pullSnapshot(signal);
+      return;
+    }
     try {
       for (;;) {
         const page = await this.fetchPage(lastSeq, signal);
@@ -767,7 +962,14 @@ export class SyncEngine {
         }
       }
       for (const entry of updatedOutboxEntries.values()) {
-        await this.db.outbox.update(entry.queueId!, { remoteChange: entry.remoteChange });
+        const nextVersion = entry.remoteChange ? changeVersion(entry.remoteChange) : undefined;
+        await this.db.outbox.update(entry.queueId!, {
+          remoteChange: entry.remoteChange,
+          ...(entry.status === 'conflict' && nextVersion !== undefined &&
+            (entry.conflictVersion === undefined || nextVersion > entry.conflictVersion)
+            ? { conflictVersion: nextVersion }
+            : {}),
+        });
       }
       for (const [entityType, byId] of changesByTable) {
         const table = this.db.entityTable(entityType);
@@ -796,6 +998,225 @@ export class SyncEngine {
       }
       await this.db.syncMeta.put({ id: 'sync', lastSeq: page.lastSeq });
     });
+  }
+
+  /** Accept the server state for a conflicted/failed entity and clear all blocked outbox rows. */
+  async acceptRemoteConflict(target: SyncConflictTarget): Promise<void> {
+    this.assertWorkspace();
+    const table = this.db.entityTable(target.entityType);
+    let needsPull = false;
+    await this.db.transaction('rw', [table, this.db.outbox, this.db.syncMeta], async () => {
+      this.assertWorkspace();
+      const entries = (await this.db.outbox.where('[entityType+entityId]')
+        .equals([target.entityType, target.entityId]).toArray())
+        .sort((a, b) => (a.queueId ?? 0) - (b.queueId ?? 0));
+      const blocked = entries.find((entry) => entry.status === 'conflict' || entry.status === 'failed');
+      if (!blocked) return;
+
+      let remote: SyncChange | undefined;
+      for (const entry of entries) {
+        remote = latestChange(remote, entry.remoteChange);
+      }
+
+      await this.db.outbox.bulkDelete(entries.map((entry) => entry.queueId!));
+      const local = await table.get(target.entityId);
+
+      if (remote) {
+        if (remote.op === 'upsert') {
+          await table.put(withTaskWireDefaults(target.entityType, remote.payload) as SyncEntities[typeof target.entityType]);
+        } else if (local) {
+          await table.put({ ...local, version: remote.version, deletedAt: remote.deletedAt });
+        }
+      } else if (blocked.conflictReason === 'missing' || blocked.conflictReason === 'not_found' || local?.version === 0) {
+        await table.delete(target.entityId);
+      } else {
+        needsPull = true;
+        await this.db.syncMeta.put({ id: 'sync', lastSeq: 0 });
+      }
+    });
+    await this.syncNativeOutbox();
+    if (needsPull && this.api.getAccessToken()) {
+      if (globalThis.navigator?.onLine !== false) {
+        await this.pullDelta();
+      } else {
+        this.schedule(this.debounceMs);
+      }
+    }
+  }
+
+  /** Coalesce local edits for a conflicted entity, rebase onto the server version with a new mutation ID, and re-enqueue. */
+  async keepLocalConflict(target: SyncConflictTarget): Promise<string | null> {
+    this.assertWorkspace();
+    const table = this.db.entityTable(target.entityType);
+    let nextMutationId: string | null = null;
+    await this.db.transaction('rw', [table, this.db.outbox], async () => {
+      this.assertWorkspace();
+      const entries = (await this.db.outbox.where('[entityType+entityId]')
+        .equals([target.entityType, target.entityId]).toArray())
+        .sort((a, b) => (a.queueId ?? 0) - (b.queueId ?? 0));
+      const blocked = entries.find((entry) => entry.status === 'conflict' || entry.status === 'failed');
+      if (!blocked) return;
+
+      const lastEntry = entries.at(-1)!;
+      const finalOp = lastEntry.op;
+      if (!canKeepLocalConflict(blocked, finalOp)) {
+        throw new Error(`Conflict reason "${blocked.conflictReason ?? blocked.status}" cannot be rebased locally`);
+      }
+
+      let remote: SyncChange | undefined;
+      let recurrenceHandled: true | undefined;
+      let mergedFields: Record<string, unknown> = {};
+      for (const entry of entries) {
+        remote = latestChange(remote, entry.remoteChange);
+        if (entry.recurrenceHandled) recurrenceHandled = true;
+        if (entry.op === 'upsert' && entry.payload) {
+          const { id: _id, version: _version, deletedAt: _deletedAt, ...fields } = entry.payload as Partial<VersionedEntity> & Record<string, unknown>;
+          mergedFields = { ...mergedFields, ...fields };
+        }
+      }
+
+      const local = await table.get(target.entityId);
+      const isMissing = blocked.conflictReason === 'missing';
+      const isDeleted = blocked.conflictReason === 'deleted';
+      const serverVersion = remote ? changeVersion(remote) : blocked.conflictVersion;
+      const baseVersion = isMissing ? null : (serverVersion ?? blocked.baseVersion ?? null);
+      const restore: true | undefined = isDeleted && finalOp === 'upsert' ? true : undefined;
+
+      let payload: OutboxEntry['payload'] = null;
+      if (finalOp === 'upsert') {
+        if ((isMissing || isDeleted) && local) {
+          const { id: _id, version: _version, deletedAt: _deletedAt, createdAt: _createdAt, updatedAt: _updatedAt, ...localFields } =
+            local as unknown as Record<string, unknown>;
+          payload = { ...localFields, ...mergedFields } as OutboxEntry['payload'];
+        } else {
+          payload = mergedFields as OutboxEntry['payload'];
+        }
+      }
+
+      const createdAt = new Date().toISOString();
+      nextMutationId = crypto.randomUUID();
+      await this.db.outbox.bulkDelete(entries.map((entry) => entry.queueId!));
+      await this.db.outbox.add({
+        clientMutationId: nextMutationId,
+        entityType: target.entityType,
+        entityId: target.entityId,
+        op: finalOp,
+        baseVersion,
+        payload,
+        createdAt,
+        status: 'pending',
+        retryCount: 0,
+        ...(restore ? { restore } : {}),
+        ...(recurrenceHandled ? { recurrenceHandled } : {}),
+      });
+
+      if (local) {
+        if (finalOp === 'upsert') {
+          await table.put({
+            ...local,
+            ...(payload ?? {}),
+            id: target.entityId,
+            version: baseVersion ?? 0,
+            deletedAt: null,
+            updatedAt: createdAt,
+          } as SyncEntities[typeof target.entityType]);
+        } else {
+          await table.put({
+            ...local,
+            version: baseVersion ?? local.version,
+            deletedAt: local.deletedAt ?? createdAt,
+            updatedAt: createdAt,
+          });
+        }
+      }
+    });
+
+    if (nextMutationId) {
+      await this.syncNativeOutbox();
+      if (this.api.getAccessToken()) this.schedule(this.debounceMs);
+    }
+    return nextMutationId;
+  }
+
+  /** Dismiss a terminal failed or non-rebaseable conflict outbox entry and clean up or refresh local state. */
+  async dismissConflict(target: SyncConflictTarget): Promise<void> {
+    this.assertWorkspace();
+    const table = this.db.entityTable(target.entityType);
+    let needsPull = false;
+    await this.db.transaction('rw', [table, this.db.outbox, this.db.syncMeta], async () => {
+      this.assertWorkspace();
+      const entries = (await this.db.outbox.where('[entityType+entityId]')
+        .equals([target.entityType, target.entityId]).toArray())
+        .sort((a, b) => (a.queueId ?? 0) - (b.queueId ?? 0));
+      const blocked = entries.find((entry) => entry.status === 'conflict' || entry.status === 'failed');
+      if (!blocked) return;
+
+      let remote: SyncChange | undefined;
+      for (const entry of entries) {
+        remote = latestChange(remote, entry.remoteChange);
+      }
+
+      await this.db.outbox.bulkDelete(entries.map((entry) => entry.queueId!));
+      const local = await table.get(target.entityId);
+
+      if (remote) {
+        if (remote.op === 'upsert') {
+          await table.put(withTaskWireDefaults(target.entityType, remote.payload) as SyncEntities[typeof target.entityType]);
+        } else if (local) {
+          await table.put({ ...local, version: remote.version, deletedAt: remote.deletedAt });
+        }
+      } else if (blocked.conflictReason === 'not_found' || blocked.conflictReason === 'missing' || local?.version === 0) {
+        await table.delete(target.entityId);
+      } else if (local) {
+        needsPull = true;
+        await this.db.syncMeta.put({ id: 'sync', lastSeq: 0 });
+      }
+    });
+    await this.syncNativeOutbox();
+    if (needsPull && this.api.getAccessToken()) {
+      if (globalThis.navigator?.onLine !== false) {
+        await this.pullDelta();
+      } else {
+        this.schedule(this.debounceMs);
+      }
+    }
+  }
+
+  /** Resolve all conflicted/failed entities in the outbox using the requested bulk strategy. */
+  async resolveAllConflicts(action: SyncConflictBulkAction): Promise<number> {
+    this.assertWorkspace();
+    const allEntries = await this.db.outbox.toArray();
+    const grouped = new Map<string, OutboxEntry[]>();
+    for (const entry of allEntries) {
+      const key = entityKey(entry);
+      const list = grouped.get(key) ?? [];
+      list.push(entry);
+      grouped.set(key, list);
+    }
+
+    let resolved = 0;
+    for (const entries of grouped.values()) {
+      entries.sort((a, b) => (a.queueId ?? 0) - (b.queueId ?? 0));
+      const blocked = entries.find((entry) => entry.status === 'conflict' || entry.status === 'failed');
+      if (!blocked) continue;
+      const target: SyncConflictTarget = { entityType: blocked.entityType, entityId: blocked.entityId };
+      const finalOp = entries.at(-1)!.op;
+
+      if (action === 'remote') {
+        if (blocked.status === 'failed') await this.dismissConflict(target);
+        else await this.acceptRemoteConflict(target);
+        resolved += 1;
+      } else if (action === 'local') {
+        if (canKeepLocalConflict(blocked, finalOp)) {
+          await this.keepLocalConflict(target);
+          resolved += 1;
+        }
+      } else if (action === 'dismiss') {
+        await this.dismissConflict(target);
+        resolved += 1;
+      }
+    }
+    return resolved;
   }
 
   private async applyChange(change: SyncChange): Promise<void> {
@@ -857,8 +1278,13 @@ export class SyncEngine {
     return true;
   }
 
+  private handleSocketStateChange = (socketState: SocketHealthState): void => {
+    this.updateSyncHealth({ socketState, socketConnected: socketState === 'connected' });
+  };
+
   private handleConnectionChange = (connected: boolean): void => {
     this.socketConnected = connected;
+    this.updateSyncHealth({ socketConnected: connected });
     if (connected && this.restriction === null) this.syncNow();
     for (const listener of this.connectionListeners) listener(connected);
   };
@@ -888,47 +1314,62 @@ export class SyncEngine {
   private async synchronize(): Promise<void> {
     const signal = this.lifecycle?.signal;
     const errors: unknown[] = [];
-    if (this.initialSnapshot) {
-      try {
-        await this.refreshSnapshot();
-        this.initialSnapshot = false;
-      } catch (error) { errors.push(error); }
-    }
-    if (!this.initialSnapshot) {
-      try { await this.pushOutbox(); } catch (error) { errors.push(error); }
-      try { await this.pullDelta(); } catch (error) { errors.push(error); }
-    }
-    if (signal?.aborted) return;
-    const restrictionError = errors.find((error): error is ApiError =>
-      error instanceof ApiError && isCloudRestrictionHttpStatus(error.status) &&
-      !isExplicitRevocation(error.status, error.body));
-    if (restrictionError) {
-      for (const error of errors) this.onError?.(error);
-      this.pauseForRestriction(createHttpSyncRestriction(restrictionError, this.resolveSyncServerUrl()));
-      return;
-    }
-    if (errors.length === 0 && this.restriction !== null) {
-      this.restriction = null;
-      this.onRestriction?.(null);
-      for (const listener of this.restrictionListeners) listener(null);
-    }
-    let retry = false;
-    for (const error of errors) {
-      this.onError?.(error);
-      if (isRetryable(error)) retry = true;
-    }
-    if (!retry) {
-      this.retryCount = 0;
-    } else if (this.timer === undefined) {
-      const backoff = Math.min(30_000, 1000 * 2 ** Math.min(this.retryCount++, 5));
-      const rateLimit = errors.find((error): error is ApiError => error instanceof ApiError &&
-        error.status === 429 && typeof error.retryAfterMs === 'number');
-      let delay = backoff;
-      if (rateLimit && rateLimit.retryAfterMs! > 0) {
-        this.rateLimitedUntil = Math.max(this.rateLimitedUntil, Date.now() + rateLimit.retryAfterMs!);
-        delay = Math.max(backoff, rateLimit.retryAfterMs!);
+    this.beginFlight();
+    try {
+      if (this.initialSnapshot) {
+        try {
+          await this.runRefreshSnapshot(false);
+          this.initialSnapshot = false;
+        } catch (error) { errors.push(error); }
       }
-      this.schedule(delay);
+      if (!this.initialSnapshot) {
+        try { await this.runPushOutbox(false); } catch (error) { errors.push(error); }
+        try { await this.runPullDelta(false); } catch (error) { errors.push(error); }
+      }
+      if (signal?.aborted) return;
+      const restrictionError = errors.find(isRestrictionError);
+      if (restrictionError) {
+        for (const error of errors) this.onError?.(error);
+        this.pauseForRestriction(createHttpSyncRestriction(restrictionError, this.resolveSyncServerUrl()));
+        return;
+      }
+      if (errors.length === 0) {
+        if (this.restriction !== null) {
+          this.restriction = null;
+          this.onRestriction?.(null);
+          for (const listener of this.restrictionListeners) listener(null);
+        }
+        this.recordSyncSuccess();
+        return;
+      }
+      let retry = false;
+      for (const error of errors) {
+        this.onError?.(error);
+        if (isRetryable(error)) retry = true;
+      }
+      const nonAbortError = errors.find((error) => !isAbortError(error));
+      const errorPatch: Partial<SyncHealth> = nonAbortError !== undefined
+        ? { lastError: formatSyncError(nonAbortError), lastErrorAt: new Date().toISOString() }
+        : {};
+      if (!retry) {
+        this.retryCount = 0;
+        this.updateSyncHealth({ ...errorPatch, retryAt: null, retryCount: 0 });
+      } else if (this.timer === undefined) {
+        const backoff = Math.min(30_000, 1000 * 2 ** Math.min(this.retryCount++, 5));
+        const rateLimit = errors.find((error): error is ApiError => error instanceof ApiError &&
+          error.status === 429 && typeof error.retryAfterMs === 'number');
+        let delay = backoff;
+        if (rateLimit && rateLimit.retryAfterMs! > 0) {
+          this.rateLimitedUntil = Math.max(this.rateLimitedUntil, Date.now() + rateLimit.retryAfterMs!);
+          delay = Math.max(backoff, rateLimit.retryAfterMs!);
+        }
+        this.schedule(delay);
+        this.updateSyncHealth({ ...errorPatch, retryAt: Date.now() + delay, retryCount: this.retryCount });
+      } else if (Object.keys(errorPatch).length > 0) {
+        this.updateSyncHealth(errorPatch);
+      }
+    } finally {
+      this.endFlight();
     }
   }
 }

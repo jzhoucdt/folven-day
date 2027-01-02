@@ -29,4 +29,6 @@
     <string name="webview_outdated_message">当前系统的 Android System WebView（%1$s）版本过旧，部分功能可能无法正常使用。请在应用商店更新 Android System WebView。</string>
     <string name="webview_outdated_update">去更新</string>
     <string name="webview_outdated_continue">继续使用</string>
+
+    <string name="export_file_chooser_title">保存或分享文件</string>
 </resources>

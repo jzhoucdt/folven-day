@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HabitsView } from './HabitsView';
 import { useI18nStore } from '../i18n';
@@ -69,5 +69,35 @@ describe('HabitsView adaptive empty states', () => {
     const { container } = renderHabits([makeHabit()]);
     expect(container.querySelector('.max-w-\\[460px\\]')).not.toBeNull();
     expect(screen.getAllByText('Read 20 minutes').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([false, true])('switches the desktop detail pane with reduced motion = %s', async (reduced) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 1024px)' || (reduced && query === '(prefers-reduced-motion: reduce)'),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const habits = [
+      makeHabit({ id: 'habit-1', name: 'Read 20 minutes', targetLabel: '20 mins daily' }),
+      makeHabit({ id: 'habit-2', name: 'Morning run', targetLabel: '5km daily', color: '#2DBE60' }),
+    ];
+
+    render(
+      <HabitsView habits={habits} days={DAYS} checkins={[]} now={NOW} onToggleDate={vi.fn()}
+        onSaveHabit={vi.fn()} onSetArchived={vi.fn()} onDeleteHabit={vi.fn()} />,
+    );
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Read 20 minutes' })).toBeTruthy();
+
+    const morningCardBtn = screen.getByText('Morning run').closest('button');
+    expect(morningCardBtn).not.toBeNull();
+    if (morningCardBtn) fireEvent.click(morningCardBtn);
+    const newHeading = () => screen.getByRole('heading', { level: 2, name: 'Morning run' });
+    if (reduced) {
+      expect(newHeading()).toBeTruthy();
+    } else {
+      await waitFor(() => expect(newHeading()).toBeTruthy());
+    }
+    expect(screen.queryByRole('heading', { level: 2, name: 'Read 20 minutes' })).toBeNull();
   });
 });

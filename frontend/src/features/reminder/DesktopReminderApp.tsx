@@ -128,6 +128,20 @@ export function DesktopReminderApp() {
   const cardCount = cards.length;
 
   useEffect(() => {
+    if (cardCount === 0) setHovered(false);
+  }, [cardCount]);
+
+  useEffect(() => {
+    const clearHover = () => setHovered(false);
+    document.addEventListener('mouseleave', clearHover);
+    window.addEventListener('blur', clearHover);
+    return () => {
+      document.removeEventListener('mouseleave', clearHover);
+      window.removeEventListener('blur', clearHover);
+    };
+  }, []);
+
+  useEffect(() => {
     const newCards = visible.filter(({ id }) => !previousVisibleIds.current.has(id));
     previousVisibleIds.current = new Set(visible.map(({ id }) => id));
     if (!newCards.length) return;
@@ -176,8 +190,8 @@ export function DesktopReminderApp() {
     <LiveAnnouncer />
     <div
       ref={rootRef}
-      className="fixed inset-x-0 bottom-0 flex flex-col items-end gap-3 p-6"
-      onMouseEnter={() => setHovered(true)}
+      className="fixed inset-x-0 bottom-0 flex flex-col items-end justify-end gap-3 p-6"
+      onMouseEnter={() => setHovered(cardCount > 0)}
       onMouseLeave={() => setHovered(false)}>
       <AnimatePresence>
         {visible.map((payload) => (
