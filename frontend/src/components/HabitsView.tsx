@@ -1,5 +1,6 @@
 import { useI18n } from '../i18n';
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { ViewTransition } from './ViewTransition';
 import type { Habit } from '../types';
 import type { HabitCheckin } from '../types/domain';
 import { HalfSheet } from './HalfSheet';
@@ -77,7 +78,7 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
 
       {showSplit && (
         <div className="flex-1 min-w-0 overflow-y-auto bg-[#FAFAFA]/60 dark:bg-[#1C1B19]">
-          {detail()}
+          <ViewTransition viewKey={selected?.id ?? null}>{detail()}</ViewTransition>
         </div>
       )}
 
