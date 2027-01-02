@@ -71,6 +71,28 @@ describe('HabitsView adaptive empty states', () => {
     expect(screen.getAllByText('Read 20 minutes').length).toBeGreaterThanOrEqual(2);
   });
 
+  it('closes HabitFrequencyPicker on Escape and outside mousedown while keeping HabitFormDialog open', () => {
+    renderHabits([]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'New habit' })[0]!);
+    const formDialog = screen.getByRole('dialog', { name: 'New habit' });
+    expect(formDialog).toBeTruthy();
+
+    const freqTrigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+    expect(freqTrigger).not.toBeNull();
+    fireEvent.click(freqTrigger!);
+    expect(screen.getByRole('dialog', { name: /Repeat frequency/i })).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: /Repeat frequency/i })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'New habit' })).toBeTruthy();
+
+    fireEvent.click(freqTrigger!);
+    expect(screen.getByRole('dialog', { name: /Repeat frequency/i })).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('textbox'));
+    expect(screen.queryByRole('dialog', { name: /Repeat frequency/i })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'New habit' })).toBeTruthy();
+  });
+
   it.each([false, true])('switches the desktop detail pane with reduced motion = %s', async (reduced) => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(min-width: 1024px)' || (reduced && query === '(prefers-reduced-motion: reduce)'),

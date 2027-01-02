@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { Archive, Check, ChevronDown, Plus, Sparkles } from 'lucide-react';
 import { ActionMenu } from '../../components/ActionMenu';
+import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
 import type { Habit } from '../../types';
 import type { HabitCheckin } from '../../types/domain';
 import { dayKey } from '../../utils/viewData';
@@ -126,12 +127,14 @@ export function HabitListPane({ habits, days, checkins, selectedId, tab, onTab, 
   const { t } = useI18n();
   const reduced = useReducedMotion();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  usePopoverDismiss(menuOpen, () => setMenuOpen(false), menuContainerRef);
   const todayIndex = days.length - 1;
 
   return (
     <div className="flex flex-col gap-3 min-w-0">
-      <div className="relative flex items-center justify-between">
+      <div ref={menuContainerRef} className="relative flex items-center justify-between">
         <h1 className="m-0 flex">
           <button ref={menuTriggerRef} type="button" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}
             className="inline-flex items-center gap-1 text-22 font-semibold tracking-tight text-[color:var(--text-primary)]">

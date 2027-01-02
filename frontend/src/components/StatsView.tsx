@@ -2,6 +2,7 @@ import { useI18n } from '../i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, GripVertical, Plus, RotateCcw, Settings2, Undo2, X } from 'lucide-react';
 import { useFlipList } from '../lib/useFlipList';
+import { usePopoverDismiss } from '../lib/usePopoverDismiss';
 import { ActionMenu } from './ActionMenu';
 import type { SyncMode } from '../lib/apiClient';
 import type { CustomList, FocusLog, Habit, Task } from '../types';
@@ -38,7 +39,9 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const [editing, setEditing] = useState(false);
   const [editor, setEditor] = useState<StatsWidgetConfig | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const addMenuRef = useRef<HTMLDivElement>(null);
   const addMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  usePopoverDismiss(addOpen, () => setAddOpen(false), addMenuRef);
   const ctx: StatsContext = { tasks, habits, focusLogs, customLists, checkins, now };
 
   // Adopt canvas changes arriving from another device.
@@ -152,7 +155,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
             {syncMode === 'local' ? t('views.stats.descriptionLocal') : t('views.stats.description')}
           </p>
         </div>
-        <div className="relative flex items-center gap-2">
+        <div ref={addMenuRef} className="relative flex items-center gap-2">
           <button ref={addMenuTriggerRef} type="button" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((open) => !open)}
             className={`${toolBtn} bg-[color:var(--accent)] text-[color:var(--on-accent)] hover:opacity-95`}>
             <Plus className="w-3.5 h-3.5" />{t('views.stats.addChart')}
@@ -246,7 +249,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
       <StatsWidgetEditor widget={editor} onSave={save} onDismiss={() => setEditor(null)} />
       {toast && (
         <div role="status" aria-live="polite"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl bg-[color:color-mix(in_srgb,var(--text-primary)_90%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--text-primary)_90%,transparent)] text-white dark:text-[#16171A] text-xs font-medium shadow-lg pointer-events-none animate-fade-in">
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl bg-[color:color-mix(in_srgb,var(--text-primary)_90%,transparent)] dark:bg-[color:color-mix(in_srgb,var(--text-primary)_90%,transparent)] text-white dark:text-[#16171A] text-xs font-medium shadow-lg pointer-events-none animate-fade-in">
           {toast}
         </div>
       )}

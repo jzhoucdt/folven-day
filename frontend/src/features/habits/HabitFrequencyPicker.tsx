@@ -1,6 +1,7 @@
 import { useI18n } from '../../i18n';
 import { useBackdropDismiss } from '../../lib/useBackdropDismiss';
-import { useState } from 'react';
+import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
+import { useRef, useState } from 'react';
 import { ChevronDown, Minus, Plus } from 'lucide-react';
 import { formatSchedule, formatWeeklyFrequency, weekdayLabel, weekdayLabels, type HabitSchedule } from './habitSchedule';
 
@@ -38,7 +39,9 @@ function withDays(s: HabitSchedule, days: number[]): HabitSchedule {
 export function HabitFrequencyPicker({ schedule, onChange }: { schedule: HabitSchedule; onChange: (next: HabitSchedule) => void }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
   const backdrop = useBackdropDismiss(open, () => setOpen(false));
+  usePopoverDismiss(open, () => setOpen(false), containerRef);
   const mode = modeOf(schedule);
   const days = selectedDays(schedule);
 
@@ -50,7 +53,7 @@ export function HabitFrequencyPicker({ schedule, onChange }: { schedule: HabitSc
   const toggleDay = (day: number) => onChange(withDays(schedule, days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort((a, b) => a - b)));
 
   return (
-    <div className='relative'>
+    <div ref={containerRef} className='relative'>
       <button type='button' aria-haspopup='dialog' aria-expanded={open} onClick={() => setOpen((v) => !v)}
         className='inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-sm text-[color:var(--text-primary)] bg-[color:var(--surface-inset)] border border-[color:var(--border-hairline)] hover:border-[color:var(--accent)] transition-colors'>
         {formatSchedule(schedule)}<ChevronDown className='w-3.5 h-3.5 text-[color:var(--text-muted)]' />

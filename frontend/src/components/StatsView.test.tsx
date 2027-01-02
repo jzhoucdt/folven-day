@@ -173,4 +173,30 @@ describe('StatsView sync mode and chart interactions', () => {
     expect(today.getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByText(/Select a day for details/)).toBeTruthy();
   });
+
+  it('closes the Add chart menu on Escape and outside mousedown', () => {
+    render(<StatsView {...baseContext()} savedCanvas={[bar]} />);
+    const trigger = screen.getByRole('button', { name: /Add chart/i });
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole('menu', { name: /Add chart/i })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: /Add chart/i })).toBeNull();
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole('menu', { name: /Add chart/i })).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole('heading', { level: 1 }));
+    expect(screen.queryByRole('menu', { name: /Add chart/i })).toBeNull();
+  });
+
+  it('positions the undo toast above the mobile bottom navigation bar', () => {
+    render(<StatsView {...baseContext()} savedCanvas={[bar]} isMobile />);
+    fireEvent.click(screen.getByRole('button', { name: /Restore defaults/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Undo last/i }));
+
+    const toast = screen.getByRole('status');
+    expect(toast.className).toContain('bottom-20');
+    expect(toast.className).toContain('md:bottom-6');
+    expect(toast.className.split(/\s+/)).not.toContain('bottom-6');
+  });
 });
